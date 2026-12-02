@@ -6,6 +6,7 @@ on:
     paths:
       - 'galaxy.yml'
       - 'plugins/**'
+      - 'extensions/eda/plugins/**'
       - 'tests/unit/**'
       - '.github/workflows/ansible-test.yml'
 
@@ -13,6 +14,7 @@ on:
     paths:
       - 'galaxy.yml'
       - 'plugins/**'
+      - 'extensions/eda/plugins/**'
       - 'tests/unit/**'
       - '.github/workflows/ansible-test.yml'
 

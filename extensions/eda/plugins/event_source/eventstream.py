@@ -39,7 +39,10 @@ options:
         default: 'eda'
         type: str
     offset:
-        description: The offset to start streaming from
+        description:
+            - The offset to start streaming from. The stream sends the event at this offset first.
+            - The plugin uses the same value for each partition of the stream. Offsets are counted for each
+              partition, so set this option only for a stream with one partition.
         required: false
         type: int
     latest:
@@ -89,12 +92,34 @@ REGIONS: dict[str, str] = {
     "us-gov-2": "https://api.us-gov-2.crowdstrike.mil",
 }
 
-# Keep this in sync with galaxy.yml
-VERSION = "4.2.1"
+# Keep this in sync with the version in galaxy.yml. The user agent uses it.
+# tests/unit/plugins/module_utils/test_version.py fails if they differ.
+VERSION = "4.15.0"
 
 # Maximum seconds to wait for stream data before checking token expiry.
 # Ensures timely token refresh even when no events or heartbeats arrive.
 _STREAM_POLL_INTERVAL = 30
+
+# Seconds to wait after the HTTP session closes, so that its TLS
+# connections can close before the event loop stops.
+_SESSION_CLOSE_DELAY = 0.25
+
+
+def _partition_of(stream: dict) -> str:
+    """Return the partition number of a stream resource.
+
+    Parameters
+    ----------
+    stream: dict
+        A stream resource from the stream list.
+
+    Returns
+    -------
+    str
+        The partition number from the refresh URL of the stream.
+
+    """
+    return re.findall(r"v1/(\d+)", stream["refreshActiveSessionURL"])[0]
 
 
 class AIOFalconAPI:
@@ -159,6 +184,9 @@ class AIOFalconAPI:
     async def close(self: "AIOFalconAPI") -> None:
         """Close the aiohttp session."""
         await self.session.close()
+        # aiohttp does not wait for TLS connections to close. Give them time
+        # before the event loop stops, or the sockets stay open.
+        await asyncio.sleep(_SESSION_CLOSE_DELAY)
 
     async def authenticate(self: "AIOFalconAPI") -> str:
         """Authenticate to the CrowdStrike Falcon API and return the access token.
@@ -304,7 +332,10 @@ class Stream:
         self.data_feed: str = stream["dataFeedURL"]
         self.token: str = stream["sessionToken"]["token"]
         self.refresh_url: str = stream["refreshActiveSessionURL"]
-        self.partition: str = re.findall(r"v1/(\d+)", self.refresh_url)[0]
+        self.partition: str = _partition_of(stream)
+        # The offset of the next event to read. The API sends the event at
+        # the offset that the request gives, so a reopen starts after the
+        # last event read.
         self.offset: int = offset or 0
         self.latest: bool = latest
         self.include_event_types: list[str] = include_event_types
@@ -362,21 +393,28 @@ class Stream:
             If the expected partition is not found in the stream resources.
 
         """
+        # The API leaves a partition out of the stream list while a
+        # connection to it is open, so close the old connection first.
+        if self.spigot:
+            self.spigot.close()
+
         token = await self.client.authenticate()
         streams = await self.client.list_available_streams(
             token, self.stream_name,
         )
 
-        resources = streams.get("resources", [])
-        partition_idx = int(self.partition)
-        if partition_idx >= len(resources):
+        resources = streams.get("resources") or []
+        stream = next(
+            (r for r in resources if _partition_of(r) == self.partition),
+            None,
+        )
+        if stream is None:
             msg = (
                 f"Partition {self.partition} not found in stream "
                 f"resources (got {len(resources)} partitions)"
             )
             raise ValueError(msg)
 
-        stream = resources[partition_idx]
         self.data_feed = stream["dataFeedURL"]
         self.token = stream["sessionToken"]["token"]
         self.refresh_url = stream["refreshActiveSessionURL"]
@@ -416,7 +454,7 @@ class Stream:
             "timeout": aiohttp.ClientTimeout(total=None),
         }
 
-        self.spigot: aiohttp.ClientResponse = await self.session.get(**kwargs)
+        self.spigot = await self.session.get(**kwargs)
         logger.info(
             "Successfully opened stream %s:%s",
             self.stream_name,
@@ -424,6 +462,16 @@ class Stream:
         )
         logger.debug("Stream URL: %s", kwargs["url"])
         return self.spigot
+
+    async def _keep_alive(self: "Stream") -> None:
+        """Refresh the session when it is near expiry, or reconnect if the refresh fails."""
+        if self.token_expired():
+            refresh = await self.refresh()
+            if not refresh:
+                logger.warning(
+                    "Stream session expired, reconnecting...",
+                )
+                await self.reconnect()
 
     async def stream_events(
         self: "Stream",
@@ -443,8 +491,7 @@ class Stream:
         Yields
         ------
         dict[str, Any]
-            A dictionary containing the event data from the Falcon API and a
-            count of event types seen so far.
+            A dictionary with the raw event from the Falcon API in the falcon key.
 
         """
         # Open the stream
@@ -458,13 +505,7 @@ class Stream:
                 )
             except TimeoutError:
                 # No data arrived — check if a token refresh is needed
-                if self.token_expired():
-                    refresh = await self.refresh()
-                    if not refresh:
-                        logger.warning(
-                            "Stream session expired, reconnecting...",
-                        )
-                        await self.reconnect()
+                await self._keep_alive()
                 continue
 
             # EOF — server closed the connection
@@ -475,18 +516,15 @@ class Stream:
             if decoded_line:
                 json_event = json.loads(decoded_line)
                 event_type = json_event["metadata"]["eventType"]
-                self.offset = json_event["metadata"]["offset"]
+                self.offset = json_event["metadata"]["offset"] + 1
+                # A reconnect must continue from the offset, not jump to
+                # the newest event and lose the events in between.
+                self.latest = False
                 if self.is_valid_event(event_type, exclude_event_types):
                     yield {"falcon": json_event}
 
             # Check after every received line as well
-            if self.token_expired():
-                refresh = await self.refresh()
-                if not refresh:
-                    logger.warning(
-                        "Stream session expired, reconnecting...",
-                    )
-                    await self.reconnect()
+            await self._keep_alive()
 
     def is_valid_event(
         self: "Stream",
@@ -547,8 +585,8 @@ async def _validate_and_setup_client(
         msg = f"Invalid falcon_cloud: {falcon_cloud}, must be one of {list(REGIONS.keys())}"
         raise ValueError(msg)
 
-    # Offset and latest are mutually exclusive
-    if offset and latest:
+    # Offset and latest are mutually exclusive. offset 0 is a valid offset.
+    if offset is not None and latest:
         msg = "'offset' and 'latest' are mutually exclusive parameters."
         raise ValueError(msg)
 
@@ -620,6 +658,14 @@ async def _create_streams(
         )
         return None
 
+    if offset is not None and len(available_streams["resources"]) > 1:
+        logger.warning(
+            "The stream has %d partitions. Each partition starts at offset %d, "
+            "but offsets are counted for each partition.",
+            len(available_streams["resources"]),
+            offset,
+        )
+
     streams: list[Stream] = [
         Stream(
             falcon,
@@ -634,6 +680,31 @@ async def _create_streams(
     return streams
 
 
+async def _forward_events(
+    stream: Stream,
+    queue: asyncio.Queue,
+    delay: float,
+    exclude_event_types: list[str],
+) -> None:
+    """Put the events of one stream partition on the queue.
+
+    Parameters
+    ----------
+    stream : Stream
+        The stream partition to read
+    queue : asyncio.Queue
+        The queue to send events to
+    delay : float
+        Delay between events
+    exclude_event_types : list[str]
+        Event types to exclude
+
+    """
+    async for event in stream.stream_events(exclude_event_types):
+        await queue.put(event)
+        await asyncio.sleep(delay)
+
+
 async def _process_events(
     streams: list[Stream],
     queue: asyncio.Queue,
@@ -641,6 +712,10 @@ async def _process_events(
     exclude_event_types: list[str],
 ) -> None:
     """Process events from streams.
+
+    Each partition has its own task, because the connection of a partition
+    stays open and sends events until the server closes it. An error in one
+    partition stops all of them.
 
     Parameters
     ----------
@@ -654,19 +729,35 @@ async def _process_events(
         Event types to exclude
 
     """
+    tasks = [
+        asyncio.create_task(
+            _forward_events(stream, queue, delay, exclude_event_types),
+            name=f"eventstream-{stream.stream_name}-{stream.partition}",
+        )
+        for stream in streams
+    ]
     try:
-        # Iterate over each stream in the streams list
-        for stream in streams:
-            async for event in stream.stream_events(exclude_event_types):
-                await queue.put(event)
-                await asyncio.sleep(delay)
-    except TimeoutError:
-        logger.exception("Timeout occurred while streaming events.")
-    except aiohttp.ClientError:
-        logger.exception("Client error occurred while streaming events.")
-    except Exception:  # pylint: disable=broad-except
-        logger.exception("Uncaught Plugin Task Error.")
-    else:
+        done = (await asyncio.wait(tasks, return_when=asyncio.FIRST_EXCEPTION))[0]
+    finally:
+        # Stop the other partitions when one fails, or when this task is cancelled.
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    failed = False
+    for task in done:
+        error = task.exception()
+        if error is None:
+            continue
+        failed = True
+        if isinstance(error, TimeoutError):
+            message = "Timeout occurred while streaming events."
+        elif isinstance(error, aiohttp.ClientError):
+            message = "Client error occurred while streaming events."
+        else:
+            message = "Uncaught Plugin Task Error."
+        logger.error(message, exc_info=error)
+    if not failed:
         logger.info("All streams processed successfully.")
 
 
@@ -711,19 +802,18 @@ async def main(queue: asyncio.Queue, args: dict[str, Any]) -> None:
         exclude_event_types,
     ) = await _validate_and_setup_client(args)
 
-    streams = await _create_streams(
-        falcon,
-        stream_name,
-        offset,
-        latest=latest,
-        include_event_types=include_event_types,
-    )
-    if streams is None:
-        await falcon.close()
-        return
-
+    streams: list[Stream] = []
+    # Close the HTTP session on every path, also when authentication fails.
     try:
-        await _process_events(streams, queue, delay, exclude_event_types)
+        streams = await _create_streams(
+            falcon,
+            stream_name,
+            offset,
+            latest=latest,
+            include_event_types=include_event_types,
+        ) or []
+        if streams:
+            await _process_events(streams, queue, delay, exclude_event_types)
     finally:
         await _cleanup_streams(streams, falcon)
 
