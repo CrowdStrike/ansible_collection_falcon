@@ -1,2 +1,3 @@
 crowdstrike-falconpy
 pyyaml
+aiohttp
