@@ -165,7 +165,7 @@ Or use conditionals in your playbook:
   roles:
   - role: crowdstrike.falcon.falcon_configure
     vars:
-      falcon_tags: "{{ 'windows-tag' if ansible_os_family == 'Windows' else 'linux-tag' }}"
+      falcon_tags: "{{ 'windows-tag' if ansible_facts['os_family'] == 'Windows' else 'linux-tag' }}"
 ```
 
 ## Falcon API Permissions
