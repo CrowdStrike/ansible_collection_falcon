@@ -387,3 +387,90 @@ def test_name_or_connection_id_is_required(api, run_module):
     assert result["failed"] is True
     assert result["msg"] == "Either 'connection_id' or 'name' is required"
     assert service.calls == []
+
+
+DIFF_CURRENT = {
+    "name": NAME,
+    "parser": "microsoft-edge",
+    "vendor_name": "Ansible",
+    "vendor_product_name": "HEC",
+}
+
+
+def test_check_mode_diff_shows_create(api, run_module):
+    api(list_data_connections=["connection_list_missing"])
+
+    result = run_module(ngsiem_data_connection, dict(CREATE, _ansible_diff=True), check_mode=True)
+
+    assert result["diff"] == {
+        "before": {},
+        "after": {
+            "name": NAME,
+            "parser": "microsoft-edge",
+            "vendor_name": "Ansible",
+            "vendor_product_name": "UnitFixture",
+        },
+    }
+
+
+def test_check_mode_diff_shows_rename(api, run_module):
+    api(get_connection_by_id=["connection_get"])
+
+    result = run_module(
+        ngsiem_data_connection,
+        {"connection_id": CONNECTION_ID, "name": NAME + "-renamed", "_ansible_diff": True},
+        check_mode=True,
+    )
+
+    assert result["diff"] == {"before": DIFF_CURRENT, "after": dict(DIFF_CURRENT, name=NAME + "-renamed")}
+
+
+@pytest.mark.parametrize(
+    "enabled, status, action",
+    [
+        (False, "connection_status", "connection_pause"),
+        (True, "connection_status_paused", "connection_resume"),
+    ],
+    ids=["pause", "resume"],
+)
+def test_diff_shows_pause_or_resume(api, run_module, enabled, status, action):
+    api(
+        list_data_connections=["connection_list_by_name"],
+        get_provisioning_status=[status],
+        update_connection_status=[action],
+    )
+
+    result = run_module(ngsiem_data_connection, {"name": NAME, "enabled": enabled, "_ansible_diff": True})
+
+    assert result["diff"] == {
+        "before": dict(DIFF_CURRENT, enabled=not enabled),
+        "after": dict(DIFF_CURRENT, enabled=enabled),
+    }
+
+
+def test_check_mode_diff_shows_delete(api, run_module):
+    api(list_data_connections=["connection_list_by_name"])
+
+    result = run_module(
+        ngsiem_data_connection, {"name": NAME, "state": "absent", "_ansible_diff": True}, check_mode=True
+    )
+
+    assert result["diff"] == {"before": DIFF_CURRENT, "after": {}}
+
+
+def test_matching_connection_has_no_diff(api, run_module):
+    api(list_data_connections=["connection_list_by_name"], get_provisioning_status=["connection_status"])
+
+    result = run_module(ngsiem_data_connection, dict(CREATE, enabled=True, _ansible_diff=True))
+
+    assert result["changed"] is False
+    assert "diff" not in result
+
+
+def test_no_diff_without_diff_mode(api, run_module):
+    api(list_data_connections=["connection_list_by_name"])
+
+    result = run_module(ngsiem_data_connection, {"name": NAME, "state": "absent"}, check_mode=True)
+
+    assert result["changed"] is True
+    assert "diff" not in result
