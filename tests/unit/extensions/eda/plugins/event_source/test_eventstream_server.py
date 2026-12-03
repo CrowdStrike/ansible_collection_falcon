@@ -569,8 +569,8 @@ def test_retry_after_unix_time():
 
 
 @pytest.mark.parametrize("status, transient", [
-    (429, True), (500, True), (502, True), (503, True), (599, True),
-    (400, False), (401, False), (403, False), (404, False),
+    (404, True), (408, True), (409, True), (429, True), (500, True), (502, True), (503, True), (599, True),
+    (400, False), (401, False), (403, False), (405, False),
 ])
 def test_transient_statuses(status, transient):
     assert es._is_transient_status(status) is transient

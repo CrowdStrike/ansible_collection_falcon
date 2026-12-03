@@ -164,10 +164,19 @@ def _is_transient_status(status: int) -> bool:
     Returns
     -------
     bool
-        True for a rate limit (429) or a server error (5xx).
+        True for a missing or expired session (404), a timeout (408), a
+        conflict (409), a rate limit (429) or a server error (5xx). Invalid
+        credentials, a missing scope and a bad request (401, 403, 400) and
+        other client errors are not transient.
 
     """
-    return status in (HTTPStatus.TOO_MANY_REQUESTS, *range(500, 600))
+    return status in (
+        HTTPStatus.NOT_FOUND,
+        HTTPStatus.REQUEST_TIMEOUT,
+        HTTPStatus.CONFLICT,
+        HTTPStatus.TOO_MANY_REQUESTS,
+        *range(500, 600),
+    )
 
 
 def _retry_after(headers: Mapping[str, str] | None) -> float | None:
@@ -219,7 +228,7 @@ def _raise_api_error(
     Raises
     ------
     TransientAPIError
-        For a rate limit (429) or a server error (5xx).
+        For a status that a retry can fix (404, 408, 409, 429 or 5xx).
     FatalAPIError
         For any other status.
 
