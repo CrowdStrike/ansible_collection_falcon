@@ -721,7 +721,9 @@ def handle_present(falcon, module, result):
                     msg=f"Parameter '{required}' is required when creating a data connection"
                 )
 
-        planned = {key: module.params.get(key) for key in DIFF_FIELDS}
+        # Some connectors store their own vendor values, so the planned view
+        # shows only the name and the parser. A real run reads them back.
+        planned = {"name": module.params.get("name"), "parser": module.params.get("parser")}
         set_diff(module, result, {}, diff_view(None, DIFF_FIELDS, planned))
         if module.check_mode:
             result["changed"] = True
@@ -738,6 +740,8 @@ def handle_present(falcon, module, result):
             result["changed"] = True
 
             created = get_existing(falcon, new_id)
+            if created:
+                set_diff(module, result, {}, diff_view(created, DIFF_FIELDS))
             result["data_connection"] = filter_readable(created) if created else {"id": new_id}
 
             # PUSH connections mint an ingest token on first ready fetch. For

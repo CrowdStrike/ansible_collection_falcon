@@ -402,15 +402,9 @@ def test_check_mode_diff_shows_create(api, run_module):
 
     result = run_module(ngsiem_data_connection, dict(CREATE, _ansible_diff=True), check_mode=True)
 
-    assert result["diff"] == {
-        "before": {},
-        "after": {
-            "name": NAME,
-            "parser": "microsoft-edge",
-            "vendor_name": "Ansible",
-            "vendor_product_name": "UnitFixture",
-        },
-    }
+    # The connector can store its own vendor values, so check mode does not
+    # predict them.
+    assert result["diff"] == {"before": {}, "after": {"name": NAME, "parser": "microsoft-edge"}}
 
 
 def test_check_mode_diff_shows_rename(api, run_module):
@@ -474,3 +468,12 @@ def test_no_diff_without_diff_mode(api, run_module):
 
     assert result["changed"] is True
     assert "diff" not in result
+
+
+def test_create_diff_shows_the_stored_values(api, run_module):
+    create_api(api, ["token_first", "token_ready"])
+
+    result = run_module(ngsiem_data_connection, dict(CREATE, _ansible_diff=True))
+
+    # The HEC connector stores its own vendor_product_name.
+    assert result["diff"] == {"before": {}, "after": DIFF_CURRENT}
