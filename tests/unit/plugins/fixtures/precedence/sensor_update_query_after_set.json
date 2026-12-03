@@ -1,0 +1,94 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "pagination": {
+        "limit": 5000,
+        "offset": 11,
+        "total": 11
+      },
+      "query_time": 0.152665193
+    },
+    "resources": [
+      {
+        "cid": "00000000000000000000000000000002",
+        "enabled": true,
+        "id": "00000000000000000000000000000015",
+        "name": "tenant-policy-11",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000002",
+        "enabled": true,
+        "id": "00000000000000000000000000000016",
+        "name": "tenant-policy-12",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000002",
+        "enabled": true,
+        "id": "00000000000000000000000000000017",
+        "name": "tenant-policy-13",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000002",
+        "enabled": false,
+        "id": "00000000000000000000000000000018",
+        "name": "tenant-policy-14",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000002",
+        "enabled": true,
+        "id": "00000000000000000000000000000019",
+        "name": "tenant-policy-15",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000002",
+        "enabled": true,
+        "id": "00000000000000000000000000000020",
+        "name": "tenant-policy-16",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000002",
+        "enabled": true,
+        "id": "00000000000000000000000000000021",
+        "name": "tenant-policy-17",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000002",
+        "enabled": true,
+        "id": "00000000000000000000000000000022",
+        "name": "tenant-policy-18",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000002",
+        "enabled": false,
+        "id": "00000000000000000000000000000024",
+        "name": "ansible-unit-fixture-prec-sup-b",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000002",
+        "enabled": false,
+        "id": "00000000000000000000000000000023",
+        "name": "ansible-unit-fixture-prec-sup-a",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000002",
+        "enabled": true,
+        "id": "00000000000000000000000000000025",
+        "name": "platform_default",
+        "platform_name": "Linux"
+      }
+    ]
+  },
+  "method": "query_combined_policies_v2",
+  "status_code": 200
+}

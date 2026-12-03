@@ -1,0 +1,14 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.999136515,
+      "writes": {
+        "resources_affected": 10
+      }
+    },
+    "resources": []
+  },
+  "method": "set_policies_precedence",
+  "status_code": 200
+}
