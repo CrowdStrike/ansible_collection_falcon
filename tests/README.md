@@ -740,8 +740,10 @@ Policy precedence is a tenant-wide setting. The set call takes every
 non-default policy of the platform, also the policies that the test did not
 make. So a precedence target runs only between a snapshot and a restore with
 `tests/integration/precedence_guard.py`. The guard deletes only the policies
-that are not in the snapshot and whose name starts with the prefix. The
-prefix must start with `ansible-`.
+of the CID of the credentials that are not in the snapshot and whose name
+starts with the prefix (case-sensitive). The prefix must be `ansible-int-` or
+`ansible-unit-fixture-` with more after it, so a short prefix such as
+`ansible-` cannot match a real policy.
 
 1. Check the tenant. The CID must be a test tenant:
 

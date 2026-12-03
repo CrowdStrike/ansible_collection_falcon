@@ -23,6 +23,8 @@ description:
     so the module reads the current order and sends the full list.
   - The module changes the order only when it differs, so a second run makes no change.
   - The C(platform_default) policy always has the lowest precedence and cannot be ordered.
+  - In Flight Control, the policy search also returns the policies of the parent or the child CIDs.
+    The module then reads the CID of the credentials and orders only the policies of that CID.
 
 options:
   platform_name:
@@ -34,7 +36,8 @@ options:
   policy_ids:
     description:
       - The IDs of the prevention policies, highest precedence first.
-      - The IDs are compared without regard to case. An ID must be in the list only once.
+      - The IDs are compared without regard to case, after leading and trailing spaces are removed.
+        An ID must be in the list only once.
       - The module fails before any change when an ID is not a policy on I(platform_name),
         or is the C(platform_default) policy.
     type: list
@@ -74,6 +77,7 @@ seealso:
 
 requirements:
   - Prevention policies [B(READ), B(WRITE)] API scope
+  - Sensor download [B(READ)] API scope, only in Flight Control, to read the CID of the credentials
 
 author:
   - Gabe Alford (@redhatrises)
@@ -131,7 +135,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.policy_preceden
 
 FALCONPY_IMPORT_ERROR = None
 try:
-    from falconpy import PreventionPolicy
+    from falconpy import PreventionPolicy, SensorDownload
 
     HAS_FALCONPY = True
 except ImportError:
@@ -160,16 +164,19 @@ def main():
     check_falconpy_version(module)
     try:
         # Validate before authenticate(): building the service class logs in.
-        wanted = validate(module.params["policy_ids"])
+        validate(module.params["policy_ids"])
     except PrecedenceError as error:
         module.fail_json(msg=str(error), changed=False)
 
     falcon = authenticate(module, PreventionPolicy)
 
-    result = {"changed": False}
+    def get_ccid():
+        # Only in Flight Control, so other tenants make no second login and need no Sensor download scope.
+        return authenticate(module, SensorDownload).get_sensor_installer_ccid()
+
     try:
         result = run(
-            module, LABEL, falcon.query_combined_policies, falcon.set_policies_precedence, wanted
+            module, LABEL, falcon.query_combined_policies, falcon.set_policies_precedence, get_ccid
         )
     except PrecedenceError as error:
         failed = {"changed": error.changed}

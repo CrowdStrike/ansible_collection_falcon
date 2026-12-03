@@ -109,7 +109,10 @@ def test_bad_argument_fails_before_any_call(api, run_module, module_args, msg):
         ([], "Parameter 'policy_ids' must not be empty"),
         ([A, ""], "Parameter 'policy_ids' must not contain an empty ID"),
         ([A, B, A], "Parameter 'policy_ids' has an ID more than once: %s" % A),
+        ([A, "  "], "Parameter 'policy_ids' must not contain an empty ID"),
+        ([A, B, " %s\n" % A], "Parameter 'policy_ids' has an ID more than once: %s" % A),
     ],
+    ids=["empty_list", "empty_id", "duplicate", "blank_id", "padded_duplicate"],
 )
 def test_invalid_policy_ids_fail_before_authenticate(logins, run_module, ids, msg):
     result = run_module(prevention_policy_precedence, args(ids))
@@ -349,3 +352,73 @@ def test_set_unexpected_exception_fails_unchanged(api, run_module):
     assert result["changed"] is False
     assert result["msg"] == "An error occurred while setting the prevention policy precedence: boom"
     assert service.calls == [("query_combined_policies", SEARCH)]
+
+
+def test_set_exception_fails_changed(api, run_module):
+    """A set call that raises can come after the API applied the order, so the task reports a change."""
+    service = api(query_combined_policies=["prevention_query"], set_policies_precedence=[RuntimeError("reset")])
+
+    result = run_module(prevention_policy_precedence, args([B, A]))
+
+    assert result["failed"] is True
+    assert result["changed"] is True
+    assert result["msg"] == "The prevention policy precedence may be set, but the set call failed: reset"
+    assert service.calls == [
+        ("query_combined_policies", SEARCH),
+        ("set_policies_precedence", set_kwargs([B, A] + OTHERS)),
+    ]
+
+
+def test_set_server_error_fails_changed(api, run_module, fixture):
+    """FalconPy returns a 500 for a timeout, which the tenant cannot give on purpose, so the copy."""
+    response = copy.deepcopy(fixture("precedence/prevention_set"))
+    response["status_code"] = 500
+    response["body"]["errors"] = [{"code": 500, "message": "Read timed out"}]
+    service = api(query_combined_policies=["prevention_query"], set_policies_precedence=[response])
+
+    result = run_module(prevention_policy_precedence, args([B, A]))
+
+    assert result["failed"] is True
+    assert result["changed"] is True
+    assert result["msg"] == "The prevention policy precedence may be set, but the set call failed: Read timed out"
+    assert result["errors"] == [{"code": 500, "message": "Read timed out"}]
+    assert [call[0] for call in service.calls] == ["query_combined_policies", "set_policies_precedence"]
+
+
+# Flight Control
+
+
+def test_flight_control_reads_ccid_and_orders_own_policies(api, run_module, fixture, monkeypatch):
+    """A Flight Control search returns the policies of other CIDs. The test tenant cannot, so the copies.
+
+    The copy gives the last policy of OTHERS to another CID. The CCID copy has
+    the CID of the policy fixtures, since the Sanitizer gives them different fake CIDs.
+    """
+    query = copy.deepcopy(fixture("precedence/prevention_query"))
+    own_cid = query["body"]["resources"][0]["cid"]
+    for item in query["body"]["resources"]:
+        if item["id"] == OTHERS[-1]:
+            item["cid"] = "fedcba0987654321fedcba0987654321"
+    ccid = copy.deepcopy(fixture("sensor_download/ccid"))
+    ccid["body"]["resources"] = ["%s-0F" % own_cid.upper()]
+    order = [B, A] + OTHERS[:-1]
+    service = api(
+        query_combined_policies=[query],
+        set_policies_precedence=["prevention_set"],
+        get_sensor_installer_ccid=[ccid],
+    )
+    classes = []
+    monkeypatch.setattr(prevention_policy_precedence, "authenticate", lambda module, cls: classes.append(cls.__name__) or service)
+
+    result = run_module(prevention_policy_precedence, args([B, A]))
+
+    assert result["changed"] is True
+    assert result["previous_precedence"] == OTHERS[:-1] + [A, B]
+    assert service.calls == [
+        ("query_combined_policies", SEARCH),
+        ("get_sensor_installer_ccid", {}),
+        ("set_policies_precedence", set_kwargs(order)),
+        ("query_combined_policies", SEARCH),
+    ]
+    # The Sensor download client is built only for the CCID call.
+    assert classes == ["PreventionPolicy", "SensorDownload"]

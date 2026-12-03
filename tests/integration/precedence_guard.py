@@ -19,8 +19,9 @@ module (the fixture recorder and the integration targets) runs between a
 snapshot and a restore. This script does not import the collection, so a bug
 in a module cannot also break the restore.
 
-It deletes only the policies that are not in the snapshot and whose name
-starts with the --prefix, which must start with 'ansible-'.
+It deletes only the policies of the CID of the credentials that are not in
+the snapshot and whose name starts with the --prefix (case-sensitive). The
+prefix must be 'ansible-int-' or 'ansible-unit-fixture-' and more after it.
 
 Credentials are read from a .env file (or --env-file) or from the
 environment: FALCON_CLIENT_ID and FALCON_CLIENT_SECRET, optional FALCON_CLOUD
@@ -29,7 +30,7 @@ update policies and Response policies [READ, WRITE] scopes and the Sensor
 download [READ] scope.
 
 Exit codes: 0 success, 1 the tenant differs from the snapshot or an API call
-failed, 2 a safety check refused to go on.
+failed, 2 a safety check refused to go on or the credentials are missing.
 
 Usage:
     uv run tests/integration/precedence_guard.py whoami
@@ -41,6 +42,7 @@ Usage:
 import argparse
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -48,6 +50,9 @@ COLLECTION_ROOT = Path(__file__).resolve().parent.parent.parent
 PLATFORMS = ("Windows", "Mac", "Linux")
 DEFAULT_NAME = "platform_default"
 PAGE_LIMIT = 5000
+# The test prefixes of tests/README.md, with a part after them, so that a short
+# prefix such as 'ansible-' cannot match a real policy.
+PREFIX_RE = re.compile(r"^ansible-(int|unit-fixture)-[a-z0-9]")
 
 
 def die(msg):
@@ -79,7 +84,7 @@ def load_creds(env_file):
         die("env file not found: %s" % env_file)
     missing = [v for v in ("FALCON_CLIENT_ID", "FALCON_CLIENT_SECRET") if not os.environ.get(v)]
     if missing:
-        sys.exit("error: missing environment variable(s): %s" % ", ".join(missing))
+        die("error: missing environment variable(s): %s" % ", ".join(missing))
     creds = {
         "client_id": os.environ["FALCON_CLIENT_ID"],
         "client_secret": os.environ["FALCON_CLIENT_SECRET"],
@@ -139,12 +144,18 @@ def own_order(policies, cid):
     return [p["id"] for p in policies if p.get("name") != DEFAULT_NAME and (p.get("cid") or "").lower() == cid]
 
 
-def find_test_policies(policies, snapshot_ids, prefix):
-    """Return the policies that the test made: not in the snapshot, name starts with prefix."""
+def find_test_policies(policies, snapshot_ids, prefix, cid):
+    """Return the policies that the test made: of the CID, not in the snapshot, name starts with prefix.
+
+    The snapshot has only the CID's own policies, so a policy of another CID
+    (Flight Control) is never a test policy, even when its name matches.
+    """
     return [
         p
         for p in policies
-        if p["id"] not in snapshot_ids and (p.get("name") or "").casefold().startswith(prefix.casefold())
+        if (p.get("cid") or "").lower() == cid
+        and p["id"] not in snapshot_ids
+        and (p.get("name") or "").startswith(prefix)
     ]
 
 
@@ -207,7 +218,7 @@ def cmd_restore(creds, args):
     snapshot_ids = {i for ids in snapshot["orders"].values() for i in ids}
     failed = False
     for key, (service, policies) in current_state(creds).items():
-        leftovers = [p["id"] for p in find_test_policies(policies, snapshot_ids, args.prefix)]
+        leftovers = [p["id"] for p in find_test_policies(policies, snapshot_ids, args.prefix, cid)]
         if leftovers:
             # The API does not delete an enabled policy.
             service.perform_policies_action(action_name="disable", ids=leftovers)
@@ -238,7 +249,7 @@ def cmd_verify(creds, args):
     snapshot_ids = {i for ids in snapshot["orders"].values() for i in ids}
     problems, leftovers = 0, 0
     for key, (_service, policies) in current_state(creds).items():
-        for p in find_test_policies(policies, snapshot_ids, args.prefix):
+        for p in find_test_policies(policies, snapshot_ids, args.prefix, cid):
             print("LEFTOVER %s: %s %s" % (key, p["id"], p.get("name")))
             leftovers += 1
         expected = existing(snapshot["orders"][key], policies)
@@ -255,8 +266,8 @@ def cmd_verify(creds, args):
     return 0
 
 
-def main():
-    """Parse the arguments and run the command."""
+def main(argv=None):
+    """Parse the arguments (sys.argv when argv is None) and run the command."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--env-file", help="read the credentials from this file instead of .env")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -266,11 +277,15 @@ def main():
     for name, text in (("restore", "delete test policies and put back the order"), ("verify", "compare with the snapshot")):
         p = sub.add_parser(name, help=text)
         p.add_argument("--snapshot", required=True)
-        p.add_argument("--prefix", required=True, help="name prefix of the test policies, starts with 'ansible-'")
-    args = parser.parse_args()
-    if args.command in ("restore", "verify") and not args.prefix.startswith("ansible-"):
-        # Fail before any API call, so a typo cannot delete a real policy.
-        die("prefix must start with 'ansible-'")
+        p.add_argument(
+            "--prefix",
+            required=True,
+            help="name prefix of the test policies: 'ansible-int-' or 'ansible-unit-fixture-' and more",
+        )
+    args = parser.parse_args(argv)
+    if args.command in ("restore", "verify") and not PREFIX_RE.match(args.prefix):
+        # Fail before any API call, so a typo or a short prefix cannot delete a real policy.
+        die("prefix must be 'ansible-int-' or 'ansible-unit-fixture-' and more, for example ansible-int-pp-prec-")
     creds = load_creds(args.env_file)
     handler = {"whoami": cmd_whoami, "snapshot": cmd_snapshot, "restore": cmd_restore, "verify": cmd_verify}
     return handler[args.command](creds, args)

@@ -92,10 +92,46 @@ def read_policies(search, platform, label):
             return policies
 
 
-def order_of(policies):
-    """Return (IDs of the non-default policies in order, set of the default policy IDs), in lower case."""
+def cid_of(policy):
+    """Return the CID of a policy in lower case."""
+    return (policy.get("cid") or "").lower()
+
+
+def read_own_cid(get_ccid):
+    """Return the CID of the credentials in lower case, or raise PrecedenceError.
+
+    get_ccid returns the response of SensorDownload.get_sensor_installer_ccid().
+    """
+    response = get_ccid()
+    status = response["status_code"]
+    body = response.get("body") or {}
+    errors = body.get("errors") or []
+    resources = body.get("resources") or []
+    if status != 200 or not resources:
+        message = (errors[0].get("message") if errors else None) or f"unexpected status {status}"
+        raise PrecedenceError(
+            "The policy search returned the policies of more than one CID (Flight Control), "
+            f"and reading the CID of the credentials failed: {message}. "
+            "This needs the Sensor download [READ] API scope.",
+            errors=errors or None,
+        )
+    # The CCID is '<cid>-<checksum>'.
+    return resources[0].rsplit("-", 1)[0].lower()
+
+
+def order_of(policies, cid=None):
+    """Return (IDs of the non-default policies in order, set of the default policy IDs), in lower case.
+
+    With a cid, the IDs are only those of the policies of that CID. The default
+    IDs are from every CID, so a parent's platform_default still gets the
+    "cannot be ordered" error and not "not found".
+    """
     defaults = {p["id"].lower() for p in policies if p.get("name") == DEFAULT_POLICY_NAME}
-    ids = [p["id"].lower() for p in policies if p.get("name") != DEFAULT_POLICY_NAME]
+    ids = [
+        p["id"].lower()
+        for p in policies
+        if p.get("name") != DEFAULT_POLICY_NAME and (cid is None or cid_of(p) == cid)
+    ]
     return ids, defaults
 
 
@@ -121,9 +157,11 @@ def plan_order(wanted, current, defaults, enforcement, *, label, platform):  # p
 
 
 def validate(policy_ids):
-    """Return the IDs in lower case, or raise PrecedenceError before any API call."""
+    """Return the IDs stripped and in lower case, or raise PrecedenceError before any API call."""
     if not policy_ids:
         raise PrecedenceError("Parameter 'policy_ids' must not be empty")
+    # A YAML block scalar or a split string can leave spaces or a newline, and the API rejects a padded ID.
+    policy_ids = [i.strip() for i in policy_ids]
     if not all(policy_ids):
         raise PrecedenceError("Parameter 'policy_ids' must not contain an empty ID")
     repeated = find_duplicates(policy_ids)
@@ -133,18 +171,49 @@ def validate(policy_ids):
     return [i.lower() for i in policy_ids]
 
 
-def run(module, label, search, set_precedence, wanted):
+def set_order(set_precedence, order, platform, label):
+    """Send the order, or raise PrecedenceError with changed set when the order can be applied."""
+    try:
+        response = set_precedence(body={"ids": order, "platform_name": platform})
+    except Exception as error:
+        wrapped = PrecedenceError(f"The {label} precedence may be set, but the set call failed: {error}")
+        wrapped.changed = True
+        raise wrapped from error
+    try:
+        check_response(response, "setting", label)
+    except PrecedenceError as error:
+        # A 4xx means that the API refused the order. Any other status can come
+        # after the API applied it: FalconPy returns 500 for a timeout or a
+        # dropped connection.
+        if 400 <= response["status_code"] < 500:
+            raise
+        wrapped = PrecedenceError(
+            f"The {label} precedence may be set, but the set call failed: {error}", errors=error.errors
+        )
+        wrapped.changed = True
+        raise wrapped from error
+
+
+def run(module, label, search, set_precedence, get_ccid):
     """Set the precedence of one policy type and return the module result.
 
     search is the combined policy search of the type and set_precedence its
-    set_policies_precedence method. wanted is the output of validate(), which
-    the module calls before it authenticates. The API needs the full order of
-    every non-default policy of the platform, so the full planned order is sent.
+    set_policies_precedence method. get_ccid returns the response of
+    SensorDownload.get_sensor_installer_ccid(). It is called only when the
+    search returns the policies of more than one CID (Flight Control), since
+    the API orders only the policies of the CID of the credentials.
+
+    The module also calls validate() before it authenticates, so bad input
+    fails before a login. The API needs the full order of every non-default
+    policy of the platform, so the full planned order is sent.
     """
     params = module.params
     platform = params["platform_name"]
+    wanted = validate(params["policy_ids"])
 
-    current, defaults = order_of(read_policies(search, platform, label))
+    policies = read_policies(search, platform, label)
+    cid = read_own_cid(get_ccid) if len({cid_of(p) for p in policies}) > 1 else None
+    current, defaults = order_of(policies, cid)
     order = plan_order(wanted, current, defaults, params["enforcement"], label=label, platform=platform)
     result = {"changed": False, "precedence": current, "previous_precedence": current}
     if order == current:
@@ -157,9 +226,9 @@ def run(module, label, search, set_precedence, wanted):
     if module.check_mode:
         return result
 
-    check_response(set_precedence(body={"ids": order, "platform_name": platform}), "setting", label)
+    set_order(set_precedence, order, platform, label)
     try:
-        after, _defaults = order_of(read_policies(search, platform, label))
+        after, _defaults = order_of(read_policies(search, platform, label), cid)
     except PrecedenceError as error:
         # The order is set at this point, so any failure after it reports changed=True.
         error.changed = True

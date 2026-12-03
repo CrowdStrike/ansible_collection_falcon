@@ -24,6 +24,14 @@ BEFORE = OTHERS + [A, B]
 AFTER = OTHERS + [B, A]
 HEX_ID = "abcdef1234567890abcdef1234567890"
 BAD_FILTER = "Invalid filter expression supplied"
+# The CID that the Sanitizer gave the policies of record_precedence().
+OWN_CID = "00000000000000000000000000000002"
+OTHER_CID = "fedcba0987654321fedcba0987654321"
+# In the Flight Control copies, the last two OTHERS and one more default are of OTHER_CID.
+OTHER_CID_IDS = OTHERS[-2:]
+OTHER_DEFAULT = "00000000000000000000000000000099"
+OWN = [i for i in BEFORE if i not in OTHER_CID_IDS]
+SCOPE_MSG = "access denied, scope not permitted"
 
 
 def search_kwargs(offset=0):
@@ -76,8 +84,49 @@ def run(service, module):
         LABEL,
         service.query_combined_policies,
         service.set_policies_precedence,
-        policy_precedence.validate(module.params["policy_ids"]),
+        service.get_sensor_installer_ccid,
     )
+
+
+def flight_control_query(fixture, order=None):
+    """Return prevention_query as a Flight Control search returns it: with the policies of another CID.
+
+    The test tenant is not in Flight Control, so the recorder cannot record
+    it. The copy gives OTHER_CID_IDS and one more platform_default to
+    OTHER_CID. With order, the own policies are in that order (a read after a
+    set), and the policies of OTHER_CID stay after them.
+    """
+    response = copy.deepcopy(fixture("precedence/prevention_query"))
+    resources = response["body"]["resources"]
+    default = next(item for item in resources if item["name"] == policy_precedence.DEFAULT_POLICY_NAME)
+    resources.append(dict(copy.deepcopy(default), id=OTHER_DEFAULT, cid=OTHER_CID))
+    for item in resources:
+        if item["id"] in OTHER_CID_IDS:
+            item["cid"] = OTHER_CID
+    if order:
+        resources.sort(key=lambda item: order.index(item["id"]) if item["id"] in order else len(order))
+    response["body"]["meta"]["pagination"]["total"] = len(resources)
+    return response
+
+
+def own_ccid(fixture, cid=OWN_CID):
+    """Return the recorded CCID response with the CID of the policy fixtures.
+
+    The Sanitizer gives the CCID and the policies different fake CIDs, so the
+    copy puts in the upper-case CID of the policies, as the API sends it.
+    """
+    response = copy.deepcopy(fixture("sensor_download/ccid"))
+    response["body"]["resources"] = ["%s-0F" % cid.upper()]
+    return response
+
+
+def ccid_denied(fixture):
+    """Return a 403 CCID response. The recorder's API client has the Sensor download scope, so the copy."""
+    response = copy.deepcopy(fixture("sensor_download/ccid"))
+    response["status_code"] = 403
+    response["body"]["resources"] = []
+    response["body"]["errors"] = [{"code": 403, "message": SCOPE_MSG}]
+    return response
 
 
 def hex_query(fixture):
@@ -212,6 +261,44 @@ def test_read_policies_bad_filter_raises(api, fixture):
 # order_of() and plan_order()
 
 
+def test_order_of_cid_keeps_own_ids_and_all_defaults(fixture):
+    resources = flight_control_query(fixture)["body"]["resources"]
+    ids, defaults = policy_precedence.order_of(resources, OWN_CID)
+    assert ids == OWN
+    assert defaults == {DEFAULT, OTHER_DEFAULT}
+
+
+def test_order_of_no_cid_keeps_every_id(fixture):
+    ids, _defaults = policy_precedence.order_of(flight_control_query(fixture)["body"]["resources"])
+    assert ids == BEFORE
+
+
+# read_own_cid()
+
+
+def test_read_own_cid_strips_checksum_and_lowers(fixture):
+    assert policy_precedence.read_own_cid(lambda: own_ccid(fixture, HEX_ID)) == HEX_ID
+
+
+@pytest.mark.parametrize("empty", [False, True], ids=["denied", "no_resources"])
+def test_read_own_cid_error_raises_scope_hint(fixture, empty):
+    response = ccid_denied(fixture)
+    if empty:
+        # A 200 with no CCID. The API always sends one, so the copy.
+        response = own_ccid(fixture)
+        response["body"]["resources"] = []
+    with pytest.raises(policy_precedence.PrecedenceError) as error:
+        policy_precedence.read_own_cid(lambda: response)
+    reason = "unexpected status 200" if empty else SCOPE_MSG
+    assert str(error.value) == (
+        "The policy search returned the policies of more than one CID (Flight Control), "
+        "and reading the CID of the credentials failed: %s. "
+        "This needs the Sensor download [READ] API scope." % reason
+    )
+    assert error.value.errors == (None if empty else [{"code": 403, "message": SCOPE_MSG}])
+    assert error.value.changed is False
+
+
 def test_order_of_mixed_case_ids_split_and_lowered(fixture):
     response = hex_query(fixture)
     for item in response["body"]["resources"]:
@@ -268,7 +355,10 @@ def test_plan_order_dynamic_partial_list_keeps_others():
         ([], "Parameter 'policy_ids' must not be empty"),
         ([A, ""], "Parameter 'policy_ids' must not contain an empty ID"),
         ([HEX_ID, B, HEX_ID.upper()], "Parameter 'policy_ids' has an ID more than once: %s" % HEX_ID),
+        ([A, " \n"], "Parameter 'policy_ids' must not contain an empty ID"),
+        ([A, B, A + " "], "Parameter 'policy_ids' has an ID more than once: %s" % A),
     ],
+    ids=["empty_list", "empty_id", "case_duplicate", "blank_id", "padded_duplicate"],
 )
 def test_validate_bad_ids_fail(ids, msg):
     with pytest.raises(policy_precedence.PrecedenceError) as error:
@@ -278,6 +368,10 @@ def test_validate_bad_ids_fail(ids, msg):
 
 def test_validate_upper_case_ids_lowered():
     assert policy_precedence.validate([HEX_ID.upper(), B]) == [HEX_ID, B]
+
+
+def test_validate_padded_ids_stripped():
+    assert policy_precedence.validate([" " + HEX_ID.upper(), B + "\n"]) == [HEX_ID, B]
 
 
 # run()
@@ -306,6 +400,87 @@ def test_run_strict_full_list_sets_that_order(api):
     ]
 
 
+def test_run_raw_ids_validated_before_any_call(api):
+    """run() checks its own input, so a caller that skips validate() cannot send a duplicate."""
+    service = api()
+
+    with pytest.raises(policy_precedence.PrecedenceError) as error:
+        run(service, FakeModule([HEX_ID, HEX_ID.upper()]))
+
+    assert str(error.value) == "Parameter 'policy_ids' has an ID more than once: %s" % HEX_ID
+    assert service.calls == []
+
+
+def test_run_padded_ids_sent_stripped(api):
+    service = changing(api)
+
+    result = run(service, FakeModule([" " + B, A + "\n"], enforcement="dynamic"))
+
+    assert result["changed"] is True
+    assert service.called("set_policies_precedence") == [set_kwargs([B, A] + OTHERS)]
+
+
+# Flight Control
+
+
+def test_run_flight_control_orders_only_own_policies(api, fixture):
+    order = [B, A] + [i for i in OWN if i not in (A, B)]
+    service = api(
+        query_combined_policies=[flight_control_query(fixture), flight_control_query(fixture, order)],
+        set_policies_precedence=["prevention_set"],
+        get_sensor_installer_ccid=[own_ccid(fixture)],
+    )
+
+    result = run(service, FakeModule([B, A]))
+
+    assert result == {"changed": True, "precedence": order, "previous_precedence": OWN}
+    assert service.calls == [
+        ("query_combined_policies", search_kwargs()),
+        ("get_sensor_installer_ccid", {}),
+        ("set_policies_precedence", set_kwargs(order)),
+        ("query_combined_policies", search_kwargs()),
+    ]
+
+
+def test_run_flight_control_strict_own_list_passes(api, fixture):
+    service = api(
+        query_combined_policies=[flight_control_query(fixture)],
+        get_sensor_installer_ccid=[own_ccid(fixture)],
+    )
+
+    result = run(service, FakeModule(OWN, enforcement="strict"))
+
+    assert result == {"changed": False, "precedence": OWN, "previous_precedence": OWN}
+    assert service.calls == [("query_combined_policies", search_kwargs()), ("get_sensor_installer_ccid", {})]
+
+
+def test_run_flight_control_other_cid_id_not_found(api, fixture):
+    service = api(
+        query_combined_policies=[flight_control_query(fixture)],
+        get_sensor_installer_ccid=[own_ccid(fixture)],
+    )
+
+    with pytest.raises(policy_precedence.PrecedenceError) as error:
+        run(service, FakeModule([OTHER_CID_IDS[0]]))
+
+    assert str(error.value) == "Prevention policy not found on Linux: %s" % OTHER_CID_IDS[0]
+    assert error.value.changed is False
+
+
+def test_run_flight_control_ccid_denied_fails_before_write(api, fixture):
+    service = api(
+        query_combined_policies=[flight_control_query(fixture)],
+        get_sensor_installer_ccid=[ccid_denied(fixture)],
+    )
+
+    with pytest.raises(policy_precedence.PrecedenceError) as error:
+        run(service, FakeModule([B, A]))
+
+    assert "This needs the Sensor download [READ] API scope." in str(error.value)
+    assert error.value.changed is False
+    assert service.calls == [("query_combined_policies", search_kwargs()), ("get_sensor_installer_ccid", {})]
+
+
 # Check mode
 
 
@@ -330,6 +505,60 @@ def test_run_missing_id_fails_before_write(api):
     assert str(error.value) == "Prevention policy not found on Linux: %s" % ("f" * 32)
     assert error.value.changed is False
     assert service.calls == [("query_combined_policies", search_kwargs())]
+
+
+# The set call
+
+
+def set_failed(fixture, status, message):
+    """Return the recorded set response with another status.
+
+    FalconPy returns a 500 with the exception text for a timeout or a dropped
+    connection, which the tenant cannot be made to give on purpose.
+    """
+    response = copy.deepcopy(fixture("precedence/prevention_set"))
+    response["status_code"] = status
+    response["body"]["errors"] = [{"code": status, "message": message}]
+    return response
+
+
+def test_run_set_server_error_raises_changed(api, fixture):
+    service = api(
+        query_combined_policies=["prevention_query"],
+        set_policies_precedence=[set_failed(fixture, 500, "Read timed out")],
+    )
+
+    with pytest.raises(policy_precedence.PrecedenceError) as error:
+        run(service, FakeModule([B, A]))
+
+    assert str(error.value) == "The prevention policy precedence may be set, but the set call failed: Read timed out"
+    assert error.value.changed is True
+    assert error.value.errors == [{"code": 500, "message": "Read timed out"}]
+    assert service.calls == [
+        ("query_combined_policies", search_kwargs()),
+        ("set_policies_precedence", set_kwargs([B, A] + OTHERS)),
+    ]
+
+
+def test_run_set_exception_raises_changed(api):
+    service = api(query_combined_policies=["prevention_query"], set_policies_precedence=[RuntimeError("reset")])
+
+    with pytest.raises(policy_precedence.PrecedenceError) as error:
+        run(service, FakeModule([B, A]))
+
+    assert str(error.value) == "The prevention policy precedence may be set, but the set call failed: reset"
+    assert error.value.changed is True
+    assert isinstance(error.value.__cause__, RuntimeError)
+
+
+def test_run_set_client_error_raises_unchanged(api):
+    service = api(query_combined_policies=["prevention_query"], set_policies_precedence=["prevention_set_missing"])
+
+    with pytest.raises(policy_precedence.PrecedenceError) as error:
+        run(service, FakeModule([B, A]))
+
+    assert str(error.value) == "Did not provide all policies for platform Linux, expected 12 but 13 provided"
+    assert error.value.changed is False
 
 
 # Read back after the set
