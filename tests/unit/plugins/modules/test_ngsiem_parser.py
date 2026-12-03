@@ -502,3 +502,82 @@ def test_invalid_arguments_fail(api, run_module, args, message):
     assert result["failed"] is True
     assert message in result["msg"]
     assert service.calls == []
+
+
+def test_check_mode_diff_shows_changed_script(api, run_module):
+    service = api(list_parsers=["parser_list_by_name"], get_parser_template=["parser_template"])
+
+    result = run_module(
+        ngsiem_parser,
+        {"name": STORED_NAME, "parser_yaml": UPDATED_YAML, "_ansible_diff": True},
+        check_mode=True,
+    )
+
+    before, after = result["diff"]["before"], result["diff"]["after"]
+    assert {key: before[key] for key in ("id", "name", "parser_type")} == {
+        "id": PARSER_ID,
+        "name": STORED_NAME,
+        "parser_type": "custom",
+    }
+    assert '| event.dataset := "ansible.fixture"' in before["script"]
+    assert '| event.dataset := "ansible.fixture.updated"' in after["script"]
+    assert before["script"][0] == after["script"][0] == "parseJson()"
+    assert before["tagFields"] == after["tagFields"]
+    assert methods(service) == ["list_parsers", "get_parser_template"]
+
+
+def test_check_mode_diff_shows_create(api, run_module):
+    api(list_parsers=["parser_list_missing"])
+
+    result = run_module(
+        ngsiem_parser, {"name": NAME, "parser_yaml": CREATED_YAML, "_ansible_diff": True}, check_mode=True
+    )
+
+    assert result["diff"]["before"] == {}
+    assert result["diff"]["after"]["name"] == NAME
+    assert '| event.dataset := "ansible.fixture"' in result["diff"]["after"]["script"]
+
+
+def test_check_mode_diff_shows_clone_source(api, run_module):
+    api(list_parsers=["parser_list_missing"])
+
+    result = run_module(
+        ngsiem_parser, {"name": CLONE_NAME, "clone_from": PARSER_ID, "_ansible_diff": True}, check_mode=True
+    )
+
+    assert result["diff"] == {"before": {}, "after": {"name": CLONE_NAME, "clone_from": PARSER_ID}}
+
+
+def test_check_mode_diff_shows_delete(api, run_module):
+    api(list_parsers=["parser_list_by_name"])
+
+    result = run_module(
+        ngsiem_parser, {"name": STORED_NAME, "state": "absent", "_ansible_diff": True}, check_mode=True
+    )
+
+    assert result["diff"] == {
+        "before": {"id": PARSER_ID, "name": STORED_NAME, "parser_type": "custom"},
+        "after": {},
+    }
+
+
+def test_matching_parser_has_no_diff(api, run_module):
+    api(
+        list_parsers=["parser_list_after_update"],
+        get_parser_template=["parser_template_after_update"],
+        get_parser=["parser_get_after_update"],
+    )
+
+    result = run_module(ngsiem_parser, {"name": NAME, "parser_yaml": UPDATED_YAML, "_ansible_diff": True})
+
+    assert result["changed"] is False
+    assert "diff" not in result
+
+
+def test_no_diff_without_diff_mode(api, run_module):
+    api(list_parsers=["parser_list_by_name"])
+
+    result = run_module(ngsiem_parser, {"name": STORED_NAME, "state": "absent"}, check_mode=True)
+
+    assert result["changed"] is True
+    assert "diff" not in result
