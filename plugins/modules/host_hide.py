@@ -115,7 +115,7 @@ EXAMPLES = r"""
   register: hide_result
 
 - name: Fail if any hosts could not be hidden
-  fail:
+  ansible.builtin.fail:
     msg: "Hosts could not be hidden: {{ hide_result.failed_hosts }}"
   when: hide_result.failed_hosts | length > 0
 """

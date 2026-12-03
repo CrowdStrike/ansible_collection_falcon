@@ -109,7 +109,7 @@ EXAMPLES = r"""
   register: contain_results
 
 - name: Fail if any hosts could not be contained
-  fail:
+  ansible.builtin.fail:
     msg: "Hosts could not be contained: {{ contain_results.failed_hosts }}"
   when: contain_results.failed_hosts | length > 0
 """

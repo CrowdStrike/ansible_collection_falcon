@@ -142,12 +142,12 @@ EXAMPLES = r"""
 - name: Create a custom parser from a YAML template
   crowdstrike.falcon.ngsiem_parser:
     name: my-custom-parser
-    parser_yaml: "{{ lookup('file', 'my-parser.yaml') }}"
+    parser_yaml: "{{ lookup('ansible.builtin.file', 'my-parser.yaml') }}"
 
 - name: Update a parser (idempotent - only changes when content differs)
   crowdstrike.falcon.ngsiem_parser:
     name: my-custom-parser
-    parser_yaml: "{{ lookup('file', 'my-parser-v2.yaml') }}"
+    parser_yaml: "{{ lookup('ansible.builtin.file', 'my-parser-v2.yaml') }}"
 
 - name: Clone an existing parser into a new one
   crowdstrike.falcon.ngsiem_parser:
