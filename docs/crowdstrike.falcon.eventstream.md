@@ -29,7 +29,7 @@ An ansible-rulebook event source plugin for generating events from the Falcon Ev
 
 ## Reconnects
 
-The event source runs until the rulebook stops it. Each partition reconnects by itself when the stream ends, the connection drops, or the API answers with `404`, `408`, `409`, `429` or a `5xx` status. It gets a new stream session and continues after the last event it read. The wait before a reconnect starts at 1 second and doubles up to 60 seconds. The source stops with an error when the API refuses a request with `400`, `401`, `403` or another client error status, for example because of invalid credentials or a missing **Event Streams** scope. It skips a stream line that is not a valid event and logs a warning.
+The event source runs until the rulebook stops it. Each partition reconnects by itself when the stream ends, the connection drops, or the API answers with `404`, `408`, `409`, `429` or a `5xx` status. It gets a new stream session and continues after the last event it read. The wait before a reconnect starts at 1 second and doubles up to 60 seconds. The source stops with an error when the API refuses a request with `400`, `401`, `403` or another client error status, for example because of invalid credentials or a missing **Event Streams** scope. It skips a stream line that is not a valid event and logs a warning. With `latest: true`, a partition that reconnects before it receives its first event starts again at the newest event, so events that arrive during the reconnect can be missed. After the first event, a reconnect continues after the last event that was read.
 
 ## Example Rulebook
 
