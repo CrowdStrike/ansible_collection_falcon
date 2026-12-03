@@ -224,6 +224,7 @@ import re
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconctl_utils import (
     FALCONCTL_GET_OPTIONS,
+    first_output_line,
     get_options,
     resolve_tags,
     tags_equal,
@@ -317,16 +318,18 @@ class FalconCtl(object):
         return value
 
     def __run_command(self, cmd):
-        output = self.module.run_command(cmd, use_unsafe_shell=False)
+        rc, stdout, stderr = self.module.run_command(cmd, use_unsafe_shell=False)
 
         # List of error keywords to check
         error_keywords = ["ERROR", "not a valid", "unrecognized"]
 
-        # Check if any error keyword is found in output[2]
-        if any(keyword in output[2] for keyword in error_keywords):
-            error_msg = output[2].splitlines()[0]
+        # Check if any error keyword is found in stderr. falconctl can print
+        # these with a zero exit code, so the keywords are checked for any rc.
+        if any(keyword in stderr for keyword in error_keywords):
+            error_msg = stderr.splitlines()[0]
 
-            # Handle unrecognized option gracefully (generic for any parameter)
+            # Handle unrecognized option gracefully (generic for any parameter),
+            # whatever exit code falconctl returned for it.
             if "unrecognized option" in error_msg:
                 # Extract parameter name using regex (re module already imported)
                 match = re.search(r"unrecognized option '(--[^'=\s]+)", error_msg)
@@ -350,6 +353,13 @@ class FalconCtl(object):
             else:
                 # All other error types still fail as before
                 self.module.fail_json(msg="ERROR: %s" % error_msg)
+
+        # A non-zero exit code is a failure even when stderr has no keyword.
+        if rc != 0:
+            self.module.fail_json(
+                msg="falconctl failed with exit code %s: %s"
+                % (rc, first_output_line(stdout, stderr))
+            )
 
     @classmethod
     def __validate_regex(cls, string, regex, flags=re.IGNORECASE):

@@ -171,6 +171,7 @@ from ansible.errors import AnsibleError
 from ansible.module_utils.common.text.converters import to_native, to_text
 from ansible.plugins.inventory import BaseInventoryPlugin, Constructable, Cacheable
 from ansible_collections.crowdstrike.falcon.plugins.plugin_utils.falconpy_utils import (
+    api_error,
     check_falconpy,
 )
 
@@ -280,7 +281,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         return Hosts(**creds)
 
     def _get_host_details(self, falcon, fql):
-        """Query hosts from Falcon Discover."""
+        """Query hosts from Falcon Hosts."""
         max_limit = 5000  # Maximum limit allowed by Falcon Hosts Query API
         host_ids = []
         host_details = []
@@ -289,9 +290,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         while running:
             host_lookup = falcon.query_devices_by_filter_scroll(filter=fql, offset=offset, limit=max_limit)
             if host_lookup["status_code"] != 200:
-                raise AnsibleError(
-                    f"Unable to query hosts: {host_lookup['body']['errors']}"
-                )
+                raise api_error("Unable to query hosts", host_lookup)
 
             if host_lookup["body"]["resources"]:
                 host_ids = host_lookup["body"]["resources"]
@@ -300,7 +299,10 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
                 return host_details
 
             # Get host details
-            details = falcon.get_device_details(ids=host_ids)["body"]["resources"]
+            details_response = falcon.get_device_details(ids=host_ids)
+            if details_response["status_code"] != 200:
+                raise api_error("Unable to get host details", details_response)
+            details = details_response["body"]["resources"] or []
             host_details.extend(details)
 
             # Check if we need to continue

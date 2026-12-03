@@ -169,6 +169,7 @@ import traceback
 from ansible.errors import AnsibleError
 from ansible.plugins.inventory import BaseInventoryPlugin, Constructable, Cacheable
 from ansible_collections.crowdstrike.falcon.plugins.plugin_utils.falconpy_utils import (
+    api_error,
     check_falconpy,
 )
 
@@ -276,9 +277,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
         while running:
             host_lookup = falcon.query_hosts(filter=fql, offset=offset, limit=max_limit)
             if host_lookup["status_code"] != 200:
-                raise AnsibleError(
-                    f"Unable to query hosts: {host_lookup['body']['errors']}"
-                )
+                raise api_error("Unable to query hosts", host_lookup)
 
             if host_lookup["body"]["resources"]:
                 host_ids = host_lookup["body"]["resources"]
@@ -287,7 +286,10 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
                 return host_details
 
             # Get host details
-            details = falcon.get_hosts(ids=host_ids)["body"]["resources"]
+            details_response = falcon.get_hosts(ids=host_ids)
+            if details_response["status_code"] != 200:
+                raise api_error("Unable to get host details", details_response)
+            details = details_response["body"]["resources"] or []
             host_details.extend(details)
 
             # Check if we need to continue

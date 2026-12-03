@@ -103,11 +103,14 @@ def main():
     )
 
     if query_result["status_code"] == 200:
-        result.update(
-            cid=query_result["body"]["resources"][0],
-        )
+        resources = query_result["body"].get("resources")
+        if not resources:
+            module.fail_json(
+                msg="The API returned no CID for these credentials.", **result
+            )
+        result.update(cid=resources[0])
 
-    handle_return_errors(module, result, query_result)
+    handle_return_errors(module, result, query_result, "getting the CID")
 
     module.exit_json(**result)
 

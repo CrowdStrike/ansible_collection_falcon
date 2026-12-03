@@ -137,6 +137,7 @@ class FakeModule(object):
         self.outputs = {}
         self.calls = []
         self.bin_path_calls = []
+        self.warnings = []
 
     def get_bin_path(self, arg, required=False, opt_dirs=None):
         self.bin_path_calls.append((arg, required, opt_dirs))
@@ -145,6 +146,9 @@ class FakeModule(object):
     def run_command(self, cmd, **kwargs):
         self.calls.append(cmd)
         return self.outputs[cmd[-1]]
+
+    def warn(self, msg):
+        self.warnings.append(msg)
 
 
 @pytest.fixture
@@ -166,10 +170,62 @@ def test_get_options_translates_underscores_on_command_line(module):
     assert module.calls[0][-1] == "--metadata-query"
 
 
-def test_get_options_returns_none_when_falconctl_fails(module):
-    module.outputs["--apd"] = (255, "apd=TRUE.\n", "error")
+def test_get_options_warns_when_falconctl_fails(module):
+    module.outputs["--apd"] = (255, "", "falconctl: permission denied\nmore\n")
 
     assert get_options(module, ["apd"]) == {"apd": None}
+    assert module.warnings == [
+        "falconctl -g --apd failed with exit code 255: falconctl: permission denied"
+    ]
+
+
+def test_get_options_warns_with_stdout_when_stderr_is_empty(module):
+    module.outputs["--apd"] = (1, "something went wrong\n", "")
+
+    assert get_options(module, ["apd"]) == {"apd": None}
+    assert module.warnings == [
+        "falconctl -g --apd failed with exit code 1: something went wrong"
+    ]
+
+
+def test_get_options_warns_when_failure_has_no_output(module):
+    module.outputs["--metadata-query"] = (1, "", "")
+
+    assert get_options(module, ["metadata_query"]) == {"metadata_query": None}
+    assert module.warnings == [
+        "falconctl -g --metadata-query failed with exit code 1: no output"
+    ]
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        (255, "cid is not set.\n", ""),
+        (1, "", "cid is not set.\n"),
+    ],
+    ids=["stdout", "stderr"],
+)
+def test_get_options_unset_option_with_nonzero_rc_does_not_warn(module, output):
+    module.outputs["--cid"] = output
+
+    assert get_options(module, ["cid"]) == {"cid": None}
+    assert module.warnings == []
+
+
+def test_get_options_unrecognized_option_does_not_warn(module):
+    # An older sensor does not have the option: that is not an error.
+    module.outputs["--cloud"] = (1, "", "falconctl: unrecognized option '--cloud'\n")
+
+    assert get_options(module, ["cloud"]) == {"cloud": None}
+    assert module.warnings == []
+
+
+def test_get_options_success_does_not_warn(module):
+    module.outputs["--cid"] = (0, "cid is not set.\n", "")
+    module.outputs["--app"] = (0, "app=8080.\n", "")
+
+    assert get_options(module, ["cid", "app"]) == {"cid": None, "app": "8080"}
+    assert module.warnings == []
 
 
 def test_get_options_reads_stderr(module):

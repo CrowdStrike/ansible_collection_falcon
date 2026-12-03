@@ -7,6 +7,7 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import copy
 import json
 
 import pytest
@@ -159,6 +160,119 @@ def test_api_error_raises_ansible_error(api, parse):
 
     with pytest.raises(AnsibleError, match="Unable to query hosts: .*cannot be parsed"):
         parse({"filter": "hostname:'"})
+
+
+def without_method(response):
+    response = copy.deepcopy(response)
+    del response["method"]
+    return response
+
+
+def test_list_error_message_has_the_status_code(api, parse):
+    api(query=("query_bad_filter",), hosts=())
+
+    with pytest.raises(AnsibleError) as error:
+        parse({"filter": "hostname:'"})
+
+    assert str(error.value) == (
+        "Unable to query hosts: hostname:' filter is invalid, cannot be parsed (status code 400)"
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [None, {}, {"errors": None}, {"errors": []}],
+    ids=["no-body", "no-errors-key", "errors-null", "errors-empty"],
+)
+def test_list_error_without_messages_raises_with_the_status_code(falcon_api, fixture, parse, body):
+    # The API always sends an errors list for a failed list call, so the
+    # recorder cannot record a body without one. Change a copy of the
+    # recorded error response to check that the plugin does not need it.
+    response = without_method(fixture("discover/query_bad_filter"))
+    response["status_code"] = 500
+    response["body"] = body
+    falcon_api(falcon_discover, {"query_hosts": [response]}, attr="Discover")
+
+    with pytest.raises(AnsibleError) as error:
+        parse()
+
+    assert str(error.value) == "Unable to query hosts (status code 500)"
+
+
+def test_details_error_raises_with_status_code_and_message(falcon_api, fixture, parse):
+    # No recorded fixture has a failed get_hosts call, so change a copy of
+    # the recorded list error for the details response.
+    response = without_method(fixture("discover/query_bad_filter"))
+    service = falcon_api(
+        falcon_discover,
+        {"query_hosts": [fixture("discover/query_page1")], "get_hosts": [response]},
+        attr="Discover",
+    )
+
+    with pytest.raises(AnsibleError) as error:
+        parse()
+
+    assert str(error.value) == (
+        "Unable to get host details: hostname:' filter is invalid, cannot be parsed (status code 400)"
+    )
+    assert [m for m, _kwargs in service.calls] == ["query_hosts", "get_hosts"]
+
+
+def test_details_with_null_resources_raises_the_error_not_a_type_error(falcon_api, fixture, parse):
+    # No recorded fixture has a failed get_hosts call: change a copy of the recorded list error.
+    response = without_method(fixture("discover/query_bad_filter"))
+    response["status_code"] = 500
+    response["body"]["errors"] = None
+    falcon_api(
+        falcon_discover,
+        {"query_hosts": [fixture("discover/query_page1")], "get_hosts": [response]},
+        attr="Discover",
+    )
+
+    with pytest.raises(AnsibleError) as error:
+        parse()
+
+    assert str(error.value) == "Unable to get host details (status code 500)"
+
+
+def test_details_with_null_resources_and_ok_status_adds_no_hosts(falcon_api, fixture, parse):
+    # No recorded fixture has a 200 details response with null resources:
+    # change a copy of a recorded details response.
+    response = without_method(fixture("discover/hosts_page1"))
+    response["body"]["resources"] = None
+    falcon_api(
+        falcon_discover,
+        {
+            "query_hosts": [fixture("discover/query_page1"), fixture("discover/query_empty")],
+            "get_hosts": [response],
+        },
+        attr="Discover",
+    )
+
+    result = parse()
+
+    assert result.hosts == {}
+
+
+def test_pagination_ends_when_details_return_fewer_hosts_than_ids(falcon_api, fixture, parse):
+    # The details call can return fewer hosts than ids. The query then never
+    # reaches the total, so the loop must end on the empty page.
+    one_host = without_method(fixture("discover/hosts_page1"))
+    one_host["body"]["resources"] = one_host["body"]["resources"][:1]
+    service = falcon_api(
+        falcon_discover,
+        {
+            "query_hosts": [fixture("discover/query_page1"), fixture("discover/query_empty")],
+            "get_hosts": [one_host],
+        },
+        attr="Discover",
+    )
+
+    inventory = parse()
+
+    assert sorted(inventory.hosts) == ["host1"]
+    assert [c["offset"] for c in service.called("query_hosts")] == [None, 100]
+    assert len(service.called("get_hosts")) == 1
 
 
 @pytest.mark.parametrize("version, supported", [("1.10.0", True), ("1.4.9", False)])

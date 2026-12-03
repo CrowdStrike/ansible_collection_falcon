@@ -1,0 +1,4 @@
+---
+bugfixes:
+  - falconctl - fail when ``falconctl -s`` or ``falconctl -d`` exits with a non-zero code, with the first line of its output and the exit code in the message. Before this fix, the module reported success when the command failed without printing ``ERROR``, ``not a valid`` or ``unrecognized`` on stderr. An unrecognized option still only warns.
+  - falconctl_info - show a warning with the exit code and the first line of output when ``falconctl -g`` fails for an option, instead of silently returning no value. An option that is not set, or that the sensor version does not have, still returns no value and no warning.

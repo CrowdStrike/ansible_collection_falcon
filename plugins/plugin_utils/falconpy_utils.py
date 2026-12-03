@@ -131,3 +131,16 @@ def authenticate(service_class, get_option_func):
     falcon = service_class(**creds)
     validate_authentication(falcon)
     return falcon
+
+
+def api_error(action, response):
+    """Return an AnsibleError with the status code and the first API error message."""
+    body = response.get("body") or {}
+    errors = body.get("errors") or []
+    message = ""
+    if errors and isinstance(errors[0], dict):
+        message = errors[0].get("message") or ""
+    status = f"status code {response.get('status_code')}"
+    if message:
+        return AnsibleError(f"{action}: {message} ({status})")
+    return AnsibleError(f"{action} ({status})")

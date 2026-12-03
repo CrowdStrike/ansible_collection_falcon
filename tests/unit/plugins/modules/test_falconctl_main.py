@@ -133,6 +133,75 @@ def test_error_from_falconctl_fails(fake_sensor):
     assert result["msg"] == "ERROR: ERROR: simulated failure"
 
 
+@pytest.fixture
+def set_result(fake_sensor, monkeypatch):
+    """Make the next 'falconctl -s/-d' calls return (rc, stdout, stderr)."""
+
+    def make(rc, stdout, stderr):
+        def set_or_delete(cmd):
+            fake_sensor.commands.append(cmd)
+            return (rc, stdout, stderr)
+
+        monkeypatch.setattr(fake_sensor, "set_or_delete", set_or_delete)
+
+    return make
+
+
+def test_nonzero_rc_with_stderr_fails(fake_sensor, set_result):
+    # No error keyword in stderr: only the exit code shows the failure.
+    set_result(3, "", "falconctl: permission denied\nmore detail\n")
+
+    result = fake_sensor.run(falconctl, {"state": "present", "trace": "debug"})
+
+    assert result["failed"] is True
+    assert result["msg"] == "falconctl failed with exit code 3: falconctl: permission denied"
+
+
+def test_nonzero_rc_with_only_stdout_reports_stdout(fake_sensor, set_result):
+    set_result(1, "\nsensor is busy\n", "")
+
+    result = fake_sensor.run(falconctl, {"state": "absent", "aph": ""})
+
+    assert result["failed"] is True
+    assert result["msg"] == "falconctl failed with exit code 1: sensor is busy"
+
+
+def test_nonzero_rc_with_no_output_fails(fake_sensor, set_result):
+    set_result(2, "", "")
+
+    result = fake_sensor.run(falconctl, {"state": "present", "trace": "debug"})
+
+    assert result["failed"] is True
+    assert result["msg"] == "falconctl failed with exit code 2: no output"
+
+
+def test_nonzero_rc_with_error_keyword_keeps_error_message(fake_sensor, set_result):
+    set_result(1, "", "ERROR: simulated failure\n")
+
+    result = fake_sensor.run(falconctl, {"state": "present", "trace": "debug"})
+
+    assert result["failed"] is True
+    assert result["msg"] == "ERROR: ERROR: simulated failure"
+
+
+def test_unrecognized_option_with_nonzero_rc_warns(fake_sensor, set_result):
+    # falconctl exits with a non-zero code for an option that it does not
+    # have, and the module must still only warn.
+    set_result(1, "", "falconctl: unrecognized option '--backend=bpf'\n")
+
+    result = fake_sensor.run(falconctl, {"state": "present", "backend": "bpf"})
+
+    assert not result.get("failed")
+    assert "--backend was skipped" in warning_text(result)
+
+
+def test_zero_rc_with_no_output_succeeds(fake_sensor):
+    result = fake_sensor.run(falconctl, {"state": "present", "trace": "debug"})
+
+    assert not result.get("failed")
+    assert result["changed"] is True
+
+
 @pytest.mark.parametrize(
     "args, message",
     [
