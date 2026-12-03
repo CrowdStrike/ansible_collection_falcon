@@ -1,0 +1,136 @@
+---
+# All pull request checks. Branch protection can require the "ci-gate" check:
+# it always runs, and it passes only when every job here passed or was skipped
+# by the path filter. The workflows that ci.yml calls keep their own push
+# triggers.
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ansible-test: ${{ steps.filter.outputs.ansible-test }}
+      pylint: ${{ steps.filter.outputs.pylint }}
+      py27: ${{ steps.filter.outputs.py27 }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Match the changed files
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # The same paths as the old pull_request filters of each workflow.
+          # A change to ci.yml, or a manual run, runs every job.
+          declare -A patterns=(
+            [ansible-test]='^(galaxy\.yml$|plugins/|extensions/eda/plugins/|tests/unit/|\.github/workflows/ansible-test\.yml$)'
+            [pylint]='^(plugins/|\.github/workflows/linting\.yml$)'
+            [py27]='^(plugins/modules/falconctl\.py|plugins/modules/falconctl_info\.py|plugins/module_utils/falconctl_utils\.py|\.github/workflows/py27-target-compat\.yml)$'
+          )
+          if [ "${EVENT}" = pull_request ]; then
+            changed=$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")
+          else
+            changed=.github/workflows/ci.yml
+          fi
+          echo "Changed files:"
+          echo "${changed}"
+          for name in "${!patterns[@]}"; do
+            if grep -qE "${patterns[$name]}|^\.github/workflows/ci\.yml$" <<< "${changed}"; then
+              result=true
+            else
+              result=false
+            fi
+            echo "${name}=${result}" | tee -a "${GITHUB_OUTPUT}"
+          done
+
+  versions:
+    name: version consistency
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out code
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Check the versions
+        run: python3 tests/check_versions.py
+
+  build:
+    uses: ./.github/workflows/build-collection.yml
+
+  docs:
+    uses: ./.github/workflows/docs.yml
+
+  ansible-lint:
+    uses: ./.github/workflows/ansible-lint.yml
+
+  yamllint:
+    uses: ./.github/workflows/yamllint.yml
+
+  eda-lint:
+    uses: ./.github/workflows/eda-lint.yml
+
+  ansible-test:
+    needs: changes
+    if: needs.changes.outputs.ansible-test == 'true'
+    uses: ./.github/workflows/ansible-test.yml
+
+  pylint:
+    needs: changes
+    if: needs.changes.outputs.pylint == 'true'
+    uses: ./.github/workflows/linting.yml
+
+  py27:
+    needs: changes
+    if: needs.changes.outputs.py27 == 'true'
+    uses: ./.github/workflows/py27-target-compat.yml
+
+  ci-gate:
+    name: ci-gate
+    if: always()
+    needs:
+      - changes
+      - versions
+      - build
+      - docs
+      - ansible-lint
+      - yamllint
+      - eda-lint
+      - ansible-test
+      - pylint
+      - py27
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the job results
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          # A job that the path filter skipped is a pass. A failed or
+          # cancelled job is not. When "changes" fails, the jobs that need it
+          # are skipped, but "changes" itself fails the gate.
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "${NEEDS}"
+          if jq -e 'any(.[]; .result != "success" and .result != "skipped")' <<< "${NEEDS}" > /dev/null; then
+            echo "::error::One or more CI jobs did not pass."
+            exit 1
+          fi

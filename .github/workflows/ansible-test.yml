@@ -10,13 +10,8 @@ on:
       - 'tests/unit/**'
       - '.github/workflows/ansible-test.yml'
 
-  pull_request:
-    paths:
-      - 'galaxy.yml'
-      - 'plugins/**'
-      - 'extensions/eda/plugins/**'
-      - 'tests/unit/**'
-      - '.github/workflows/ansible-test.yml'
+  # ci.yml calls this workflow on pull requests, with the same path filter.
+  workflow_call:
 
 permissions:
   contents: read

@@ -1,0 +1,4 @@
+---
+trivial:
+  - CI - build the collection tarball on each pull request and run galaxy-importer, ansible-lint and yamllint on the built tarball, build and lint the docs on each pull request, check that the version is the same in ``galaxy.yml``, ``version.py`` and the eventstream plugin, and add a ``ci-gate`` check for branch protection.
+  - release artifact workflow - on a published GitHub release, build and check the tarball, attest its build provenance, and attach it to the release for a manual publish.

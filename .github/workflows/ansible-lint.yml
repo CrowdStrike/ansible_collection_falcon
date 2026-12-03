@@ -3,8 +3,8 @@ name: Ansible Lint
 on:
   push:
     branches: [ main ]
-  pull_request:
-    branches: [ main ]
+  # ci.yml calls this workflow on pull requests.
+  workflow_call:
 
 permissions:
   contents: read
