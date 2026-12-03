@@ -165,14 +165,7 @@ extends_documentation_fragment:
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
   - ansible.builtin.action_common_attributes
-
-attributes:
-  check_mode:
-    support: full
-  diff_mode:
-    support: full
-  platform:
-    platforms: all
+  - crowdstrike.falcon.attributes.state
 
 seealso:
   - module: crowdstrike.falcon.response_policy_info

@@ -42,6 +42,28 @@ options:
 extends_documentation_fragment:
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes
+
+attributes:
+  check_mode:
+    support: partial
+    details:
+      - In check mode, the module makes no API call and always returns C(changed=false).
+  diff_mode:
+    support: none
+
+seealso:
+  - module: crowdstrike.falcon.host_info
+    description: Get information about Falcon hosts.
+  - module: crowdstrike.falcon.host_contain
+    description: Network contain hosts in Falcon.
+  - plugin: crowdstrike.falcon.host_ids
+    plugin_type: lookup
+    description: Get host IDs with an FQL filter.
+  - name: Hosts API reference
+    description: The CrowdStrike API operations that this module uses.
+    link: https://developer.crowdstrike.com/api-reference/collections/hosts
 
 notes:
   - While you can use this module to hide or unhide hosts, it is recommended to

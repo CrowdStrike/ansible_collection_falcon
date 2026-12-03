@@ -30,6 +30,15 @@ extends_documentation_fragment:
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
   - crowdstrike.falcon.info.sort
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes.read_only
+
+seealso:
+  - module: crowdstrike.falcon.sensor_download
+    description: Download the Falcon sensor installer.
+  - name: Sensor Download API reference
+    description: The CrowdStrike API operations that this module uses.
+    link: https://developer.crowdstrike.com/api-reference/collections/sensor-download
 
 requirements:
   - Sensor download [B(READ)] API scope

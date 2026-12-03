@@ -13,6 +13,8 @@ module: intel_rule_download
 
 short_description: Download CrowdStrike Falcon Intel rule files
 
+version_added: "4.8.0"
+
 description:
   - Downloads CrowdStrike Falcon Intel rule files (YARA, Snort, etc.).
   - By default, downloads the latest rule file for the specified type.
@@ -66,6 +68,21 @@ extends_documentation_fragment:
   - files
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes
+
+attributes:
+  check_mode:
+    support: full
+  diff_mode:
+    support: none
+
+seealso:
+  - module: crowdstrike.falcon.intel_rule_info
+    description: Get information about Falcon Intel rules.
+  - name: Intel API reference
+    description: The CrowdStrike API operations that this module uses.
+    link: https://developer.crowdstrike.com/api-reference/collections/intel
 
 notes:
   - This module implements file locking to ensure safe concurrent downloads by preventing multiple

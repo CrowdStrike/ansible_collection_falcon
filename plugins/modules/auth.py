@@ -46,6 +46,22 @@ options:
 
 extends_documentation_fragment:
   - crowdstrike.falcon.credentials
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes
+
+attributes:
+  check_mode:
+    support: full
+    details:
+      - With I(action=generate), check mode gets a token, because the next tasks need it.
+      - With I(action=revoke), check mode does not revoke the token.
+  diff_mode:
+    support: none
+
+seealso:
+  - name: OAuth2 API reference
+    description: The CrowdStrike API operations that this module uses.
+    link: https://developer.crowdstrike.com/api-reference/collections/oauth2
 
 author:
   - Carlos Matos (@carlosmmatos)

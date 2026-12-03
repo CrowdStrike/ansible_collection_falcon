@@ -48,6 +48,23 @@ extends_documentation_fragment:
   - files
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes
+
+attributes:
+  check_mode:
+    support: full
+  diff_mode:
+    support: none
+
+seealso:
+  - module: crowdstrike.falcon.sensor_download_info
+    description: Get information about Falcon sensor installers.
+  - module: crowdstrike.falcon.cid_info
+    description: Get CID with checksum.
+  - name: Sensor Download API reference
+    description: The CrowdStrike API operations that this module uses.
+    link: https://developer.crowdstrike.com/api-reference/collections/sensor-download
 
 notes:
   - This module implements file locking to ensure safe concurrent downloads by preventing multiple

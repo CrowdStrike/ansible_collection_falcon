@@ -84,6 +84,25 @@ options:
 extends_documentation_fragment:
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes
+
+attributes:
+  check_mode:
+    support: partial
+    details:
+      - In check mode, the module starts the search job, but does not wait for the results.
+  diff_mode:
+    support: N/A
+    details:
+      - This action does not modify state.
+
+seealso:
+  - module: crowdstrike.falcon.ngsiem_parser_info
+    description: Get information about NG-SIEM parsers.
+  - name: NGSIEM API reference
+    description: The CrowdStrike API operations that this module uses.
+    link: https://developer.crowdstrike.com/api-reference/collections/ngsiem
 
 requirements:
   - NGSIEM [B(READ), B(WRITE)] API scope

@@ -52,6 +52,26 @@ options:
 author:
   - Carlos Matos (@carlosmmatos)
   - Gabriel Alford (@redhatrises)
+
+extends_documentation_fragment:
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes
+
+attributes:
+  check_mode:
+    support: partial
+    details:
+      - In check mode, the module does not run falconctl and returns an empty I(falconctl_info).
+  diff_mode:
+    support: N/A
+    details:
+      - This action does not modify state.
+  platform:
+    platforms: linux
+
+seealso:
+  - module: crowdstrike.falcon.falconctl
+    description: Configure the Falcon sensor on Linux.
 """
 
 EXAMPLES = r"""

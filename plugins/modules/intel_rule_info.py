@@ -13,6 +13,8 @@ module: intel_rule_info
 
 short_description: Get information about CrowdStrike Falcon Intel rules
 
+version_added: "4.8.0"
+
 description:
   - Search for and retrieve details about Intel rules in the CrowdStrike Falcon platform.
 
@@ -67,6 +69,15 @@ options:
 extends_documentation_fragment:
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes.read_only
+
+seealso:
+  - module: crowdstrike.falcon.intel_rule_download
+    description: Download Falcon Intel rule files.
+  - name: Intel API reference
+    description: The CrowdStrike API operations that this module uses.
+    link: https://developer.crowdstrike.com/api-reference/collections/intel
 
 notes:
   - For large sets of Rule IDs (if not using limits) there may be a delay in processing as the current

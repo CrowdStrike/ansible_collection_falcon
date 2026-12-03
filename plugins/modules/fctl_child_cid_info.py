@@ -32,6 +32,16 @@ options:
 extends_documentation_fragment:
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes.read_only
+
+seealso:
+  - plugin: crowdstrike.falcon.fctl_child_cids
+    plugin_type: lookup
+    description: Get the CIDs of the Flight Control child CIDs.
+  - name: MSSP (Flight Control) API reference
+    description: The CrowdStrike API operations that this module uses.
+    link: https://developer.crowdstrike.com/api-reference/collections/mssp
 
 requirements:
   - Flight Control [B(READ)] API scope

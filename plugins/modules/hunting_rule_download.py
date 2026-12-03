@@ -64,6 +64,21 @@ extends_documentation_fragment:
   - files
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes
+
+attributes:
+  check_mode:
+    support: full
+  diff_mode:
+    support: none
+
+seealso:
+  - module: crowdstrike.falcon.intel_rule_download
+    description: Download Falcon Intel rule files.
+  - name: CAO Hunting API reference
+    description: The CrowdStrike API operations that this module uses.
+    link: https://developer.crowdstrike.com/api-reference/collections/cao-hunting
 
 notes:
   - This module implements file locking to ensure safe concurrent downloads by preventing multiple
