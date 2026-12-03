@@ -3,9 +3,10 @@ minor_changes:
   - host_group - support diff mode. With ``--diff``, the module shows the name, description, group type and assignment rule before and after a create, update or delete.
   - sensor_update_policy - support diff mode. With ``--diff``, the module shows the name, platform, description, enabled state, settings and host groups before and after a create, update or delete.
   - correlation_rule - support diff mode. With ``--diff``, the module shows the compared rule fields before and after a create, update or delete.
-  - ngsiem_parser - support diff mode. With ``--diff``, the module shows the parser and its script, tag fields and test cases before and after a create, update or delete.
-  - ngsiem_data_connection - support diff mode. With ``--diff``, the module shows the name, parser, vendor fields and enabled state before and after a create, update, pause, resume or delete. The API does not return the other options, so the diff does not show them.
+  - ngsiem_parser - support diff mode. With ``--diff``, the module shows the parser name as the API stores it, and its script lines, tag fields and test cases before and after a create, update or delete.
+  - ngsiem_data_connection - support diff mode. With ``--diff``, the module shows the name, parser, vendor fields and enabled state before and after a create, update, pause, resume or delete. The API does not return the other options, so the diff does not show them. In check mode, the diff of a create does not show the vendor fields, because some connectors store their own values.
 bugfixes:
+  - ngsiem_parser - in check mode, fail with the same message as a real run when the parser does not exist and none of ``parser_yaml``, ``clone_from`` or ``extension_of`` is given. Before this fix, check mode reported ``changed=true``.
   - host_group - support check mode. Before this fix, the module exited with ``changed=false`` before it read the group. Now it reads the group and reports the create, update, host action or delete that a real run would make.
 trivial:
   - modules - document the ``attributes`` (check mode, diff mode and platform) and add ``seealso`` links to every module. Add the missing ``version_added`` to ``intel_rule_download`` and ``intel_rule_info``. The new ``crowdstrike.falcon.attributes`` doc fragment holds the shared values.
