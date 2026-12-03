@@ -48,8 +48,7 @@ has. They skip their tests unless you opt in:
     host, runs tasks on it while it is contained, and lifts containment
   * ``FALCON_TEST_ALERT_IDS=<id>,<id>``: the alert target (composite IDs of
     test alerts that the target may change; it restores them)
-  * ``FALCON_TEST_PRECEDENCE=1``: the prevention_policy_precedence and
-    sensor_update_policy_precedence targets
+  * ``FALCON_TEST_PRECEDENCE=1``: the policy_precedence target
     (changes the tenant-wide policy precedence; run it between
     precedence_guard.py snapshot and restore, see tests/README.md)
 

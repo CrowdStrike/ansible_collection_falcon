@@ -714,7 +714,7 @@ tenant has. Their tests run only when a flag is set:
 | --- | --- | --- |
 | `FALCON_TEST_HUNTING=1` | `intel_rules` (the `hunting_rule_download` tests) | Falcon Adversary Intelligence Premium |
 | `FALCON_TEST_FLIGHT_CONTROL=1` | `flight_control` | the credentials of a Flight Control parent CID, and no `FALCON_MEMBER_CID` |
-| `FALCON_TEST_PRECEDENCE=1` | `prevention_policy_precedence`, `sensor_update_policy_precedence` | a test tenant, and the steps in "Tests that change tenant-wide settings" |
+| `FALCON_TEST_PRECEDENCE=1` | `policy_precedence` | a test tenant, and the steps in "Tests that change tenant-wide settings" |
 
 A target with a flag prints why it skips, and puts its tests in a block with
 the opposite condition:
@@ -761,24 +761,25 @@ starts with the prefix (case-sensitive). The prefix must be `ansible-int-` or
 3. Run the target:
 
    ```shell
-   FALCON_TEST_PRECEDENCE=1 uv run tests/integration/run.py --env-file <path to .env> prevention_policy_precedence
+   FALCON_TEST_PRECEDENCE=1 uv run tests/integration/run.py --env-file <path to .env> policy_precedence
    ```
 
 4. Restore the tenant. Do this also when the run failed:
 
    ```shell
-   uv run tests/integration/precedence_guard.py --env-file <path to .env> restore --snapshot "$SNAP_DIR/snapshot.json" --prefix ansible-int-pp-prec-
+   uv run tests/integration/precedence_guard.py --env-file <path to .env> restore --snapshot "$SNAP_DIR/snapshot.json" --prefix ansible-int-prec-
    ```
 
 5. Check the tenant. It must print
    `OK: 9 precedence orders match the snapshot, 0 test policies left`:
 
    ```shell
-   uv run tests/integration/precedence_guard.py --env-file <path to .env> verify --snapshot "$SNAP_DIR/snapshot.json" --prefix ansible-int-pp-prec-
+   uv run tests/integration/precedence_guard.py --env-file <path to .env> verify --snapshot "$SNAP_DIR/snapshot.json" --prefix ansible-int-prec-
    ```
 
-   For `sensor_update_policy_precedence`, run that target in step 3 and use
-   the prefix `ansible-int-sup-prec-` in steps 4 and 5.
+   The target tests every precedence module, and the names of all its test
+   policies start with `ansible-int-prec-`. So one restore and one verify with
+   that prefix cover every policy type.
 
 6. Delete the snapshot. It holds the IDs and names of the tenant policies:
 
