@@ -35,8 +35,8 @@ failed, 2 a safety check refused to go on or the credentials are missing.
 Usage:
     uv run tests/integration/precedence_guard.py whoami
     uv run tests/integration/precedence_guard.py snapshot --out /tmp/x/snapshot.json
-    uv run tests/integration/precedence_guard.py restore --snapshot F --prefix ansible-int-pp-prec-
-    uv run tests/integration/precedence_guard.py verify --snapshot F --prefix ansible-int-pp-prec-
+    uv run tests/integration/precedence_guard.py restore --snapshot F --prefix ansible-int-prec-
+    uv run tests/integration/precedence_guard.py verify --snapshot F --prefix ansible-int-prec-
 """
 
 import argparse
@@ -285,7 +285,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command in ("restore", "verify") and not PREFIX_RE.match(args.prefix):
         # Fail before any API call, so a typo or a short prefix cannot delete a real policy.
-        die("prefix must be 'ansible-int-' or 'ansible-unit-fixture-' and more, for example ansible-int-pp-prec-")
+        die("prefix must be 'ansible-int-' or 'ansible-unit-fixture-' and more, for example ansible-int-prec-")
     creds = load_creds(args.env_file)
     handler = {"whoami": cmd_whoami, "snapshot": cmd_snapshot, "restore": cmd_restore, "verify": cmd_verify}
     return handler[args.command](creds, args)

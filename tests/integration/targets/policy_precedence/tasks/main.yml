@@ -1,0 +1,69 @@
+---
+# Integration tests for the prevention_policy_precedence and
+# sensor_update_policy_precedence modules
+#
+# Requirements:
+#   FALCON_CLIENT_ID        - API client ID
+#   FALCON_CLIENT_SECRET    - API client secret
+#   FALCON_CLOUD            - Falcon cloud region (optional, defaults to us-1)
+#   FALCON_TEST_PRECEDENCE  - set to 1 to run; the target changes tenant-wide precedence
+#
+# API scopes: Prevention policies [READ, WRITE], Sensor update policies [READ, WRITE]
+#
+# Run it only between precedence_guard.py snapshot and restore/verify (tests/README.md).
+# tasks/lifecycle.yml runs once for each policy type in prec_kinds. All test
+# policies have names that start with ansible-int-prec-, so one guard prefix
+# covers every type.
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: "SKIP | Skip the precedence tests"
+  ansible.builtin.debug:
+    msg: "Set FALCON_TEST_PRECEDENCE=1 to run the precedence tests (they change tenant-wide precedence)"
+  when: lookup('env', 'FALCON_TEST_PRECEDENCE') != '1'
+
+- name: Run the precedence tests
+  when: lookup('env', 'FALCON_TEST_PRECEDENCE') == '1'
+  block:
+    - name: Gather minimal facts for timestamp
+      ansible.builtin.setup:
+        gather_subset:
+          - date_time
+
+    - name: Set the policy types to test
+      ansible.builtin.set_fact:
+        prec_stamp: "{{ ansible_facts.date_time.iso8601_basic_short | lower }}"
+        prec_kinds:
+          - label: prevention policy
+            short: pp
+            policy_module: crowdstrike.falcon.prevention_policy
+            precedence_module: crowdstrike.falcon.prevention_policy_precedence
+            info_module: crowdstrike.falcon.prevention_policy_info
+            policy_key: prevention_policy
+            id_option: policy_id
+            info_key: prevention_policies
+          - label: sensor update policy
+            short: sup
+            policy_module: crowdstrike.falcon.sensor_update_policy
+            precedence_module: crowdstrike.falcon.sensor_update_policy_precedence
+            info_module: crowdstrike.falcon.sensor_update_policy_info
+            policy_key: sensor_update_policy
+            id_option: sensor_update_policy
+            info_key: policies
+
+    - name: "Run the lifecycle of each policy type"
+      ansible.builtin.include_tasks: lifecycle.yml
+      loop: "{{ prec_kinds }}"
+      loop_control:
+        loop_var: prec_kind
+        label: "{{ prec_kind.label }}"
+      vars:
+        prec: "{{ prec_kind | combine({'prefix': 'ansible-int-prec-' ~ prec_kind.short ~ '-' ~ prec_stamp}) }}"
+        # name.raw with a wildcard is the only name filter of the policy searches that matches a prefix.
+        prec_filter: "name.raw:*'{{ prec.prefix }}*'"
+        prec_missing_id: "ffffffffffffffffffffffffffffffff"

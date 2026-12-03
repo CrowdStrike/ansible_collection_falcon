@@ -23,7 +23,7 @@ GUARD_PATH = os.path.join(
 )
 CID = "00000000000000000000000000000002"
 OTHER_CID = "fedcba0987654321fedcba0987654321"
-PREFIX = "ansible-int-pp-prec-"
+PREFIX = "ansible-int-prec-"
 
 
 @pytest.fixture
@@ -58,7 +58,7 @@ def test_main_short_or_wrong_prefix_exits_2_before_login(guard, no_login, capsys
     assert "prefix must be 'ansible-int-' or 'ansible-unit-fixture-' and more" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("prefix", [PREFIX, "ansible-int-sup-prec-", "ansible-unit-fixture-prec-"])
+@pytest.mark.parametrize("prefix", [PREFIX, "ansible-int-prec-sup-", "ansible-unit-fixture-prec-"])
 def test_main_test_prefix_passes_check(guard, no_login, prefix):
     with pytest.raises(AssertionError, match="the guard read the credentials"):
         guard.main(["verify", "--snapshot", "/nonexistent", "--prefix", prefix])

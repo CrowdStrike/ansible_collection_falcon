@@ -5,14 +5,22 @@
 
 """Shared logic for the *_policy_precedence modules.
 
-The functions take the FalconPy methods as arguments, so a module calls
-authenticate() itself (the unit tests patch it there) and the same code
-serves every policy type that has a precedence API.
+A module builds its AnsibleModule from argspec() and calls execute() with its
+FalconPy service class, so every policy type with a precedence API uses the
+same code. run() takes the FalconPy methods as arguments.
 """
 
 from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
+
+from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args import (
+    falconpy_arg_spec,
+)
+from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
+    authenticate,
+    check_falconpy_version,
+)
 
 DEFAULT_POLICY_NAME = "platform_default"
 # The largest page that the policy searches accept.
@@ -20,11 +28,16 @@ PAGE_LIMIT = 5000
 ENFORCEMENT_CHOICES = ["dynamic", "strict"]
 PLATFORM_CHOICES = ["Windows", "Mac", "Linux"]
 
-PRECEDENCE_ARGS = {
-    "platform_name": {"type": "str", "required": True, "choices": PLATFORM_CHOICES},
-    "policy_ids": {"type": "list", "elements": "str", "required": True},
-    "enforcement": {"type": "str", "choices": ENFORCEMENT_CHOICES, "default": "dynamic"},
-}
+
+def argspec():
+    """Return the argument spec of the *_policy_precedence modules."""
+    args = falconpy_arg_spec()
+    args.update(
+        platform_name={"type": "str", "required": True, "choices": PLATFORM_CHOICES},
+        policy_ids={"type": "list", "elements": "str", "required": True},
+        enforcement={"type": "str", "choices": ENFORCEMENT_CHOICES, "default": "dynamic"},
+    )
+    return args
 
 
 class PrecedenceError(Exception):
@@ -243,3 +256,36 @@ def run(module, label, search, set_precedence, get_ccid):
     if after != order:
         module.warn(f"The {label} precedence after the change is not the order that was set")
     return result
+
+
+def execute(module, label, service_class, *, search, ccid_class):
+    """Run a *_policy_precedence module and exit with its result.
+
+    service_class is the FalconPy class of the policy type, search the name
+    of its combined policy search method, and ccid_class FalconPy's
+    SensorDownload, which reads the CID of the credentials in Flight Control.
+    """
+    check_falconpy_version(module)
+    try:
+        # Validate before authenticate(): building the service class logs in.
+        validate(module.params["policy_ids"])
+    except PrecedenceError as error:
+        module.fail_json(msg=str(error), changed=False)
+
+    falcon = authenticate(module, service_class)
+
+    def get_ccid():
+        # Only in Flight Control, so other tenants make no second login and need no Sensor download scope.
+        return authenticate(module, ccid_class).get_sensor_installer_ccid()
+
+    try:
+        result = run(module, label, getattr(falcon, search), falcon.set_policies_precedence, get_ccid)
+    except PrecedenceError as error:
+        failed = {"changed": error.changed}
+        if error.errors:
+            failed["errors"] = error.errors
+        module.fail_json(msg=str(error), **failed)
+    except Exception as error:
+        module.fail_json(msg=f"An error occurred while setting the {label} precedence: {error}", changed=False)
+
+    module.exit_json(**result)

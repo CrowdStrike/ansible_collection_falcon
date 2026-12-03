@@ -119,18 +119,9 @@ previous_precedence:
 import traceback
 
 from ansible.module_utils.basic import AnsibleModule, missing_required_lib
-from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args import (
-    falconpy_arg_spec,
-)
-from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
-    authenticate,
-    check_falconpy_version,
-)
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.policy_precedence import (
-    PRECEDENCE_ARGS,
-    PrecedenceError,
-    run,
-    validate,
+    argspec,
+    execute,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -142,15 +133,6 @@ except ImportError:
     HAS_FALCONPY = False
     FALCONPY_IMPORT_ERROR = traceback.format_exc()
 
-LABEL = "prevention policy"
-
-
-def argspec():
-    """Define the module's argument spec."""
-    args = falconpy_arg_spec()
-    args.update(PRECEDENCE_ARGS)
-    return args
-
 
 def main():
     """Entry point for module execution."""
@@ -161,35 +143,9 @@ def main():
             msg=missing_required_lib("falconpy"), exception=FALCONPY_IMPORT_ERROR
         )
 
-    check_falconpy_version(module)
-    try:
-        # Validate before authenticate(): building the service class logs in.
-        validate(module.params["policy_ids"])
-    except PrecedenceError as error:
-        module.fail_json(msg=str(error), changed=False)
-
-    falcon = authenticate(module, PreventionPolicy)
-
-    def get_ccid():
-        # Only in Flight Control, so other tenants make no second login and need no Sensor download scope.
-        return authenticate(module, SensorDownload).get_sensor_installer_ccid()
-
-    try:
-        result = run(
-            module, LABEL, falcon.query_combined_policies, falcon.set_policies_precedence, get_ccid
-        )
-    except PrecedenceError as error:
-        failed = {"changed": error.changed}
-        if error.errors:
-            failed["errors"] = error.errors
-        module.fail_json(msg=str(error), **failed)
-    except Exception as error:
-        module.fail_json(
-            msg=f"An error occurred while setting the {LABEL} precedence: {error}",
-            changed=False,
-        )
-
-    module.exit_json(**result)
+    execute(
+        module, "prevention policy", PreventionPolicy, search="query_combined_policies", ccid_class=SensorDownload
+    )
 
 
 if __name__ == "__main__":

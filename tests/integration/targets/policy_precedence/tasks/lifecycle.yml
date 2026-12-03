@@ -1,0 +1,260 @@
+---
+# The precedence lifecycle of one policy type, from tasks/main.yml.
+#
+# prec is one item of prec_kinds in main.yml: the policy module, its
+# precedence and info modules, the option that takes the policy ID, the result
+# key of the info module, the label and the name prefix of this run.
+#
+# The tasks make two disabled Linux policies with no host groups
+# (<prefix>-a and -b), order them, set the order that they read at the start,
+# and delete them. The tenant's own policies keep their relative order in every
+# call. The test policies apply to no host, so no host gets another effective
+# policy.
+#
+# Cleanup: the always section deletes the policies of this run by ID. It also
+# searches with filter "name.raw:*'<prefix>*'", which finds the names that
+# start with the prefix (case-sensitive), and deletes each one by ID. The forms
+# name:*'<prefix>*' and name:'<full name>' return no policies, and name:~ is a
+# token match, so the test does not use them. Then it puts the tenant's own
+# policies first, in the order from the start. The tasks that read or set the
+# order do not print the IDs of the tenant's policies (no_log, quiet asserts).
+
+- name: "Run the precedence lifecycle of the type"
+  block:
+    - name: "CREATE | Create two disabled Linux policies of the type with no host groups"
+      action: "{{ prec.policy_module }}"
+      args:
+        name: "{{ prec.prefix }}-{{ item }}"
+        platform_name: Linux
+        description: "Ansible precedence test"
+      loop: ["a", "b"]
+      register: prec_created
+
+    - name: "CREATE | Keep the IDs"
+      ansible.builtin.set_fact:
+        prec_a: "{{ prec_created.results[0][prec.policy_key].id | lower }}"
+        prec_b: "{{ prec_created.results[1][prec.policy_key].id | lower }}"
+
+    - name: "CREATE | The new policies are disabled and have no host groups"
+      ansible.builtin.assert:
+        that:
+          - prec_created.results | map(attribute=prec.policy_key ~ '.enabled') | list == [false, false]
+          - prec_created.results | map(attribute=prec.policy_key ~ '.groups') | map('length') | list == [0, 0]
+        fail_msg: "The new test policies are enabled or have host groups"
+
+    - name: "CREATE | The cleanup filter finds the two new policies"
+      action: "{{ prec.info_module }}"
+      args:
+        filter: "{{ prec_filter }}"
+      register: prec_found
+
+    - name: "CREATE | The cleanup filter found the new policies by ID"
+      ansible.builtin.assert:
+        that:
+          - prec_found[prec.info_key] | map(attribute='id') | map('lower') | sort == [prec_a, prec_b] | sort
+        fail_msg: "The filter {{ prec_filter }} did not return the two test policies, so the cleanup cannot find them"
+
+    - name: "READ | Read the order before any change (check mode)"
+      action: "{{ prec.precedence_module }}"
+      args:
+        platform_name: Linux
+        policy_ids: ["{{ prec_a }}"]
+      check_mode: true
+      register: prec_read
+      no_log: true
+
+    - name: "READ | Keep the order for the restore"
+      ansible.builtin.set_fact:
+        prec_original: "{{ prec_read.previous_precedence }}"
+        prec_rest: "{{ prec_read.previous_precedence | reject('in', [prec_a, prec_b]) | list }}"
+      no_log: true
+
+    - name: "READ | The new policies are in the order"
+      ansible.builtin.assert:
+        that:
+          - prec_a in prec_original
+          - prec_b in prec_original
+        fail_msg: "The order that the module read does not have the two test policies"
+        quiet: true
+
+    - name: "CHECK | Put b and a first, in check mode"
+      action: "{{ prec.precedence_module }}"
+      args:
+        platform_name: Linux
+        policy_ids: ["{{ prec_b }}", "{{ prec_a }}"]
+      check_mode: true
+      register: prec_check
+      no_log: true
+
+    - name: "CHECK | Read again"
+      action: "{{ prec.precedence_module }}"
+      args:
+        platform_name: Linux
+        policy_ids: ["{{ prec_a }}"]
+      check_mode: true
+      register: prec_check_read
+      no_log: true
+
+    - name: "CHECK | Check mode predicted the change and wrote nothing"
+      ansible.builtin.assert:
+        that:
+          - prec_check is changed
+          - prec_check.precedence == [prec_b, prec_a] + prec_rest
+          - prec_check_read.previous_precedence == prec_original
+        fail_msg: "Check mode did not predict the new order or changed the order"
+        quiet: true
+
+    - name: "UPDATE | Put b and a first"
+      action: "{{ prec.precedence_module }}"
+      args:
+        platform_name: Linux
+        policy_ids: ["{{ prec_b }}", "{{ prec_a }}"]
+      register: prec_set
+      no_log: true
+
+    - name: "UPDATE | Put b and a first again"
+      action: "{{ prec.precedence_module }}"
+      args:
+        platform_name: Linux
+        policy_ids: ["{{ prec_b }}", "{{ prec_a }}"]
+      register: prec_set_again
+      no_log: true
+
+    - name: "UPDATE | The order changed once and the other policies kept their order"
+      ansible.builtin.assert:
+        that:
+          - prec_set is changed
+          - prec_set.precedence == [prec_b, prec_a] + prec_rest
+          - prec_set.previous_precedence == prec_original
+          - prec_set_again is not changed
+        fail_msg: "The set did not put b and a first, moved the other policies, or was not idempotent"
+        quiet: true
+
+    - name: "UPDATE | Set the full order with strict"
+      action: "{{ prec.precedence_module }}"
+      args:
+        platform_name: Linux
+        enforcement: strict
+        policy_ids: "{{ [prec_a, prec_b] + prec_rest }}"
+      register: prec_strict
+      no_log: true
+
+    - name: "UPDATE | Strict set the order"
+      ansible.builtin.assert:
+        that:
+          - prec_strict is changed
+          - prec_strict.precedence == [prec_a, prec_b] + prec_rest
+        fail_msg: "Strict did not set the full order"
+        quiet: true
+
+    - name: "ERROR | Strict without every policy fails"
+      action: "{{ prec.precedence_module }}"
+      args:
+        platform_name: Linux
+        enforcement: strict
+        policy_ids: ["{{ prec_a }}"]
+      register: prec_err_strict
+      ignore_errors: true
+      no_log: true
+
+    - name: "ERROR | An ID that does not exist fails"
+      action: "{{ prec.precedence_module }}"
+      args:
+        platform_name: Linux
+        policy_ids: ["{{ prec_missing_id }}"]
+      register: prec_err_missing
+      ignore_errors: true
+      no_log: true
+
+    - name: "ERROR | The errors have the expected messages"
+      ansible.builtin.assert:
+        that:
+          - prec_err_strict is failed
+          - "'With enforcement=strict, policy_ids must list every ' ~ prec.label ~ ' on Linux' in prec_err_strict.msg"
+          - prec_err_missing is failed
+          - "prec_err_missing.msg == (prec.label | capitalize) ~ ' not found on Linux: ' ~ prec_missing_id"
+        fail_msg: "Strict without every policy or an ID that does not exist did not fail with the expected message"
+        quiet: true
+
+    - name: "RESTORE | Set the order from the start"
+      action: "{{ prec.precedence_module }}"
+      args:
+        platform_name: Linux
+        enforcement: strict
+        policy_ids: "{{ prec_original }}"
+      register: prec_restore
+      no_log: true
+
+    - name: "RESTORE | The order is the one from the start"
+      ansible.builtin.assert:
+        that:
+          - prec_restore.precedence == prec_original
+        fail_msg: "The restore did not set the order from the start"
+        quiet: true
+
+    - name: "DELETE | Delete the test policies"
+      action: "{{ prec.policy_module }}"
+      args:
+        policy_id: "{{ item if prec.id_option == 'policy_id' else omit }}"
+        sensor_update_policy: "{{ item if prec.id_option == 'sensor_update_policy' else omit }}"
+        state: absent
+      loop: ["{{ prec_a }}", "{{ prec_b }}"]
+      register: prec_deleted
+
+    - name: "DELETE | Both test policies were deleted"
+      ansible.builtin.assert:
+        that:
+          - prec_deleted.results | map(attribute='changed') | list == [true, true]
+        fail_msg: "The delete of the test policies did not report a change"
+
+  always:
+    - name: "CLEANUP | Delete the test policies by ID"
+      action: "{{ prec.policy_module }}"
+      args:
+        policy_id: "{{ item if prec.id_option == 'policy_id' else omit }}"
+        sensor_update_policy: "{{ item if prec.id_option == 'sensor_update_policy' else omit }}"
+        state: absent
+      loop: >-
+        {{ prec_created.results | default([])
+        | selectattr(prec.policy_key, 'defined')
+        | map(attribute=prec.policy_key ~ '.id') | list }}
+      failed_when: false
+
+    - name: "CLEANUP | Find the policies of this run"
+      action: "{{ prec.info_module }}"
+      args:
+        filter: "{{ prec_filter }}"
+      register: prec_cleanup_info
+      failed_when: false
+
+    - name: "CLEANUP | Delete each policy of this run that is left by ID"
+      action: "{{ prec.policy_module }}"
+      args:
+        policy_id: "{{ item.id if prec.id_option == 'policy_id' else omit }}"
+        sensor_update_policy: "{{ item.id if prec.id_option == 'sensor_update_policy' else omit }}"
+        state: absent
+      loop: "{{ prec_cleanup_info[prec.info_key] | default([]) }}"
+      loop_control:
+        label: "{{ item.id }}"
+      failed_when: false
+
+    - name: "CLEANUP | Set the order of the tenant's own policies from the start"
+      action: "{{ prec.precedence_module }}"
+      args:
+        platform_name: Linux
+        policy_ids: "{{ prec_rest }}"
+      when: prec_rest is defined and prec_rest | length > 0
+      failed_when: false
+      no_log: true
+
+- name: "VERIFY | Find the test policies of the type after the cleanup"
+  action: "{{ prec.info_module }}"
+  args:
+    filter: "{{ prec_filter }}"
+  register: prec_leftover
+
+- name: "VERIFY | No test policy of the type is left"
+  ansible.builtin.assert:
+    that:
+      - prec_leftover[prec.info_key] | length == 0
+    fail_msg: "Test policies whose name starts with {{ prec.prefix }} are left after the cleanup"
