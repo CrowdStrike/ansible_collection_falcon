@@ -201,7 +201,7 @@ def main():
     # Installers have no ID field: sha256 is unique for each one.
     installers, dummy = fetch_all_pages(
         module, result, query, args, MAX_LIMIT,
-        "getting sensor installers", id_key="sha256",
+        action="getting sensor installers", id_key="sha256",
     )
     result["installers"] = installers
 

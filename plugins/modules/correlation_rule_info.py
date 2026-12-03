@@ -305,7 +305,7 @@ def search_rules(falcon, module, result):
 
     return search_info(
         module, result, falcon.get_rules_combined, params, MAX_LIMIT,
-        "searching for correlation rules",
+        action="searching for correlation rules",
     )
 
 

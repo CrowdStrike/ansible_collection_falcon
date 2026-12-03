@@ -356,7 +356,7 @@ def search_host_groups(falcon, module, result):
 
     return search_info(
         module, result, falcon.query_combined_host_groups, params, MAX_LIMIT,
-        "searching for host groups",
+        action="searching for host groups",
     )
 
 
@@ -368,7 +368,7 @@ def get_group_members(falcon, module, result, group_id):
         falcon.query_combined_group_members,
         {"id": group_id},
         MEMBERS_LIMIT,
-        f"getting the members of host group {group_id}",
+        action=f"getting the members of host group {group_id}",
         id_key="device_id",
     )
     return members

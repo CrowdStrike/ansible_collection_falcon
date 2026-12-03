@@ -439,7 +439,7 @@ def find_rule_by_name(falcon, module, result, name):
         falcon.get_rules_combined,
         f"name:'{escape_fql_value(name)}'",
         name,
-        "correlation rule",
+        label="correlation rule",
     )
 
 

@@ -497,7 +497,7 @@ def find_connection_by_name(falcon, module, result, name):
         falcon.list_data_connections,
         name_filter(name),
         name,
-        "data connection",
+        label="data connection",
         page_size=LIST_LIMIT,
         casefold=True,
     )

@@ -284,7 +284,7 @@ def search_connections(falcon, module, result):
 
     return search_info(
         module, result, falcon.list_data_connections, params, 500,
-        "searching for data connections",
+        action="searching for data connections",
     )
 
 

@@ -241,8 +241,8 @@ def call_with_retries(method, retry_server_errors=True, **kwargs):
         return api_result
 
 
-def fetch_all_pages(module, result, method, args, page_size, action,
-                    id_key="id", first_offset=0):
+def fetch_all_pages(module, result, method, args, page_size, *,  # pylint: disable=too-many-arguments
+                    action, id_key="id", first_offset=0):
     """Read every page of an offset-paged search and return (items, total).
 
     The next offset is the count of results, because some APIs (Intel)
@@ -302,8 +302,8 @@ def fetch_all_pages(module, result, method, args, page_size, action,
     return items, total if total is not None else len(items)
 
 
-def find_by_exact_name(module, result, method, fql, name, label,
-                       args=None, page_size=500, casefold=False, match=None):
+def find_by_exact_name(module, result, method, fql, name, *,  # pylint: disable=too-many-arguments
+                       label, args=None, page_size=500, casefold=False, match=None):
     """Return the one object whose name is exactly name, or None.
 
     The search reads all pages of the FQL filter, and fails the module on an
@@ -330,7 +330,7 @@ def find_by_exact_name(module, result, method, fql, name, label,
     """
     search_args = dict(args or {}, filter=fql)
     items, dummy = fetch_all_pages(
-        module, result, method, search_args, page_size, f"searching for the {label}"
+        module, result, method, search_args, page_size, action=f"searching for the {label}"
     )
 
     def same(value):
@@ -382,8 +382,8 @@ def get_one_by_id(module, result, method, label, **kwargs):
     return (body.get("resources") or [None])[0]
 
 
-def search_info(module, result, method, args, max_limit, action, id_key="id",
-                default_limit=100):
+def search_info(module, result, method, args, max_limit, *,  # pylint: disable=too-many-arguments
+                action, id_key="id", default_limit=100):
     """Run the search of an _info module and return (items, pagination).
 
     When the user sets neither limit nor offset, read every page with the
@@ -408,7 +408,7 @@ def search_info(module, result, method, args, max_limit, action, id_key="id",
     offset = module.params.get("offset")
     if limit is None and offset is None:
         items, total = fetch_all_pages(
-            module, result, method, args, max_limit, action, id_key=id_key
+            module, result, method, args, max_limit, action=action, id_key=id_key
         )
         return items, {"offset": 0, "limit": len(items), "total": total}
 
@@ -431,7 +431,7 @@ def get_paginated_results_info(module, args, limit, method, list_name):
         **{list_name: []},
     )
     items, dummy = fetch_all_pages(
-        module, result, method, args, limit, f"getting {list_name.replace('_', ' ')}",
+        module, result, method, args, limit, action=f"getting {list_name.replace('_', ' ')}",
         id_key=None, first_offset=None,
     )
     result[list_name] = items

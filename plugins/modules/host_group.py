@@ -464,7 +464,7 @@ def find_group_by_name(falcon, module, result, name):
         falcon.query_combined_host_groups,
         f"name:'{escape_fql_value(name.lower())}'",
         name,
-        "host group",
+        label="host group",
         page_size=NAME_SEARCH_LIMIT,
         casefold=True,
     )

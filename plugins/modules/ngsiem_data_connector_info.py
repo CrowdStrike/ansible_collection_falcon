@@ -237,7 +237,7 @@ def search_connectors(falcon, module, result):
 
     return search_info(
         module, result, falcon.list_data_connectors, params, 500,
-        "searching for data connectors",
+        action="searching for data connectors",
     )
 
 

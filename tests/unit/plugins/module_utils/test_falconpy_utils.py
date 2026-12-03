@@ -269,7 +269,7 @@ def test_fetch_all_pages_reads_until_the_total(api, fixture):
     })
 
     items, total = falconpy_utils.fetch_all_pages(
-        FakeModule(), {}, service.query_combined_host_groups, {"filter": "x"}, 2, "searching"
+        FakeModule(), {}, service.query_combined_host_groups, {"filter": "x"}, 2, action="searching"
     )
 
     assert [i["name"] for i in items] == [NAME_A, NAME_B, NAME_C]
@@ -285,7 +285,7 @@ def test_fetch_all_pages_stops_at_an_empty_page(api, fixture):
     service = api({"query_combined_host_groups": [fixture("host_group/query_by_name_missing")]})
 
     items, total = falconpy_utils.fetch_all_pages(
-        FakeModule(), {}, service.query_combined_host_groups, {}, 2, "searching"
+        FakeModule(), {}, service.query_combined_host_groups, {}, 2, action="searching"
     )
 
     assert items == []
@@ -300,7 +300,7 @@ def test_fetch_all_pages_without_a_total_stops_at_a_short_page(api, fixture):
     service = api({"query_combined_host_groups": [page1, page2]})
 
     items, total = falconpy_utils.fetch_all_pages(
-        FakeModule(), {}, service.query_combined_host_groups, {}, 2, "searching"
+        FakeModule(), {}, service.query_combined_host_groups, {}, 2, action="searching"
     )
 
     assert len(items) == 3
@@ -318,7 +318,7 @@ def test_fetch_all_pages_keeps_each_id_once(api, fixture):
     service = api({"query_combined_host_groups": [page1, page2, empty]})
 
     items, dummy = falconpy_utils.fetch_all_pages(
-        FakeModule(), {}, service.query_combined_host_groups, {}, 2, "searching"
+        FakeModule(), {}, service.query_combined_host_groups, {}, 2, action="searching"
     )
 
     assert [i["name"] for i in items] == [NAME_A, NAME_B, NAME_C]
@@ -332,7 +332,7 @@ def test_fetch_all_pages_fails_on_a_second_page_error(api, fixture, clock):
 
     with pytest.raises(Failed) as error:
         falconpy_utils.fetch_all_pages(
-            FakeModule(), {}, service.query_combined_host_groups, {}, 2, "searching for host groups"
+            FakeModule(), {}, service.query_combined_host_groups, {}, 2, action="searching for host groups"
         )
 
     assert error.value.kwargs["msg"] == "Unexpected status 500 while searching for host groups"
@@ -347,7 +347,7 @@ def test_fetch_all_pages_retries_a_429(api, fixture, clock):
     })
 
     items, dummy = falconpy_utils.fetch_all_pages(
-        FakeModule(), {}, service.query_combined_host_groups, {}, 100, "searching"
+        FakeModule(), {}, service.query_combined_host_groups, {}, 100, action="searching"
     )
 
     assert len(items) == 1
@@ -362,7 +362,7 @@ def test_find_by_exact_name_returns_the_exact_match(api, fixture):
     })
 
     found = falconpy_utils.find_by_exact_name(
-        FakeModule(), {}, service.query_combined_host_groups, "f", NAME_C, "host group", page_size=2
+        FakeModule(), {}, service.query_combined_host_groups, "f", NAME_C, label="host group", page_size=2
     )
 
     assert found["name"] == NAME_C
@@ -373,10 +373,10 @@ def test_find_by_exact_name_case(api, fixture):
     name = fixture("host_group/query_by_name")["body"]["resources"][0]["name"]
 
     assert falconpy_utils.find_by_exact_name(
-        FakeModule(), {}, service.query_combined_host_groups, "f", name.upper(), "host group"
+        FakeModule(), {}, service.query_combined_host_groups, "f", name.upper(), label="host group"
     ) is None
     assert falconpy_utils.find_by_exact_name(
-        FakeModule(), {}, service.query_combined_host_groups, "f", name.upper(), "host group", casefold=True
+        FakeModule(), {}, service.query_combined_host_groups, "f", name.upper(), label="host group", casefold=True
     )["name"] == name
 
 
@@ -384,7 +384,7 @@ def test_find_by_exact_name_none_when_missing(api, fixture):
     service = api({"query_combined_host_groups": [fixture("host_group/query_by_name_missing")]})
 
     assert falconpy_utils.find_by_exact_name(
-        FakeModule(), {}, service.query_combined_host_groups, "f", NAME_A, "host group"
+        FakeModule(), {}, service.query_combined_host_groups, "f", NAME_A, label="host group"
     ) is None
 
 
@@ -398,7 +398,7 @@ def test_find_by_exact_name_fails_on_two_matches(api, fixture):
 
     with pytest.raises(Failed) as error:
         falconpy_utils.find_by_exact_name(
-            FakeModule(), {}, service.query_combined_host_groups, "f", name, "host group"
+            FakeModule(), {}, service.query_combined_host_groups, "f", name, label="host group"
         )
 
     assert error.value.kwargs["msg"] == "More than one host group is named '%s'" % name
@@ -409,7 +409,7 @@ def test_find_by_exact_name_match_filter(api, fixture):
     name = fixture("host_group/query_by_name")["body"]["resources"][0]["name"]
 
     assert falconpy_utils.find_by_exact_name(
-        FakeModule(), {}, service.query_combined_host_groups, "f", name, "host group",
+        FakeModule(), {}, service.query_combined_host_groups, "f", name, label="host group",
         match=lambda item: False,
     ) is None
 
@@ -423,7 +423,7 @@ def test_find_by_exact_name_fails_instead_of_none_on_an_error(api, fixture, cloc
 
     with pytest.raises(Failed) as error:
         falconpy_utils.find_by_exact_name(
-            FakeModule(), {}, service.query_combined_host_groups, "f", NAME_A, "host group"
+            FakeModule(), {}, service.query_combined_host_groups, "f", NAME_A, label="host group"
         )
 
     assert error.value.kwargs["msg"] == "Unexpected status 500 while searching for the host group"
@@ -467,7 +467,7 @@ def test_search_info_reads_all_pages_when_limit_and_offset_are_not_set(api, fixt
     })
 
     items, pagination = falconpy_utils.search_info(
-        FakeModule(limit=None, offset=None), {}, service.query_combined_host_groups, {}, 2, "searching"
+        FakeModule(limit=None, offset=None), {}, service.query_combined_host_groups, {}, 2, action="searching"
     )
 
     assert len(items) == 3
@@ -483,7 +483,7 @@ def test_search_info_reads_one_page_when_limit_or_offset_is_set(api, fixture, li
 
     items, pagination = falconpy_utils.search_info(
         FakeModule(limit=limit, offset=offset), {}, service.query_combined_host_groups, {"sort": "s"}, 500,
-        "searching",
+        action="searching",
     )
 
     assert len(items) == 2

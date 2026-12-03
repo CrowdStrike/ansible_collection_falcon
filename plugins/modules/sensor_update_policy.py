@@ -504,7 +504,7 @@ def find_policy_by_name(falcon, module, result, name, platform_name=None):
         falcon.query_combined_policies_v2,
         filter_expr,
         name,
-        "sensor update policy",
+        label="sensor update policy",
         match=lambda policy: not platform_name or policy.get("platform_name") == platform_name,
     )
 

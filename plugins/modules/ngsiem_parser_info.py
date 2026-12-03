@@ -319,7 +319,7 @@ def list_parsers(falcon, module, result):
     # The list returns the ID in an "ID" key.
     return search_info(
         module, result, falcon.list_parsers, params, 500,
-        "searching for parsers", id_key="ID",
+        action="searching for parsers", id_key="ID",
     )
 
 
