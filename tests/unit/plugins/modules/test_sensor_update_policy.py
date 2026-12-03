@@ -7,8 +7,11 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import copy
+
 import pytest
 
+from ansible_collections.crowdstrike.falcon.plugins.module_utils import falconpy_utils
 from ansible_collections.crowdstrike.falcon.plugins.modules import sensor_update_policy
 
 NAME = "ansible-unit-fixture-a"
@@ -338,3 +341,22 @@ def test_no_diff_without_diff_mode(api, run_module):
 
     assert result["changed"] is True
     assert "diff" not in result
+
+
+def test_failed_read_after_create_reports_changed(falcon_api, fixture, fake_clock, run_module):
+    # The create worked, so a failed read after it must still report changed.
+    fake_clock(falconpy_utils)
+    failed_read = copy.deepcopy(fixture("sensor_update_policy/get_one"))
+    failed_read["status_code"] = 500
+    failed_read["body"]["errors"] = [{"code": 500, "message": "Internal server error"}]
+    falcon_api(sensor_update_policy, {
+        "query_combined_policies_v2": [fixture("sensor_update_policy/query_by_name_missing")],
+        "create_policies_v2": [fixture("sensor_update_policy/create")],
+        "get_policies_v2": [failed_read],
+    })
+
+    result = run_module(sensor_update_policy, MATCHING)
+
+    assert result["failed"] is True
+    assert result["changed"] is True
+    assert result["msg"] == "Internal server error"

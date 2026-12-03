@@ -760,8 +760,9 @@ def main():
 
                     if create_result["body"]["resources"]:
                         policy_id = create_result["body"]["resources"][0]["id"]
-                        current_policy = get_existing_policy(falcon, module, result, policy_id)
+                        # Set changed before the read: a failed read must still report the write.
                         result["changed"] = True
+                        current_policy = get_existing_policy(falcon, module, result, policy_id)
             else:
                 # Update existing policy if needed
                 if policy_needs_update(current_policy, module):
@@ -775,8 +776,8 @@ def main():
                         )
                         if update_result["status_code"] != 200:
                             handle_return_errors(module, result, update_result)
-                        current_policy = get_existing_policy(falcon, module, result, policy_id)
                         result["changed"] = True
+                        current_policy = get_existing_policy(falcon, module, result, policy_id)
 
             # Handle enable/disable if needed
             needs_enable_disable, should_enable = policy_needs_enable_disable(
@@ -792,8 +793,8 @@ def main():
                     )
                     if enable_result["status_code"] != 200:
                         handle_return_errors(module, result, enable_result)
-                    current_policy = get_existing_policy(falcon, module, result, policy_id)
                     result["changed"] = True
+                    current_policy = get_existing_policy(falcon, module, result, policy_id)
 
             # Handle host group actions if specified
             if host_groups and host_group_action:
@@ -859,6 +860,7 @@ def main():
         module.fail_json(
             msg=f"Unexpected error: {str(e)}",
             exception=traceback.format_exc(),
+            **result,
         )
 
     module.exit_json(**result)
