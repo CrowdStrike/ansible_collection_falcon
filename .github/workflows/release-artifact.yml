@@ -3,6 +3,10 @@
 # it to the GitHub release. Nothing is published to Galaxy or Automation Hub:
 # a maintainer publishes this exact file by hand. The steps are in the
 # "Releasing" section of README.md.
+#
+# If immutable releases are turned on for this repository, assets cannot be
+# added after a release is published, and this workflow must then run on a
+# draft release instead.
 name: Release artifact
 
 on:

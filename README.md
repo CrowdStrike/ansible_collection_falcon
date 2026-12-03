@@ -311,11 +311,25 @@ Maintainers publish each release by hand. CI builds the file to publish:
    gh attestation verify crowdstrike-falcon-4.15.0.tar.gz --repo CrowdStrike/ansible_collection_falcon
    ```
 
-4. Publish that file, and not a local build, to Ansible Galaxy and to Automation Hub:
+4. Publish that file, and not a local build, to Ansible Galaxy and to Automation Hub. Define both servers in an `ansible.cfg` outside the repository, and give the tokens in `ANSIBLE_GALAXY_SERVER_<ID>_TOKEN` environment variables, so that no token is on the command line:
+
+   ```ini
+   [galaxy]
+   server_list = release_galaxy, automation_hub
+
+   [galaxy_server.release_galaxy]
+   url = https://galaxy.ansible.com/
+
+   [galaxy_server.automation_hub]
+   url = https://console.redhat.com/api/automation-hub/content/inbound-crowdstrike/
+   auth_url = https://sso.redhat.com/auth/realms/redhat-external/protocol/openid-connect/token
+   ```
 
    ```shell
-   ansible-galaxy collection publish crowdstrike-falcon-4.15.0.tar.gz --api-key <Galaxy API key>
-   ansible-galaxy collection publish crowdstrike-falcon-4.15.0.tar.gz --server <Automation Hub server from ansible.cfg>
+   read -rs ANSIBLE_GALAXY_SERVER_RELEASE_GALAXY_TOKEN && export ANSIBLE_GALAXY_SERVER_RELEASE_GALAXY_TOKEN
+   read -rs ANSIBLE_GALAXY_SERVER_AUTOMATION_HUB_TOKEN && export ANSIBLE_GALAXY_SERVER_AUTOMATION_HUB_TOKEN
+   ansible-galaxy collection publish crowdstrike-falcon-4.15.0.tar.gz --server release_galaxy
+   ansible-galaxy collection publish crowdstrike-falcon-4.15.0.tar.gz --server automation_hub
    ```
 
 ## Support
