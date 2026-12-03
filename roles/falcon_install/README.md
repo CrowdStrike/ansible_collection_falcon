@@ -29,7 +29,9 @@ The following variables are currently supported:
 - `falcon_allow_downgrade` - Whether or not to allow downgrading the sensor version (bool, default: ***false***)
 - `falcon_gpg_key_check` - Whether or not to verify the Falcon sensor Linux based package (bool, default: ***true***)
   - :warning: When `falcon_install_method` is set to **api**, this value will be fetched by the API unless specified.
-- `falcon_install_tmp_dir` - Temporary Linux and MacOS installation directory for the Falson Sensor (string, default: ***/tmp/falcon-sensor***)
+- `falcon_install_tmp_dir` - Temporary Linux and macOS installation directory for the Falcon sensor (string, default: ***""***)
+  - When empty, the role creates a new private directory (owned by root, mode `0700`) and removes it after the install.
+  - When set, the role uses this directory. If the directory exists, the role keeps it and removes only the files that it copied there. If it does not exist, the role creates it and removes it after the install.
 - `falcon_retries` - Number of attempts to download the sensor (int, default: ***3***)
 - `falcon_delay` - Number of seconds before trying another download attempt (int, default: ***3***)
 
@@ -78,7 +80,8 @@ The following variables are currently supported:
 - `falcon_cid` - Specify CrowdStrike Customer ID with Checksum (string, default: ***null***)
 - `falcon_windows_install_retries` - Number of times to retry sensor install on windows (int, default: ***10***)
 - `falcon_windows_install_delay` - Number of seconds to wait to retry sensor install on windows in the event of a failure (int, default: ***120***)
-- `falcon_windows_tmp_dir` - Temporary Windows installation directory for the Falson Sensor (string, default: ***%SYSTEMROOT%\\Temp\\falcon-sensor***)
+- `falcon_windows_tmp_dir` - Temporary Windows installation directory for the Falcon sensor (string, default: ***%SYSTEMROOT%\\Temp\\falcon-sensor***)
+  - If the directory exists, the role keeps it and removes only the installer that it downloaded there.
 - `falcon_windows_install_args` - Additional Windows install arguments (string, default: ***/norestart***)
   - Supports `GROUPING_TAGS=tag1,tag2` for setting tags at install time
   - For post-installation tag management, use `falcon_tags` in the [falcon_configure](../falcon_configure/) role

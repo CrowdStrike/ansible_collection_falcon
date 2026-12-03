@@ -105,6 +105,8 @@
     dest: "{{ falcon_install_temp_directory.path }}"
     mode: "0640"
   changed_when: false
+  become: true
+  become_user: root
   register: falcon_sensor_copied
   when: ansible_facts['os_family'] != "Windows"
 

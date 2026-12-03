@@ -87,9 +87,23 @@
 
 - name: CrowdStrike Falcon | Remove tmp install directory
   ansible.builtin.file:
-    path: "{{ falcon_install_tmp_dir }}"
+    path: "{{ falcon_install_temp_directory.path }}"
     state: absent
   changed_when: false
+  when: falcon_install_tmp_dir_remove | bool
+
+# The user gave a directory that existed before the run: keep it and remove
+# only the files that the role copied or downloaded there.
+- name: CrowdStrike Falcon | Remove the installer files from the user tmp install directory
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  changed_when: false
+  loop: >-
+    {{ (falcon_gpg_keys | map('regex_replace', '^', falcon_install_temp_directory.path ~ '/') | list
+        if (falcon_gpg_key_check | bool and ansible_facts['pkg_mgr'] in rpm_packagers) else [])
+       + ([falcon_sensor_pkg] if falcon_install_method in ['api', 'url'] else []) }}
+  when: not falcon_install_tmp_dir_remove | bool
 
 - name: CrowdStrike Falcon | Remove Falcon Sensor Package (local file)
   ansible.builtin.file:

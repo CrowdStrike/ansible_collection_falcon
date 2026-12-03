@@ -36,11 +36,18 @@
 
 # The installer package can stay locked for a short time after the install,
 # so the delete can fail with "Access is denied". Retry, then warn instead
-# of fail.
+# of fail. Remove the whole directory only when this run created it; in a
+# directory that existed before, remove only the downloaded installer.
 - name: CrowdStrike Falcon | Remove tmp install directory (Windows)
   ansible.windows.win_file:
-    path: "{{ falcon_windows_tmp_dir_stat.stat.path }}"
+    path: >-
+      {{ falcon_windows_tmp_dir_stat.stat.path
+         if not (falcon_windows_tmp_dir_before.stat.exists | default(false))
+         else falcon_sensor_pkg }}
     state: absent
+  when: >-
+    not (falcon_windows_tmp_dir_before.stat.exists | default(false))
+    or falcon_install_method in ['api', 'url']
   register: falcon_windows_tmp_dir_removed
   until: falcon_windows_tmp_dir_removed is success
   retries: 18
