@@ -20,13 +20,17 @@ on:
       - 'tests/unit/**'
       - '.github/workflows/falconpy-floor.yml'
 
+  workflow_call:
+
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A fixed name, not github.workflow: in a workflow_call run, github.workflow
+# is the name of the caller, so two called workflows would share a group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: falconpy-floor-${{ github.ref }}
   cancel-in-progress: true
 
 env:
