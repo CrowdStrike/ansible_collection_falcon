@@ -297,6 +297,27 @@ All contributions are welcome!
 As of release > 3.2.18, we will now be following Ansible's development patterns for implementing Ansible's changelog fragments. This will require a changelog fragment to any PR that is not documentation or trivial. Most changelog entries will
 likely be `bugfixes` or `minor_changes`. Please refer to the documentation for [Ansible's changelog fragments](https://docs.ansible.com/ansible/devel/community/development_process.html#creating-changelog-fragments) to learn more.
 
+### Releasing
+
+Maintainers publish each release by hand. CI builds the file to publish:
+
+1. Set the new version in `galaxy.yml`, `plugins/module_utils/version.py` and `extensions/eda/plugins/event_source/eventstream.py`, and generate the changelog. `python3 tests/check_versions.py` checks that the three versions agree.
+2. Publish a GitHub release with the version as its tag (for example `4.15.0`). The [Release artifact](https://github.com/CrowdStrike/ansible_collection_falcon/actions/workflows/release-artifact.yml) workflow builds the tarball from the tag, runs the same certification checks as pull requests, attests its build provenance, and attaches the tarball and its SHA-256 checksum to the release. To run it again, start the workflow by hand with the tag.
+3. Download the tarball from the release and check its provenance:
+
+   ```shell
+   gh release download 4.15.0 --repo CrowdStrike/ansible_collection_falcon --pattern 'crowdstrike-falcon-*'
+   sha256sum -c crowdstrike-falcon-4.15.0.tar.gz.sha256
+   gh attestation verify crowdstrike-falcon-4.15.0.tar.gz --repo CrowdStrike/ansible_collection_falcon
+   ```
+
+4. Publish that file, and not a local build, to Ansible Galaxy and to Automation Hub:
+
+   ```shell
+   ansible-galaxy collection publish crowdstrike-falcon-4.15.0.tar.gz --api-key <Galaxy API key>
+   ansible-galaxy collection publish crowdstrike-falcon-4.15.0.tar.gz --server <Automation Hub server from ansible.cfg>
+   ```
+
 ## Support
 
 As Red Hat Ansible Certified Content, this collection is entitled to support through the Ansible Automation Platform (AAP) using the **Create issue** button on the top right corner. If a support case cannot be opened with Red Hat and the collection has been obtained either from Galaxy or GitHub, there may be community help available on the [Ansible Forum](https://forum.ansible.com/).

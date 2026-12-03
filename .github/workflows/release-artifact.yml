@@ -1,0 +1,96 @@
+---
+# Build the release tarball, check it, attest its build provenance and attach
+# it to the GitHub release. Nothing is published to Galaxy or Automation Hub:
+# a maintainer publishes this exact file by hand. The steps are in the
+# "Releasing" section of README.md.
+name: Release artifact
+
+on:
+  release:
+    types:
+      - published
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release tag to build, for example 4.15.0. The release must exist.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-artifact-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  versions:
+    name: version matches the tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Check the versions
+        run: python3 tests/check_versions.py --tag "${TAG}"
+
+  build:
+    needs: versions
+    uses: ./.github/workflows/build-collection.yml
+    with:
+      ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
+      artifact-name: release-tarball
+
+  attest:
+    needs: build
+    name: attest build provenance
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tarball
+          path: dist
+
+      - name: Attest the build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/${{ needs.build.outputs.tarball }}
+
+  upload:
+    needs: [build, attest]
+    name: attach to the release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      TARBALL: ${{ needs.build.outputs.tarball }}
+    steps:
+      - name: Download the tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tarball
+          path: dist
+
+      - name: Attach the tarball and its checksum to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          sha256sum "${TARBALL}" > "${TARBALL}.sha256"
+          cat "${TARBALL}.sha256"
+          gh release upload "${TAG}" "${TARBALL}" "${TARBALL}.sha256" --clobber
