@@ -115,6 +115,23 @@ options:
 extends_documentation_fragment:
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes.state
+
+seealso:
+  - module: crowdstrike.falcon.sensor_update_policy_info
+    description: Get information about Falcon sensor update policies.
+  - module: crowdstrike.falcon.sensor_update_policy_precedence
+    description: Set the precedence of Falcon sensor update policies.
+  - module: crowdstrike.falcon.sensor_update_builds_info
+    description: Get the available sensor build versions.
+  - module: crowdstrike.falcon.host_group
+    description: Manage Falcon host groups.
+  - module: crowdstrike.falcon.host_group_info
+    description: Get information about Falcon host groups.
+  - name: Sensor Update Policy API reference
+    description: The CrowdStrike API operations that this module uses.
+    link: https://developer.crowdstrike.com/api-reference/collections/sensor-update-policy
 
 notes:
   - B(Idempotency:) This module is idempotent and will only make changes when the
@@ -337,6 +354,10 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     check_falconpy_version,
     handle_return_errors,
 )
+from ansible_collections.crowdstrike.falcon.plugins.module_utils.diff_utils import (
+    diff_view,
+    set_diff,
+)
 
 FALCONPY_IMPORT_ERROR = None
 try:
@@ -346,6 +367,43 @@ try:
 except ImportError:
     HAS_FALCONPY = False
     FALCONPY_IMPORT_ERROR = traceback.format_exc()
+
+
+# The diff keys. The settings keys are under "settings" in the API object.
+DIFF_FIELDS = ("name", "platform_name", "description", "enabled")
+DIFF_SETTINGS = ("build", "uninstall_protection", "scheduler")
+
+
+def policy_view(module, policy, overrides=None):
+    """Return the fields of a policy that the diff shows."""
+    flat = None
+    if policy is not None:
+        flat = {key: policy[key] for key in DIFF_FIELDS if key in policy}
+        flat.update((policy.get("settings") or {}).items())
+        if module.params.get("host_groups"):
+            flat["groups"] = sorted(group.get("id") for group in policy.get("groups") or [])
+    fields = {key: key for key in DIFF_FIELDS + DIFF_SETTINGS + ("groups",)}
+    return diff_view(flat, fields, overrides)
+
+
+def planned_view(module, policy):
+    """Return the diff view of the policy after the planned changes."""
+    params = module.params
+    overrides = {key: params.get(key) for key in ("description", "enabled") + DIFF_SETTINGS}
+    overrides["name"] = params.get("name") or None
+    if policy is None:
+        overrides["platform_name"] = params.get("platform_name")
+        # create_sensor_update_policy() sends only the values that are not empty.
+        for key in ("description",) + DIFF_SETTINGS:
+            overrides[key] = params.get(key) or None
+    if params.get("host_groups") and params.get("host_group_action"):
+        groups = set(group.get("id") for group in (policy or {}).get("groups") or [])
+        if params["host_group_action"] == "add":
+            groups |= set(params["host_groups"])
+        else:
+            groups -= set(params["host_groups"])
+        overrides["groups"] = sorted(groups)
+    return policy_view(module, policy, overrides)
 
 
 def argspec():
@@ -667,6 +725,9 @@ def main():
                 if current_policy:
                     policy_id = current_policy["id"]
 
+            diff_before = policy_view(module, current_policy)
+            diff_after = planned_view(module, current_policy)
+
             # Determine if we need to create or update
             if current_policy is None:
                 # Create new policy
@@ -739,6 +800,9 @@ def main():
                     result["host_group_results"] = process_host_group_results(hg_result)
                     result["changed"] = True
 
+            if result["changed"]:
+                set_diff(module, result, diff_before, diff_after)
+
             # Get final policy state
             if not module.check_mode and current_policy:
                 current_policy = get_existing_policy(falcon, policy_id)
@@ -765,6 +829,7 @@ def main():
                     policy_id = current_policy["id"]
 
             if current_policy:
+                set_diff(module, result, policy_view(module, current_policy), {})
                 if module.check_mode:
                     result["changed"] = True
                 else:
