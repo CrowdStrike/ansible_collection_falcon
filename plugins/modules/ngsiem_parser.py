@@ -486,9 +486,15 @@ def _extract_parser_id(body):
 DIFF_FIELDS = {"id": "ID", "name": "Name", "parser_type": "parser_type"}
 
 
-def parser_view(summary, yaml_text=None, overrides=None):
-    """Return the diff view of a parser, with the compared YAML content."""
+def parser_view(summary, yaml_text=None, overrides=None, versioned=True):
+    """Return the diff view of a parser, with the compared YAML content.
+
+    Each update makes a new version ID, so the update diff (versioned=False)
+    leaves the ID out.
+    """
     view = diff_view(summary, DIFF_FIELDS, overrides)
+    if not versioned:
+        view.pop("id", None)
     if yaml_text:
         script, tag_fields, test_cases = _semantic_content(yaml_text)
         # One item per script line, so the diff shows the changed lines.
@@ -496,14 +502,30 @@ def parser_view(summary, yaml_text=None, overrides=None):
     return view
 
 
-def planned_create_view(module):
+def stored_name(falcon, module):
+    """Return the name that the API stores for the parser that the task creates.
+
+    A custom parser or a clone is stored as 'custom-<name>', and an extension
+    as '<base parser>-<name>'.
+    """
+    name = module.params["name"]
+    extension_of = module.params.get("extension_of")
+    if extension_of:
+        base_name = get_parser_name(falcon, module, extension_of)
+        return f"{base_name}-{name}" if base_name else name
+    if name.startswith(CUSTOM_PARSER_PREFIX):
+        return name
+    return CUSTOM_PARSER_PREFIX + name
+
+
+def planned_create_view(falcon, module):
     """Return the diff view of the parser that the task creates."""
     params = module.params
     return parser_view(
         None,
         params.get("parser_yaml"),
         {
-            "name": params["name"],
+            "name": stored_name(falcon, module),
             "clone_from": params.get("clone_from"),
             "extension_of": params.get("extension_of"),
         },
@@ -577,8 +599,8 @@ def handle_present(falcon, module, result):
                 set_diff(
                     module,
                     result,
-                    parser_view(current, current_yaml),
-                    parser_view(current, module.params["parser_yaml"]),
+                    parser_view(current, current_yaml, versioned=False),
+                    parser_view(current, module.params["parser_yaml"], versioned=False),
                 )
                 if module.check_mode:
                     result["changed"] = True
@@ -596,8 +618,18 @@ def handle_present(falcon, module, result):
         return
 
     # No existing parser - create it.
-    if module.params.get("clone_from") or module.params.get("extension_of") or module.params.get("parser_yaml"):
-        set_diff(module, result, {}, planned_create_view(module))
+    if not (
+        module.params.get("clone_from")
+        or module.params.get("extension_of")
+        or module.params.get("parser_yaml")
+    ):
+        module.fail_json(
+            msg="One of 'parser_yaml', 'clone_from', or 'extension_of' is "
+            "required to create a parser"
+        )
+
+    if module._diff:  # pylint: disable=protected-access
+        set_diff(module, result, {}, planned_create_view(falcon, module))
 
     if module.check_mode:
         result["changed"] = True
@@ -607,14 +639,8 @@ def handle_present(falcon, module, result):
         create_result = clone_parser(falcon, module)
     elif module.params.get("extension_of"):
         create_result = create_extension(falcon, module)
-    elif module.params.get("parser_yaml"):
-        create_result = create_from_template(falcon, module)
     else:
-        module.fail_json(
-            msg="One of 'parser_yaml', 'clone_from', or 'extension_of' is "
-            "required to create a parser"
-        )
-        return
+        create_result = create_from_template(falcon, module)
 
     if create_result["status_code"] not in (200, 201):
         handle_return_errors(module, result, create_result)

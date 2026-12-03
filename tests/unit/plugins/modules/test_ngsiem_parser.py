@@ -514,8 +514,9 @@ def test_check_mode_diff_shows_changed_script(api, run_module):
     )
 
     before, after = result["diff"]["before"], result["diff"]["after"]
-    assert {key: before[key] for key in ("id", "name", "parser_type")} == {
-        "id": PARSER_ID,
+    # Each update makes a new version ID, so the update diff has no ID.
+    assert "id" not in before and "id" not in after
+    assert {key: before[key] for key in ("name", "parser_type")} == {
         "name": STORED_NAME,
         "parser_type": "custom",
     }
@@ -534,7 +535,8 @@ def test_check_mode_diff_shows_create(api, run_module):
     )
 
     assert result["diff"]["before"] == {}
-    assert result["diff"]["after"]["name"] == NAME
+    # The API stores a custom parser as 'custom-<name>'.
+    assert result["diff"]["after"]["name"] == STORED_NAME
     assert '| event.dataset := "ansible.fixture"' in result["diff"]["after"]["script"]
 
 
@@ -545,7 +547,7 @@ def test_check_mode_diff_shows_clone_source(api, run_module):
         ngsiem_parser, {"name": CLONE_NAME, "clone_from": PARSER_ID, "_ansible_diff": True}, check_mode=True
     )
 
-    assert result["diff"] == {"before": {}, "after": {"name": CLONE_NAME, "clone_from": PARSER_ID}}
+    assert result["diff"] == {"before": {}, "after": {"name": "custom-" + CLONE_NAME, "clone_from": PARSER_ID}}
 
 
 def test_check_mode_diff_shows_delete(api, run_module):
@@ -581,3 +583,28 @@ def test_no_diff_without_diff_mode(api, run_module):
 
     assert result["changed"] is True
     assert "diff" not in result
+
+
+def test_check_mode_diff_shows_stored_extension_name(api, run_module):
+    service = api(list_parsers=["parser_list_missing"], get_parser=["parser_get_base"])
+
+    result = run_module(
+        ngsiem_parser,
+        {"name": EXT_NAME, "extension_of": BASE_ID, "_ansible_diff": True},
+        check_mode=True,
+    )
+
+    assert result["changed"] is True
+    assert result["diff"] == {"before": {}, "after": {"name": STORED_EXT_NAME, "extension_of": BASE_ID}}
+    assert service.called("get_parser") == [{"ids": BASE_ID, "repository": REPO}] * 2
+    assert "create_parser_extension" not in methods(service)
+
+
+def test_check_mode_missing_parser_without_input_fails(api, run_module):
+    service = api(list_parsers=["parser_list_missing"])
+
+    result = run_module(ngsiem_parser, {"name": NAME}, check_mode=True)
+
+    assert result["failed"] is True
+    assert result["msg"].startswith("One of 'parser_yaml', 'clone_from', or 'extension_of'")
+    assert methods(service) == ["list_parsers"]
