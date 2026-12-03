@@ -470,7 +470,7 @@ def get_existing(falcon, module, result, connection_id):
     return get_one_by_id(module, result, falcon.get_connection_by_id, "data connection", ids=[connection_id])
 
 
-def name_filter(name):
+def name_filter(module, name):
     """Return the FQL filter that finds the connections with this name.
 
     The API filter name:'x' is a substring match that ignores case. It finds
@@ -480,6 +480,13 @@ def name_filter(name):
     """
     special = [i for i in (name.find("'"), name.find("\\")) if i >= 0]
     value = name[:min(special)] if special else name
+    if not value:
+        module.fail_json(
+            msg=(
+                "The data connection API cannot search for a name that starts with a "
+                "single quote or a backslash. Use 'connection_id' to choose the connection."
+            )
+        )
     return f"name:'{escape_fql_value(value)}'"
 
 
@@ -495,7 +502,7 @@ def find_connection_by_name(falcon, module, result, name):
         module,
         result,
         falcon.list_data_connections,
-        name_filter(name),
+        name_filter(module, name),
         name,
         label="data connection",
         page_size=LIST_LIMIT,
