@@ -7,8 +7,8 @@ Installs the CrowdStrike Falcon Sensor. It provides the flexibility to install t
 
 ## Requirements
 
-- Ansible 2.13 or higher
-- FalconPy 1.3.0 or higher on Ansible control node
+- ansible-core 2.16 or higher
+- FalconPy 1.5.0 or higher on the Ansible control node
 
 > As of version 4.0.0, this role takes full advantage of the FalconPy SDK for interacting with the CrowdStrike API.
 
@@ -84,8 +84,7 @@ The following variables are currently supported:
   - If the directory exists, the role keeps it and removes only the installer that it downloaded there.
 - `falcon_windows_install_args` - Additional Windows install arguments (string, default: ***/norestart***)
   - Supports `GROUPING_TAGS=tag1,tag2` for setting tags at install time
-  - For post-installation tag management, use `falcon_tags` in the [falcon_configure](../falcon_configure/) role
-- `falcon_windows_uninstall_args` - Additional Windows uninstall arguments (string, default: ***/norestart***)
+  - For post-installation tag management, use `falcon_tags` in the [falcon_configure](https://github.com/CrowdStrike/ansible_collection_falcon/blob/main/roles/falcon_configure/) role
 - `falcon_windows_become` - Whether to become a privileged user on Windows (bool, default: ***true***)
 - `falcon_windows_become_method` - The way to become a privileged user on Windows (string, default: ***runas***)
 - `falcon_windows_become_user` - The privileged user to install the sensor on Windows (string, default: ***SYSTEM***)

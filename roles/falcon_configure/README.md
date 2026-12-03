@@ -9,8 +9,8 @@ Configures the CrowdStrike Falcon Sensor. This role is focused mainly on configu
 
 ## Requirements
 
-- Ansible 2.13 or higher
-- FalconPy 1.3.0 or higher on Ansible control node
+- ansible-core 2.16 or higher
+- FalconPy 1.5.0 or higher on the Ansible control node
 
 > As of version 4.0.0, this role takes full advantage of the FalconPy SDK for interacting with the CrowdStrike API.
 
@@ -43,6 +43,7 @@ Configures the CrowdStrike Falcon Sensor. This role is focused mainly on configu
 ### Common Variables
 
 - `falcon_remove_aid` - Remove the Falcon Agent ID (AID) (bool, default: ***null***)
+- `falcon_service_state` - State of the sensor service after a change (string, default: ***restarted*** on Linux, ***started*** on Windows)
 
 ### Linux Specific Variables
 
