@@ -339,6 +339,9 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args imp
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
     check_falconpy_version,
+    escape_fql_value,
+    find_by_exact_name,
+    get_one_by_id,
     handle_return_errors,
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.diff_utils import (
@@ -456,39 +459,42 @@ def build_body(module):
     return body
 
 
-def get_existing(falcon, connection_id):
-    """Get an existing data connection by ID."""
-    result = falcon.get_connection_by_id(ids=[connection_id])
-    if result["status_code"] == 200 and result["body"].get("resources"):
-        return result["body"]["resources"][0]
-    return None
+def get_existing(falcon, module, result, connection_id):
+    """Get an existing data connection by ID, or None when it does not exist."""
+    return get_one_by_id(module, result, falcon.get_connection_by_id, "data connection", ids=[connection_id])
 
 
-def find_connection_by_name(falcon, name):
+def name_filter(name):
+    """Return the FQL filter that finds the connections with this name.
+
+    The API filter name:'x' is a substring match that ignores case. It finds
+    no connection whose name holds a quote or a backslash, also when they
+    are escaped, so search with the part of the name before the first of
+    them. find_connection_by_name compares the full names.
+    """
+    special = [i for i in (name.find("'"), name.find("\\")) if i >= 0]
+    value = name[:min(special)] if special else name
+    return f"name:'{escape_fql_value(value)}'"
+
+
+def find_connection_by_name(falcon, module, result, name):
     """Find a data connection by name, with an exact match on the client side.
 
-    The API filter ``name:'x'`` is a substring match that ignores case, so the
-    results can include other connections ('x-renamed', 'my-x'). The module reads
-    all the pages and keeps only the connection whose name is equal to ``name``.
-    The comparison ignores case because the API does not let two connections
-    have names that differ only in case.
+    The filter can also find other connections ('x-renamed', 'my-x'), so all
+    pages are read and only the connection whose name is equal to ``name`` is
+    kept. The comparison ignores case because the API does not let two
+    connections have names that differ only in case.
     """
-    wanted = name.casefold()
-    offset = 0
-    while True:
-        result = falcon.list_data_connections(
-            filter=f"name:'{name}'", limit=LIST_LIMIT, offset=offset
-        )
-        if result["status_code"] != 200:
-            return None
-        resources = result["body"].get("resources") or []
-        for connection in resources:
-            if (connection.get("name") or "").casefold() == wanted:
-                return connection
-        offset += len(resources)
-        total = (result["body"].get("meta") or {}).get("pagination", {}).get("total") or 0
-        if not resources or offset >= total:
-            return None
+    return find_by_exact_name(
+        module,
+        result,
+        falcon.list_data_connections,
+        name_filter(name),
+        name,
+        "data connection",
+        page_size=LIST_LIMIT,
+        casefold=True,
+    )
 
 
 def connection_needs_update(current, module):
@@ -674,13 +680,13 @@ def handle_present(falcon, module, result):
 
     current = None
     if connection_id:
-        current = get_existing(falcon, connection_id)
+        current = get_existing(falcon, module, result, connection_id)
         if not current:
             module.fail_json(
                 msg=f"Data connection with ID '{connection_id}' not found"
             )
     elif name:
-        current = find_connection_by_name(falcon, name)
+        current = find_connection_by_name(falcon, module, result, name)
 
     if current:
         cid = current["id"]
@@ -705,7 +711,7 @@ def handle_present(falcon, module, result):
                 if update_result["status_code"] not in (200, 201):
                     handle_return_errors(module, result, update_result)
                 result["changed"] = True
-                updated = get_existing(falcon, cid)
+                updated = get_existing(falcon, module, result, cid)
                 result["data_connection"] = filter_readable(updated or current)
         else:
             result["data_connection"] = filter_readable(current)
@@ -739,7 +745,7 @@ def handle_present(falcon, module, result):
             new_id = resources[0]["id"]
             result["changed"] = True
 
-            created = get_existing(falcon, new_id)
+            created = get_existing(falcon, module, result, new_id)
             if created:
                 set_diff(module, result, {}, diff_view(created, DIFF_FIELDS))
             result["data_connection"] = filter_readable(created) if created else {"id": new_id}
@@ -756,9 +762,9 @@ def handle_absent(falcon, module, result):
 
     current = None
     if connection_id:
-        current = get_existing(falcon, connection_id)
+        current = get_existing(falcon, module, result, connection_id)
     elif name:
-        current = find_connection_by_name(falcon, name)
+        current = find_connection_by_name(falcon, module, result, name)
 
     if current:
         set_diff(module, result, diff_view(current, DIFF_FIELDS), {})

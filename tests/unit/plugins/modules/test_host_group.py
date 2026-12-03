@@ -42,7 +42,7 @@ def test_present_creates_missing_group(api, run_module):
     assert result["changed"] is True
     assert result["host_group"]["id"] == GROUP_ID
     assert service.called("query_combined_host_groups") == [
-        {"filter": "name:'%s'" % NAME, "limit": host_group.NAME_SEARCH_LIMIT}
+        {"filter": "name:'%s'" % NAME, "limit": host_group.NAME_SEARCH_LIMIT, "offset": 0}
     ]
     assert service.called("create_host_groups") == [
         {"name": NAME, "group_type": "static", "description": "Fixture group"}
@@ -73,7 +73,7 @@ def test_mixed_case_name_is_searched_in_lowercase(falcon_api, fixture, run_modul
     result = run_module(host_group, {"name": MIXED_NAME, "description": "Fixture group", "state": state})
 
     assert service.called("query_combined_host_groups") == [
-        {"filter": "name:'%s'" % NAME, "limit": host_group.NAME_SEARCH_LIMIT}
+        {"filter": "name:'%s'" % NAME, "limit": host_group.NAME_SEARCH_LIMIT, "offset": 0}
     ]
     if state == "present":
         # No create response is given, so a second create fails the test.
@@ -111,13 +111,14 @@ def test_name_search_picks_the_group_with_that_name(api, run_module):
 
 
 def test_name_search_ignores_groups_with_other_names(api, run_module):
-    service = api(query_combined_host_groups=["query_page1"])
+    service = api(query_combined_host_groups=["query_page1", "query_page2"])
 
     result = run_module(host_group, {"name": "ansible-unit-fixture", "state": "absent"})
 
     assert result["changed"] is False
     assert "failed" not in result
-    assert [method for method, _kwargs in service.calls] == ["query_combined_host_groups"]
+    # The search reads every page before it decides that no group has the name.
+    assert [call["offset"] for call in service.called("query_combined_host_groups")] == [0, 2]
 
 
 def test_name_search_escapes_quotes(api, run_module):

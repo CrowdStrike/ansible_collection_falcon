@@ -62,7 +62,7 @@ def test_present_creates_missing_policy(api, run_module):
     assert result["changed"] is True
     assert result["sensor_update_policy"]["id"] == POLICY_ID
     assert service.called("query_combined_policies_v2") == [
-        {"filter": "name.raw:'%s'+platform_name:'Linux'" % NAME, "limit": 1}
+        {"filter": "name.raw:'%s'+platform_name:'Linux'" % NAME, "limit": 500, "offset": 0}
     ]
     assert service.called("create_policies_v2") == [
         {

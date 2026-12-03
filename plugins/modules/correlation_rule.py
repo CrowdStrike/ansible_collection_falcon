@@ -343,6 +343,9 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args imp
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
     check_falconpy_version,
+    escape_fql_value,
+    find_by_exact_name,
+    get_one_by_id,
     handle_return_errors,
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.diff_utils import (
@@ -419,20 +422,25 @@ def resolve_customer_id(module):
     return ccid.split("-")[0].lower()
 
 
-def get_existing_rule(falcon, rule_id):
-    """Get an existing correlation rule by ID."""
-    result = falcon.get_rules(ids=[rule_id])
-    if result["status_code"] == 200 and result["body"].get("resources"):
-        return result["body"]["resources"][0]
-    return None
+def get_existing_rule(falcon, module, result, rule_id):
+    """Get an existing correlation rule by ID, or None when it does not exist."""
+    return get_one_by_id(module, result, falcon.get_rules, "correlation rule", ids=[rule_id])
 
 
-def find_rule_by_name(falcon, name):
-    """Find a correlation rule by name."""
-    result = falcon.get_rules_combined(filter=f"name:'{name}'", limit=1)
-    if result["status_code"] == 200 and result["body"].get("resources"):
-        return result["body"]["resources"][0]
-    return None
+def find_rule_by_name(falcon, module, result, name):
+    """Find a correlation rule by name.
+
+    The API filter name:'x' is an exact, case-sensitive match, also for a
+    name with an escaped quote or backslash.
+    """
+    return find_by_exact_name(
+        module,
+        result,
+        falcon.get_rules_combined,
+        f"name:'{escape_fql_value(name)}'",
+        name,
+        "correlation rule",
+    )
 
 
 def create_rule(falcon, module, customer_id):
@@ -593,11 +601,11 @@ def main():
             current_rule = None
 
             if rule_id:
-                current_rule = get_existing_rule(falcon, rule_id)
+                current_rule = get_existing_rule(falcon, module, result, rule_id)
                 if not current_rule:
                     module.fail_json(msg=f"Correlation rule with ID '{rule_id}' not found")
             elif name:
-                current_rule = find_rule_by_name(falcon, name)
+                current_rule = find_rule_by_name(falcon, module, result, name)
 
             if current_rule:
                 if rule_needs_update(current_rule, module):
@@ -618,7 +626,7 @@ def main():
                             handle_return_errors(module, result, update_result)
                         result["changed"] = True
 
-                        updated_rule = get_existing_rule(falcon, current_rule["rule_id"])
+                        updated_rule = get_existing_rule(falcon, module, result, current_rule["rule_id"])
                         result["correlation_rule"] = (
                             updated_rule if updated_rule else current_rule
                         )
@@ -650,11 +658,11 @@ def main():
             current_rule = None
 
             if rule_id:
-                current_rule = get_existing_rule(falcon, rule_id)
+                current_rule = get_existing_rule(falcon, module, result, rule_id)
                 if not current_rule:
                     module.fail_json(msg=f"Correlation rule with ID '{rule_id}' not found")
             elif name:
-                current_rule = find_rule_by_name(falcon, name)
+                current_rule = find_rule_by_name(falcon, module, result, name)
 
             if current_rule:
                 set_diff(module, result, diff_view(current_rule, DIFF_FIELDS), {})
