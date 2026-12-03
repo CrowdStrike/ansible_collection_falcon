@@ -195,6 +195,29 @@ def test_unrecognized_option_with_nonzero_rc_warns(fake_sensor, set_result):
     assert "--backend was skipped" in warning_text(result)
 
 
+@pytest.mark.parametrize("stdout, stderr", [("", "aid is not set.\n"), ("aid is not set.\n", "")])
+def test_delete_of_an_unset_option_with_nonzero_rc_succeeds(fake_sensor, set_result, stdout, stderr):
+    # falcon_configure runs 'falconctl -d -f --aid' on master images, where
+    # the AID may not exist yet. The exit code of falconctl for that case is
+    # not documented, so a non-zero code with "not set" is not a failure.
+    set_result(255, stdout, stderr)
+
+    result = fake_sensor.run(falconctl, {"state": "absent", "aid": True})
+
+    assert not result.get("failed"), result.get("msg")
+    assert fake_sensor.commands[-1][1:] == ["-d", "-f", "--aid"]
+
+
+def test_set_with_not_set_in_output_and_nonzero_rc_still_fails(fake_sensor, set_result):
+    # Only a delete accepts "not set"; a failed set is still a failure.
+    set_result(1, "", "trace is not set.\n")
+
+    result = fake_sensor.run(falconctl, {"state": "present", "trace": "debug"})
+
+    assert result["failed"] is True
+    assert result["msg"] == "falconctl failed with exit code 1: trace is not set."
+
+
 def test_zero_rc_with_no_output_succeeds(fake_sensor):
     result = fake_sensor.run(falconctl, {"state": "present", "trace": "debug"})
 

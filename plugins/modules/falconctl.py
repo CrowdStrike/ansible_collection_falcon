@@ -355,6 +355,10 @@ class FalconCtl(object):
                 self.module.fail_json(msg="ERROR: %s" % error_msg)
 
         # A non-zero exit code is a failure even when stderr has no keyword.
+        # Deleting an option that is not set (for example the AID of a master
+        # image) is not a failure: the option is already gone.
+        if rc != 0 and "-d" in cmd and "not set" in stderr + stdout:
+            return
         if rc != 0:
             self.module.fail_json(
                 msg="falconctl failed with exit code %s: %s"
