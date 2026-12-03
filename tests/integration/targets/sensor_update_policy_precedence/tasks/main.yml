@@ -1,0 +1,264 @@
+---
+# Integration tests for the sensor_update_policy_precedence module
+#
+# Requirements:
+#   FALCON_CLIENT_ID        - API client ID
+#   FALCON_CLIENT_SECRET    - API client secret
+#   FALCON_CLOUD            - Falcon cloud region (optional, defaults to us-1)
+#   FALCON_TEST_PRECEDENCE  - set to 1 to run; the target changes tenant-wide precedence
+#
+# API scopes: Sensor update policies [READ, WRITE]
+#
+# Run it only between precedence_guard.py snapshot and restore/verify (tests/README.md).
+# The target makes two disabled Linux sensor update policies with no host groups
+# (ansible-int-sup-prec-<timestamp>-a and -b), orders them, sets the order that it
+# read at the start, and deletes them. The tenant's own policies keep their
+# relative order in every call. The test policies apply to no host, so no host
+# gets another effective policy.
+#
+# Cleanup: the always section deletes the policies of this run by ID. It also
+# searches with filter "name:~'<prefix>'", keeps only the names that start with
+# the prefix of this run, and deletes each one by ID. The forms
+# name:*'<prefix>*' and name:'<full name>' return no policies, so the test
+# does not use them. Then it puts the tenant's own policies first, in the
+# order from the start. After the cleanup, a search checks that no policy of
+# this run is left. The tasks that read or set the order do not print the IDs
+# of the tenant's policies (no_log, quiet asserts).
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: "SKIP | Skip the precedence tests"
+  ansible.builtin.debug:
+    msg: "Set FALCON_TEST_PRECEDENCE=1 to run the precedence tests (they change tenant-wide precedence)"
+  when: lookup('env', 'FALCON_TEST_PRECEDENCE') != '1'
+
+- name: Run the precedence tests
+  when: lookup('env', 'FALCON_TEST_PRECEDENCE') == '1'
+  block:
+    - name: Gather minimal facts for timestamp
+      ansible.builtin.setup:
+        gather_subset:
+          - date_time
+
+    - name: Set the test prefix
+      ansible.builtin.set_fact:
+        su_prefix: "ansible-int-sup-prec-{{ ansible_facts.date_time.iso8601_basic_short | lower }}"
+        su_missing_id: "ffffffffffffffffffffffffffffffff"
+
+    - name: Run the sensor update policy precedence lifecycle
+      block:
+        - name: "CREATE | Create two disabled Linux sensor update policies with no host groups"
+          crowdstrike.falcon.sensor_update_policy:
+            name: "{{ su_prefix }}-{{ item }}"
+            platform_name: Linux
+            description: "Ansible precedence test"
+          loop: ["a", "b"]
+          register: su_created
+
+        - name: "CREATE | Keep the IDs"
+          ansible.builtin.set_fact:
+            su_a: "{{ su_created.results[0].sensor_update_policy.id | lower }}"
+            su_b: "{{ su_created.results[1].sensor_update_policy.id | lower }}"
+
+        - name: "CREATE | The new policies are disabled and have no host groups"
+          ansible.builtin.assert:
+            that:
+              - su_created.results | map(attribute='sensor_update_policy.enabled') | list == [false, false]
+              - su_created.results | map(attribute='sensor_update_policy.groups') | map('length') | list == [0, 0]
+            fail_msg: "The new test policies are enabled or have host groups"
+
+        - name: "READ | Read the order before any change (check mode)"
+          crowdstrike.falcon.sensor_update_policy_precedence:
+            platform_name: Linux
+            policy_ids: ["{{ su_a }}"]
+          check_mode: true
+          register: su_read
+          no_log: true
+
+        - name: "READ | Keep the order for the restore"
+          ansible.builtin.set_fact:
+            su_original: "{{ su_read.previous_precedence }}"
+            su_rest: "{{ su_read.previous_precedence | reject('in', [su_a, su_b]) | list }}"
+          no_log: true
+
+        - name: "READ | The new policies are in the order"
+          ansible.builtin.assert:
+            that:
+              - su_a in su_original
+              - su_b in su_original
+            fail_msg: "The order that the module read does not have the two test policies"
+            quiet: true
+
+        - name: "CHECK | Put b and a first, in check mode"
+          crowdstrike.falcon.sensor_update_policy_precedence:
+            platform_name: Linux
+            policy_ids: ["{{ su_b }}", "{{ su_a }}"]
+          check_mode: true
+          register: su_check
+          no_log: true
+
+        - name: "CHECK | Read again"
+          crowdstrike.falcon.sensor_update_policy_precedence:
+            platform_name: Linux
+            policy_ids: ["{{ su_a }}"]
+          check_mode: true
+          register: su_check_read
+          no_log: true
+
+        - name: "CHECK | Check mode predicted the change and wrote nothing"
+          ansible.builtin.assert:
+            that:
+              - su_check is changed
+              - su_check.precedence == [su_b, su_a] + su_rest
+              - su_check_read.previous_precedence == su_original
+            fail_msg: "Check mode did not predict the new order or changed the order"
+            quiet: true
+
+        - name: "UPDATE | Put b and a first"
+          crowdstrike.falcon.sensor_update_policy_precedence:
+            platform_name: Linux
+            policy_ids: ["{{ su_b }}", "{{ su_a }}"]
+          register: su_set
+          no_log: true
+
+        - name: "UPDATE | Put b and a first again"
+          crowdstrike.falcon.sensor_update_policy_precedence:
+            platform_name: Linux
+            policy_ids: ["{{ su_b }}", "{{ su_a }}"]
+          register: su_set_again
+          no_log: true
+
+        - name: "UPDATE | The order changed once and the other policies kept their order"
+          ansible.builtin.assert:
+            that:
+              - su_set is changed
+              - su_set.precedence == [su_b, su_a] + su_rest
+              - su_set.previous_precedence == su_original
+              - su_set_again is not changed
+            fail_msg: "The set did not put b and a first, moved the other policies, or was not idempotent"
+            quiet: true
+
+        - name: "UPDATE | Set the full order with strict"
+          crowdstrike.falcon.sensor_update_policy_precedence:
+            platform_name: Linux
+            enforcement: strict
+            policy_ids: "{{ [su_a, su_b] + su_rest }}"
+          register: su_strict
+          no_log: true
+
+        - name: "UPDATE | Strict set the order"
+          ansible.builtin.assert:
+            that:
+              - su_strict is changed
+              - su_strict.precedence == [su_a, su_b] + su_rest
+            fail_msg: "Strict did not set the full order"
+            quiet: true
+
+        - name: "ERROR | Strict without every policy fails"
+          crowdstrike.falcon.sensor_update_policy_precedence:
+            platform_name: Linux
+            enforcement: strict
+            policy_ids: ["{{ su_a }}"]
+          register: su_err_strict
+          ignore_errors: true
+          no_log: true
+
+        - name: "ERROR | An ID that does not exist fails"
+          crowdstrike.falcon.sensor_update_policy_precedence:
+            platform_name: Linux
+            policy_ids: ["{{ su_missing_id }}"]
+          register: su_err_missing
+          ignore_errors: true
+          no_log: true
+
+        - name: "ERROR | The errors have the expected messages"
+          ansible.builtin.assert:
+            that:
+              - su_err_strict is failed
+              - "'With enforcement=strict, policy_ids must list every sensor update policy on Linux' in su_err_strict.msg"
+              - su_err_missing is failed
+              - "su_err_missing.msg == 'Sensor update policy not found on Linux: ' ~ su_missing_id"
+            fail_msg: "Strict without every policy or an ID that does not exist did not fail with the expected message"
+            quiet: true
+
+        - name: "RESTORE | Set the order from the start"
+          crowdstrike.falcon.sensor_update_policy_precedence:
+            platform_name: Linux
+            enforcement: strict
+            policy_ids: "{{ su_original }}"
+          register: su_restore
+          no_log: true
+
+        - name: "RESTORE | The order is the one from the start"
+          ansible.builtin.assert:
+            that:
+              - su_restore.precedence == su_original
+            fail_msg: "The restore did not set the order from the start"
+            quiet: true
+
+        - name: "DELETE | Delete the test policies"
+          crowdstrike.falcon.sensor_update_policy:
+            sensor_update_policy: "{{ item }}"
+            state: absent
+          loop: ["{{ su_a }}", "{{ su_b }}"]
+          register: su_deleted
+
+        - name: "DELETE | Both test policies were deleted"
+          ansible.builtin.assert:
+            that:
+              - su_deleted.results | map(attribute='changed') | list == [true, true]
+            fail_msg: "The delete of the test policies did not report a change"
+
+      always:
+        - name: "CLEANUP | Delete the test policies by ID"
+          crowdstrike.falcon.sensor_update_policy:
+            sensor_update_policy: "{{ item }}"
+            state: absent
+          loop: >-
+            {{ su_created.results | default([])
+            | selectattr('sensor_update_policy', 'defined')
+            | map(attribute='sensor_update_policy.id') | list }}
+          failed_when: false
+
+        - name: "CLEANUP | Find the policies of this run"
+          crowdstrike.falcon.sensor_update_policy_info:
+            filter: "name:~'{{ su_prefix }}'"
+          register: su_cleanup_info
+          failed_when: false
+
+        - name: "CLEANUP | Delete each policy of this run that is left by ID"
+          crowdstrike.falcon.sensor_update_policy:
+            sensor_update_policy: "{{ item.id }}"
+            state: absent
+          loop: >-
+            {{ su_cleanup_info.policies | default([])
+            | selectattr('name', 'match', '^' ~ (su_prefix | regex_escape)) | list }}
+          loop_control:
+            label: "{{ item.id }}"
+          failed_when: false
+
+        - name: "CLEANUP | Set the order of the tenant's own policies from the start"
+          crowdstrike.falcon.sensor_update_policy_precedence:
+            platform_name: Linux
+            policy_ids: "{{ su_rest }}"
+          when: su_rest is defined and su_rest | length > 0
+          failed_when: false
+          no_log: true
+
+    - name: "VERIFY | Find the policies of this run after the cleanup"
+      crowdstrike.falcon.sensor_update_policy_info:
+        filter: "name:~'{{ su_prefix }}'"
+      register: su_leftover
+
+    - name: "VERIFY | No policy of this run is left"
+      ansible.builtin.assert:
+        that:
+          - >-
+            su_leftover.policies
+            | selectattr('name', 'match', '^' ~ (su_prefix | regex_escape)) | list | length == 0
+        fail_msg: "Sensor update policies whose name starts with {{ su_prefix }} are left after the cleanup"
