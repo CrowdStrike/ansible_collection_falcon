@@ -87,7 +87,7 @@ seealso:
 
 requirements:
   - NGSIEM Data Connections [B(READ)] API scope
-  - CrowdStrike FalconPy >= 1.5.0
+  - CrowdStrike FalconPy >= 1.6.1
 
 author:
   - Carlos Matos (@carlosmmatos)
@@ -229,6 +229,9 @@ except ImportError:
     HAS_FALCONPY = False
     FALCONPY_IMPORT_ERROR = traceback.format_exc()
 
+# The NGSIEM data connection methods first appear in FalconPy 1.6.1.
+MINIMUM_FALCONPY_VERSION = "1.6.1"
+
 NGSIEM_DATA_CONNECTION_INFO_ARGS = {
     "connection_ids": {"type": "list", "elements": "str", "required": False},
     "filter": {"type": "str", "required": False},
@@ -313,7 +316,7 @@ def main():
             msg=missing_required_lib("falconpy"), exception=FALCONPY_IMPORT_ERROR
         )
 
-    check_falconpy_version(module)
+    check_falconpy_version(module, minimum_version=MINIMUM_FALCONPY_VERSION)
     validate_params(module)
 
     start_time = time.time()
