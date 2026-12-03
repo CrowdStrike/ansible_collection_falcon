@@ -1,0 +1,54 @@
+---
+argument_specs:
+  main:
+    short_description: Uninstall the CrowdStrike Falcon sensor
+    description:
+      - Uninstall the CrowdStrike Falcon sensor from Linux, macOS and Windows.
+      - Optionally hide the host in the Falcon console.
+    author:
+      - CrowdStrike Solution Architects
+    options:
+      falcon_api_enable_no_log:
+        description: Hide sensitive data, such as the API credentials and token, in the API task output.
+        type: bool
+        default: true
+      falcon_cloud:
+        description:
+          - CrowdStrike API cloud region.
+          - One of V(us-1), V(us-2), V(us-3), V(eu-1), V(us-gov-1), V(us-gov-2).
+          - All regions are automatically discovered, except for V(us-gov-1).
+        type: str
+        default: us-1
+      falcon_client_id:
+        description: CrowdStrike API client ID. Required for O(falcon_remove_host).
+        type: str
+      falcon_client_secret:
+        description: CrowdStrike API client secret.
+        type: str
+        no_log: true
+      falcon_remove_host:
+        description: Hide the host in the Falcon console after the uninstall.
+        type: bool
+        default: false
+      falcon_maintenance_token:
+        description:
+          - Maintenance token to uninstall the sensor when uninstall and maintenance protection is on.
+          - Required for sensor versions 7.20 and later when protection is on.
+        type: str
+        no_log: true
+      falcon_windows_uninstall_args:
+        description: More arguments for the Windows uninstaller. The role always adds C(/uninstall /quiet).
+        type: str
+        default: /norestart
+      falcon_windows_become:
+        description: Use privilege escalation on Windows.
+        type: bool
+        default: true
+      falcon_windows_become_method:
+        description: Privilege escalation method on Windows.
+        type: str
+        default: runas
+      falcon_windows_become_user:
+        description: Privileged user on Windows.
+        type: str
+        default: SYSTEM

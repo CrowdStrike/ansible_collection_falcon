@@ -1,0 +1,109 @@
+---
+argument_specs:
+  main:
+    short_description: Configure the CrowdStrike Falcon sensor
+    description:
+      - Set or delete the options of the CrowdStrike Falcon sensor on Linux, macOS and Windows.
+      - On Linux, the role uses the M(crowdstrike.falcon.falconctl) module.
+      - With API credentials and no O(falcon_cid), the role gets the CID from the API.
+    author:
+      - CrowdStrike Solution Architects
+    options:
+      falcon_api_enable_no_log:
+        description: Hide sensitive data, such as the API credentials and token, in the API task output.
+        type: bool
+        default: true
+      falcon_option_set:
+        description: Set the options (V(true)) or delete them (V(false)).
+        type: bool
+        default: true
+      falcon_cloud:
+        description:
+          - CrowdStrike API cloud region.
+          - One of V(us-1), V(us-2), V(us-3), V(eu-1), V(us-gov-1), V(us-gov-2).
+          - All regions are automatically discovered, except for V(us-gov-1).
+        type: str
+        default: us-1
+      falcon_cid:
+        description: Falcon Customer ID (CID) with checksum.
+        type: str
+      falcon_client_id:
+        description: CrowdStrike API client ID. Used to get the CID when O(falcon_cid) is not set.
+        type: str
+      falcon_client_secret:
+        description: CrowdStrike API client secret.
+        type: str
+        no_log: true
+      falcon_provisioning_token:
+        description: Installation token for the CID.
+        type: str
+        no_log: true
+      falcon_maintenance_token:
+        description:
+          - Maintenance token to change the sensor options when uninstall and maintenance protection is on.
+          - Required for sensor versions 7.20 and later when protection is on.
+        type: str
+        no_log: true
+      falcon_aid_retries:
+        description: Number of checks for the Agent ID (AID) after the sensor restarts (Linux).
+        type: int
+        default: 12
+      falcon_aid_delay:
+        description: Seconds between the checks for the Agent ID (AID) (Linux).
+        type: int
+        default: 10
+      falcon_remove_aid:
+        description: Remove the Agent ID (AID) to prepare a master image.
+        type: bool
+      falcon_apd:
+        description: Disable (V(true)) or enable (V(false)) the proxy (Linux).
+        type: str
+      falcon_aph:
+        description: Proxy host name or IP address (Linux).
+        type: str
+      falcon_app:
+        description: Proxy port (Linux).
+        type: str
+      falcon_trace:
+        description: Trace level, one of V(none), V(err), V(warn), V(info), V(debug) (Linux).
+        type: str
+      falcon_feature:
+        description: Sensor features, a list of V(none), V(enableLog), V(disableLogBuffer) (Linux).
+        type: list
+        elements: str
+      falcon_message_log:
+        description:
+          - Log messages to disk (Linux).
+          - Deprecated, will be removed in version 5.0.0 of this collection.
+        type: str
+      falcon_billing:
+        description: Billing type, V(default) or V(metered) (Linux).
+        type: str
+      falcon_tags:
+        description: Sensor grouping tags, separated by commas.
+        type: str
+      falcon_backend:
+        description: Sensor backend, one of V(auto), V(bpf), V(kernel) (Linux, sensor 6.47.0 and later).
+        type: str
+      falcon_sensor_cloud:
+        description:
+          - Cloud region for the sensor to connect to (Linux, sensor 7.28.0 and later).
+          - One of V(us-1), V(us-2), V(us-3), V(eu-1), V(us-gov-1), V(us-gov-2).
+        type: str
+      falcon_service_state:
+        description:
+          - State of the sensor service after a change.
+          - The default is V(restarted) on Linux and V(started) on Windows.
+        type: str
+      falcon_windows_become:
+        description: Use privilege escalation on Windows.
+        type: bool
+        default: true
+      falcon_windows_become_method:
+        description: Privilege escalation method on Windows.
+        type: str
+        default: runas
+      falcon_windows_become_user:
+        description: Privileged user on Windows.
+        type: str
+        default: SYSTEM
