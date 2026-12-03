@@ -90,7 +90,7 @@ def test_reads_all_pages_when_limit_and_offset_are_not_set(api, run_module):
 
     assert not result.get("failed"), result.get("msg")
     assert len(result["host_groups"]) == 3
-    assert result["meta"]["pagination"] == {"offset": 0, "limit": 3, "total": 3}
+    assert result["meta"]["pagination"] == {"offset": 0, "limit": host_group_info.MAX_LIMIT, "total": 3}
     assert service.called("query_combined_host_groups") == [
         {"sort": "name.asc", "limit": host_group_info.MAX_LIMIT, "offset": 0},
         {"sort": "name.asc", "limit": host_group_info.MAX_LIMIT, "offset": 2},

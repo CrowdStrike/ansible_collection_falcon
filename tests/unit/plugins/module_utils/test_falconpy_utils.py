@@ -429,6 +429,18 @@ def test_find_by_exact_name_fails_instead_of_none_on_an_error(api, fixture, cloc
     assert error.value.kwargs["msg"] == "Unexpected status 500 while searching for the host group"
 
 
+def test_fetch_all_pages_fails_on_a_200_page_with_errors(api, fixture):
+    page = with_status(fixture("host_group/query_page1"), 200, errors=[{"code": 500, "message": "partial result"}])
+    service = api({"query_combined_host_groups": [page]})
+
+    with pytest.raises(Failed) as error:
+        falconpy_utils.fetch_all_pages(
+            FakeModule(), {}, service.query_combined_host_groups, {}, 2, action="searching"
+        )
+
+    assert error.value.kwargs["msg"] == "partial result"
+
+
 # get_one_by_id
 
 def test_get_one_by_id_returns_the_object(api, fixture):
@@ -459,6 +471,19 @@ def test_get_one_by_id_fails_on_another_error(api, fixture, clock):
     assert error.value.kwargs["msg"] == "boom"
 
 
+def test_get_one_by_id_fails_on_a_200_with_another_error(api, fixture):
+    # A 200 with a 404 error is a missing ID; any other error is a failure.
+    response = with_status(fixture("correlation_rule/get_missing"), 200,
+                           errors=[{"code": 500, "message": "internal error"}])
+    response["body"]["resources"] = []
+    service = api({"get_rules": [response]}, CorrelationRules)
+
+    with pytest.raises(Failed) as error:
+        falconpy_utils.get_one_by_id(FakeModule(), {}, service.get_rules, "rule", ids=["x"])
+
+    assert error.value.kwargs["msg"] == "internal error"
+
+
 # search_info
 
 def test_search_info_reads_all_pages_when_limit_and_offset_are_not_set(api, fixture):
@@ -471,7 +496,8 @@ def test_search_info_reads_all_pages_when_limit_and_offset_are_not_set(api, fixt
     )
 
     assert len(items) == 3
-    assert pagination == {"offset": 0, "limit": 3, "total": 3}
+    # limit is the page size that was used for every page.
+    assert pagination == {"offset": 0, "limit": 2, "total": 3}
 
 
 @pytest.mark.parametrize(

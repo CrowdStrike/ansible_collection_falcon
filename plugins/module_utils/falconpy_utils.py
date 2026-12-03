@@ -276,6 +276,8 @@ def fetch_all_pages(module, result, method, args, page_size, *,  # pylint: disab
         page_args = dict(args, limit=page_size, offset=offset)
         api_result = call_with_retries(method, **page_args)
         check_status(module, result, api_result, action, ok_statuses=(200,))
+        # A 200 page with errors is not complete.
+        handle_return_errors(module, result, api_result, action)
 
         body = api_result.get("body") or {}
         page = body.get("resources") or []
@@ -379,6 +381,8 @@ def get_one_by_id(module, result, method, label, **kwargs):
     if api_result.get("status_code") == 200 and not_found:
         return None
     check_status(module, result, api_result, f"getting the {label}", ok_statuses=(200,))
+    # A 200 can also carry an error that is not a missing ID.
+    handle_return_errors(module, result, api_result, f"getting the {label}")
     return (body.get("resources") or [None])[0]
 
 
@@ -410,7 +414,7 @@ def search_info(module, result, method, args, max_limit, *,  # pylint: disable=t
         items, total = fetch_all_pages(
             module, result, method, args, max_limit, action=action, id_key=id_key
         )
-        return items, {"offset": 0, "limit": len(items), "total": total}
+        return items, {"offset": 0, "limit": max_limit, "total": total}
 
     limit = default_limit if limit is None else limit
     offset = 0 if offset is None else offset
