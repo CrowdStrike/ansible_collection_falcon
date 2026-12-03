@@ -166,7 +166,6 @@ import os
 import re
 import traceback
 
-from ansible.errors import AnsibleError
 from ansible.plugins.inventory import BaseInventoryPlugin, Constructable, Cacheable
 from ansible_collections.crowdstrike.falcon.plugins.plugin_utils.falconpy_utils import (
     api_error,
