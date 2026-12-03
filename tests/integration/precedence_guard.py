@@ -34,8 +34,8 @@ failed, 2 a safety check refused to go on.
 Usage:
     uv run tests/integration/precedence_guard.py whoami
     uv run tests/integration/precedence_guard.py snapshot --out /tmp/x/snapshot.json
-    uv run tests/integration/precedence_guard.py restore --snapshot F --prefix ansible-int-prec-
-    uv run tests/integration/precedence_guard.py verify --snapshot F --prefix ansible-int-prec-
+    uv run tests/integration/precedence_guard.py restore --snapshot F --prefix ansible-int-pp-prec-
+    uv run tests/integration/precedence_guard.py verify --snapshot F --prefix ansible-int-pp-prec-
 """
 
 import argparse

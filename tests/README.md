@@ -467,6 +467,14 @@ only `ansible-unit-fixture-*` put-file names and `/tmp/ansible-unit-fixture-*`
 (Linux, macOS) or `C:\Windows\Temp\ansible-unit-fixture-*` (Windows) paths, and
 they delete them at the end.
 
+The `precedence` recorder changes a tenant-wide setting: the set call takes
+every policy of the platform. It records only with `FALCON_TEST_PRECEDENCE=1`
+(the flag of the precedence target), and it must run between
+`tests/integration/precedence_guard.py` snapshot and restore (see "Tests that
+change tenant-wide settings"). Use `--prefix ansible-unit-fixture-prec-` for
+its restore and verify. It moves only the two policies that it makes,
+and sets the order of the start again at the end.
+
 ### Recording and re-recording
 
 ```shell
@@ -485,6 +493,9 @@ uv run tests/unit/record_fixtures.py --only host_group:get_one prevention_policy
 
 # Delete the ansible-unit-fixture-* objects that an interrupted run left behind
 uv run tests/unit/record_fixtures.py --cleanup host_group
+
+# Record the policy precedence, between a precedence_guard.py snapshot and restore
+FALCON_TEST_PRECEDENCE=1 uv run tests/unit/record_fixtures.py precedence
 ```
 
 The script declares FalconPy and python-dotenv in its inline script metadata
@@ -703,6 +714,7 @@ tenant has. Their tests run only when a flag is set:
 | --- | --- | --- |
 | `FALCON_TEST_HUNTING=1` | `intel_rules` (the `hunting_rule_download` tests) | Falcon Adversary Intelligence Premium |
 | `FALCON_TEST_FLIGHT_CONTROL=1` | `flight_control` | the credentials of a Flight Control parent CID, and no `FALCON_MEMBER_CID` |
+| `FALCON_TEST_PRECEDENCE=1` | `prevention_policy_precedence` | a test tenant, and the steps in "Tests that change tenant-wide settings" |
 
 A target with a flag prints why it skips, and puts its tests in a block with
 the opposite condition:
@@ -721,6 +733,56 @@ the opposite condition:
 
 A new flag is named `FALCON_TEST_<FEATURE>=1`. Add it to the header comment of
 the target, to the docstring of `run.py` and to the table above.
+
+### Tests that change tenant-wide settings
+
+Policy precedence is a tenant-wide setting. The set call takes every
+non-default policy of the platform, also the policies that the test did not
+make. So a precedence target runs only between a snapshot and a restore with
+`tests/integration/precedence_guard.py`. The guard deletes only the policies
+that are not in the snapshot and whose name starts with the prefix. The
+prefix must start with `ansible-`.
+
+1. Check the tenant. The CID must be a test tenant:
+
+   ```shell
+   uv run tests/integration/precedence_guard.py --env-file <path to .env> whoami
+   ```
+
+2. Save the precedence of the tenant:
+
+   ```shell
+   SNAP_DIR=$(mktemp -d)
+   uv run tests/integration/precedence_guard.py --env-file <path to .env> snapshot --out "$SNAP_DIR/snapshot.json"
+   ```
+
+3. Run the target:
+
+   ```shell
+   FALCON_TEST_PRECEDENCE=1 uv run tests/integration/run.py --env-file <path to .env> prevention_policy_precedence
+   ```
+
+4. Restore the tenant. Do this also when the run failed:
+
+   ```shell
+   uv run tests/integration/precedence_guard.py --env-file <path to .env> restore --snapshot "$SNAP_DIR/snapshot.json" --prefix ansible-int-pp-prec-
+   ```
+
+5. Check the tenant. It must print
+   `OK: 9 precedence orders match the snapshot, 0 test policies left`:
+
+   ```shell
+   uv run tests/integration/precedence_guard.py --env-file <path to .env> verify --snapshot "$SNAP_DIR/snapshot.json" --prefix ansible-int-pp-prec-
+   ```
+
+6. Delete the snapshot. It holds the IDs and names of the tenant policies:
+
+   ```shell
+   rm -rf "$SNAP_DIR"
+   ```
+
+7. If `restore` printed anything, report it. It means that the cleanup of the
+   target missed something.
 
 ## Running the tests
 
