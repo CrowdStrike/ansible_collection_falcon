@@ -7,6 +7,8 @@
 
 from __future__ import absolute_import, division, print_function
 
+import time
+
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.version import (
     __version__,
 )
@@ -118,17 +120,308 @@ def authenticate(module, service_class):
     return service
 
 
-def handle_return_errors(module, result, query_result):
-    """Handle errors returned from the Falcon API."""
-    if "errors" in query_result["body"]:
-        result["errors"] = query_result["body"]["errors"]
+def _first_error_message(errors):
+    """Return the message of the first API error, or a default text."""
+    first = errors[0]
+    if isinstance(first, dict):
+        msg = first.get("message")
+    else:
+        msg = str(first)
+    return msg or "An unknown error occurred."
 
+
+def handle_return_errors(module, result, query_result, action=None):
+    """Fail the module when the Falcon API call did not succeed.
+
+    The module fails with the first API error message when the body has
+    errors. It also fails on a status outside 2xx when the API returns no
+    error (errors: [] or null), so that such a call does not pass as a
+    success. A 2xx status with no errors passes: some APIs return 201,
+    202 or 207 for a success.
+
+    Args:
+        module: The AnsibleModule instance.
+        result: The module result. The API errors are put in it.
+        query_result: The FalconPy response.
+        action: Text for the status message, for example "getting hosts".
+    """
+    body = query_result.get("body")
+    if isinstance(body, dict) and "errors" in body:
+        result["errors"] = body["errors"]
         # The API returns errors: null for some empty results
-        if result["errors"]:
-            msg = result["errors"][0]["message"]
-            if not msg:
-                msg = "An unknown error occurred."
-            module.fail_json(msg=msg, **result)
+        if body["errors"]:
+            module.fail_json(msg=_first_error_message(body["errors"]), **result)
+
+    status_code = query_result.get("status_code")
+    if isinstance(status_code, int) and not 200 <= status_code < 300:
+        if action:
+            msg = f"Unexpected status {status_code} while {action}"
+        else:
+            msg = f"Unexpected status {status_code} from the Falcon API"
+        module.fail_json(msg=msg, **result)
+
+
+def check_status(module, result, api_result, action, ok_statuses=(200, 201)):
+    """Fail when the status of an API call is not one of ok_statuses."""
+    status_code = api_result["status_code"]
+    if status_code in ok_statuses:
+        return
+    handle_return_errors(module, result, api_result, action)
+    # A 2xx status that the caller does not expect, with no errors.
+    module.fail_json(msg=f"Unexpected status {status_code} while {action}", **result)
+
+
+def escape_fql_value(value):
+    """Escape a value for a single-quoted FQL string."""
+    return value.replace("\\", "\\\\").replace("'", "\\'")
+
+
+# Retries of a read call. A 429 means that the API refused the call, so it
+# is safe to send again. FalconPy gives most connection errors as a 500.
+RATE_LIMIT_RETRIES = 3
+RATE_LIMIT_DEFAULT_WAIT = 5
+RATE_LIMIT_MAX_WAIT = 30
+SERVER_ERROR_RETRIES = 2
+SERVER_ERROR_DELAY = 2
+SERVER_ERROR_STATUSES = (500, 502, 503, 504)
+
+
+def _rate_limit_wait(api_result):
+    """Return the seconds to wait after a 429, from X-RateLimit-RetryAfter.
+
+    The API sends the header as an epoch time (the next time the rate limit
+    pool has a request free). The header name case can differ.
+    """
+    headers = api_result.get("headers") or {}
+    value = None
+    for key, header in headers.items():
+        if str(key).lower() == "x-ratelimit-retryafter":
+            value = header
+            break
+    try:
+        wait = int(float(value))
+    except (TypeError, ValueError):
+        return RATE_LIMIT_DEFAULT_WAIT
+    # A small value is a number of seconds, a large one an epoch time.
+    if wait > 1000000000:
+        wait = wait - int(time.time())
+    return min(max(wait, 1), RATE_LIMIT_MAX_WAIT)
+
+
+def call_with_retries(method, retry_server_errors=True, **kwargs):
+    """Run an API call again after a 429, and a read also after a 5xx.
+
+    Use retry_server_errors=False for a write call: after a 5xx the API can
+    have done the write already.
+
+    Args:
+        method: The FalconPy method.
+        retry_server_errors: Also retry after a 5xx status.
+        **kwargs: The arguments of the method.
+
+    Returns:
+        The last FalconPy response.
+    """
+    limited = failures = 0
+    while True:
+        api_result = method(**kwargs)
+        status_code = api_result.get("status_code")
+        if status_code == 429 and limited < RATE_LIMIT_RETRIES:
+            limited += 1
+            time.sleep(_rate_limit_wait(api_result))
+            continue
+        if (
+            retry_server_errors
+            and status_code in SERVER_ERROR_STATUSES
+            and failures < SERVER_ERROR_RETRIES
+        ):
+            failures += 1
+            time.sleep(SERVER_ERROR_DELAY * failures)
+            continue
+        return api_result
+
+
+def fetch_all_pages(module, result, method, args, page_size, action,
+                    id_key="id", first_offset=0):
+    """Read every page of an offset-paged search and return (items, total).
+
+    The next offset is the count of results, because some APIs (Intel)
+    return the offset of the request and not of the next page. The loop
+    stops at an empty page, when the count reaches meta.pagination.total,
+    or at a short page when the API gives no total. Items with an id_key
+    value that an earlier page returned are left out: some APIs (NG-SIEM
+    data connectors) return the same object on two pages.
+
+    Args:
+        module: The AnsibleModule instance.
+        result: The module result, for the failure output.
+        method: The FalconPy method.
+        args: The other keyword arguments of the method.
+        page_size: The limit of each call.
+        action: Text for the status message, for example "searching for hosts".
+        id_key: The key of the object ID, or None for no duplicate check.
+        first_offset: The offset of the first call. get_paginated_results_info
+            sends None, as it did before.
+
+    Returns:
+        A tuple of the list of items and the total from the API (or the count
+        of items when the API gives no total).
+    """
+    items = []
+    seen = set()
+    offset = first_offset
+    count = 0
+    total = None
+    while True:
+        page_args = dict(args, limit=page_size, offset=offset)
+        api_result = call_with_retries(method, **page_args)
+        check_status(module, result, api_result, action, ok_statuses=(200,))
+
+        body = api_result.get("body") or {}
+        page = body.get("resources") or []
+        pagination = (body.get("meta") or {}).get("pagination") or {}
+        if pagination.get("total") is not None:
+            total = pagination["total"]
+        for item in page:
+            key = item.get(id_key) if id_key and isinstance(item, dict) else None
+            if key is not None:
+                if key in seen:
+                    continue
+                seen.add(key)
+            items.append(item)
+
+        count += len(page)
+        offset = count
+        if not page:
+            break
+        if total is not None and count >= total:
+            break
+        if total is None and len(page) < page_size:
+            break
+
+    return items, total if total is not None else len(items)
+
+
+def find_by_exact_name(module, result, method, fql, name, label,
+                       args=None, page_size=500, casefold=False, match=None):
+    """Return the one object whose name is exactly name, or None.
+
+    The search reads all pages of the FQL filter, and fails the module on an
+    API error (a 429 or 5xx is retried first), so that a failed search does
+    not look like a missing object and lead to a duplicate create. The
+    caller gives the filter: FQL name operators are different for each API.
+
+    Args:
+        module: The AnsibleModule instance.
+        result: The module result, for the failure output.
+        method: The FalconPy search method that returns full objects.
+        fql: The FQL filter.
+        name: The wanted name.
+        label: The object type for messages, for example "host group".
+        args: Other keyword arguments of the method.
+        page_size: The limit of each call.
+        casefold: Compare the names without case, for an API that does not
+            allow two names that differ only in case.
+        match: A function that gets an object and returns False to leave it
+            out (for example, another platform).
+
+    Returns:
+        The object, or None when no object has the name.
+    """
+    search_args = dict(args or {}, filter=fql)
+    items, dummy = fetch_all_pages(
+        module, result, method, search_args, page_size, f"searching for the {label}"
+    )
+
+    def same(value):
+        value = value or ""
+        if casefold:
+            return value.casefold() == name.casefold()
+        return value == name
+
+    matches = [
+        item for item in items
+        if same(item.get("name")) and (match is None or match(item))
+    ]
+    if len(matches) > 1:
+        module.fail_json(
+            msg=f"More than one {label} is named '{name}'",
+            **result,
+        )
+    return matches[0] if matches else None
+
+
+def get_one_by_id(module, result, method, label, **kwargs):
+    """Return the first object of a get-by-ID call, or None when it does not exist.
+
+    The APIs report a missing ID as a 404 status, or as a 200 with a 404
+    error. Any other error fails the module, so that a failed read does not
+    look like a missing object.
+
+    Args:
+        module: The AnsibleModule instance.
+        result: The module result, for the failure output.
+        method: The FalconPy get method.
+        label: The object type for messages, for example "host group".
+        **kwargs: The arguments of the method, for example ids=[...].
+
+    Returns:
+        The object, or None.
+    """
+    api_result = call_with_retries(method, **kwargs)
+    body = api_result.get("body") or {}
+    errors = body.get("errors") or []
+    not_found = errors and all(
+        isinstance(err, dict) and err.get("code") == 404 for err in errors
+    )
+    if api_result.get("status_code") == 404 and (not_found or not errors):
+        return None
+    if api_result.get("status_code") == 200 and not_found:
+        return None
+    check_status(module, result, api_result, f"getting the {label}", ok_statuses=(200,))
+    return (body.get("resources") or [None])[0]
+
+
+def search_info(module, result, method, args, max_limit, action, id_key="id",
+                default_limit=100):
+    """Run the search of an _info module and return (items, pagination).
+
+    When the user sets neither limit nor offset, read every page with the
+    largest page size. When the user sets one of them, read only that page,
+    with limit 100 and offset 0 as the defaults of the other.
+
+    Args:
+        module: The AnsibleModule instance. Its limit and offset options
+            default to None.
+        result: The module result, for the failure output.
+        method: The FalconPy search method.
+        args: The other keyword arguments of the method (filter, sort).
+        max_limit: The largest page size that the API accepts.
+        action: Text for the status message, for example "searching for hosts".
+        id_key: The key of the object ID, for the duplicate check.
+        default_limit: The page size when the user sets only offset.
+
+    Returns:
+        A tuple of the list of items and the pagination dict for meta.
+    """
+    limit = module.params.get("limit")
+    offset = module.params.get("offset")
+    if limit is None and offset is None:
+        items, total = fetch_all_pages(
+            module, result, method, args, max_limit, action, id_key=id_key
+        )
+        return items, {"offset": 0, "limit": len(items), "total": total}
+
+    limit = default_limit if limit is None else limit
+    offset = 0 if offset is None else offset
+    api_result = call_with_retries(method, **dict(args, limit=limit, offset=offset))
+    check_status(module, result, api_result, action, ok_statuses=(200,))
+    body = api_result.get("body") or {}
+    items = body.get("resources") or []
+    total = ((body.get("meta") or {}).get("pagination") or {}).get("total")
+    if total is None:
+        total = len(items)
+    return items, {"offset": offset, "limit": limit, "total": total}
 
 
 def get_paginated_results_info(module, args, limit, method, list_name):
@@ -137,27 +430,11 @@ def get_paginated_results_info(module, args, limit, method, list_name):
         changed=False,
         **{list_name: []},
     )
-
-    max_limit = limit
-    offset = None
-    running = True
-    while running:
-        query_result = method(**args, offset=offset, limit=max_limit)
-        if query_result["status_code"] != 200:
-            handle_return_errors(module, result, query_result)
-
-        if query_result["body"]["resources"]:
-            result[list_name].extend(query_result["body"]["resources"])
-        else:
-            return result
-
-        # Check if we need to continue. Some APIs return the offset of the
-        # next page in meta.pagination.offset and others (such as Intel)
-        # return the offset of the request, so count the results instead.
-        offset = len(result[list_name])
-        if query_result["body"]["meta"]["pagination"]["total"] <= len(result[list_name]):
-            running = False
-
+    items, dummy = fetch_all_pages(
+        module, result, method, args, limit, f"getting {list_name.replace('_', ' ')}",
+        id_key=None, first_offset=None,
+    )
+    result[list_name] = items
     return result
 
 

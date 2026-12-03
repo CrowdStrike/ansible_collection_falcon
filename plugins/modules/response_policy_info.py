@@ -291,6 +291,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     check_falconpy_version,
     get_paginated_results_info,
     handle_return_errors,
+    escape_fql_value,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -347,11 +348,6 @@ def validate_params(module):
         module.fail_json(msg="Parameter 'policy_ids' must not contain an empty ID")
 
 
-def escape_fql_value(value):
-    """Escape a value for a single-quoted FQL string."""
-    return value.replace("\\", "\\\\").replace("'", "\\'")
-
-
 def build_filter(module):
     """Build the FQL filter from the name and filter options."""
     name = module.params["name"]
@@ -388,12 +384,7 @@ def get_by_ids(falcon, module, policy_ids):
 
     status_code = query_result["status_code"]
     if status_code != 200:
-        handle_return_errors(module, result, query_result)
-        # handle_return_errors does not fail when errors is empty or null.
-        module.fail_json(
-            msg=f"Unexpected status {status_code} while getting Real Time Response policies",
-            **result,
-        )
+        handle_return_errors(module, result, query_result, "getting Real Time Response policies")
 
     return result
 
@@ -411,14 +402,8 @@ def search(falcon, module):
         query_result = falcon.query_combined_policies(**kwargs)
         status_code = query_result["status_code"]
         if status_code != 200:
-            # The helper fails only when errors is not empty, so fail here
-            # for a status with no errors, as get_by_ids does.
             failed = dict(changed=False, response_policies=[])
-            handle_return_errors(module, failed, query_result)
-            module.fail_json(
-                msg=f"Unexpected status {status_code} while getting Real Time Response policies",
-                **failed,
-            )
+            handle_return_errors(module, failed, query_result, "getting Real Time Response policies")
         return query_result
 
     result = get_paginated_results_info(

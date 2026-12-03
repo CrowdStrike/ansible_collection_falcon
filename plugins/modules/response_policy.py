@@ -401,7 +401,8 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args imp
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
     check_falconpy_version,
-    handle_return_errors,
+    check_status as shared_check_status,
+    escape_fql_value,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -482,21 +483,9 @@ def check_settings_platform(module, result, platform_name):
             )
 
 
-def escape_fql_value(value):
-    """Escape a value for a single-quoted FQL string."""
-    return value.replace("\\", "\\\\").replace("'", "\\'")
-
-
 def check_status(module, result, api_result, action):
     """Fail when the API call did not succeed."""
-    status_code = api_result["status_code"]
-    if status_code not in (200, 201):
-        handle_return_errors(module, result, api_result)
-        # handle_return_errors does not fail when errors is empty or null.
-        module.fail_json(
-            msg=f"Unexpected status {status_code} while {action} the response policy",
-            **result,
-        )
+    shared_check_status(module, result, api_result, f"{action} the response policy")
 
 
 def get_by_id(falcon, module, result, policy_id):

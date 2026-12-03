@@ -383,8 +383,7 @@ def read_alerts(falcon, module, ids, result):
 
     if failed is not None:
         result["alerts"] = alerts
-        handle_return_errors(module, result, failed)
-        # handle_return_errors does not fail when errors is empty or null.
+        handle_return_errors(module, result, failed, "getting alerts")
         module.fail_json(
             msg=f"Unexpected status {failed['status_code']} while getting alerts",
             **result,
@@ -554,8 +553,8 @@ def write_groups(falcon, module, groups, ids, result):
                 # Return the alerts with the writes that passed. A failed read
                 # here must not hide the update error, so it does not fail.
                 result["alerts"] = fetch_alerts(falcon, ids)[0]
-                handle_return_errors(module, result, query_result)
-                # handle_return_errors does not fail when errors is empty or null.
+                handle_return_errors(module, result, query_result, "updating alerts")
+                # A 200 with errors fails above, so this is a 2xx with no error.
                 module.fail_json(
                     msg=f"Unexpected status {status_code} while updating alerts",
                     **result,

@@ -386,12 +386,7 @@ def get_by_ids(falcon, module, ids):
         status_code = query_result["status_code"]
         if status_code != 200 and not missing_in_chunk:
             result["alerts"] = [found[i] for i in ids if i in found]
-            handle_return_errors(module, result, query_result)
-            # handle_return_errors does not fail when errors is empty or null.
-            module.fail_json(
-                msg=f"Unexpected status {status_code} while getting alerts",
-                **result,
-            )
+            handle_return_errors(module, result, query_result, "getting alerts")
 
     # The API does not keep the order of the IDs, so use the order of the user list.
     result["alerts"] = [found[i] for i in ids if i in found]
@@ -428,14 +423,7 @@ def search(falcon, module):
 
         query_result = falcon.get_alerts_combined(**page_args)
         result["alerts"] = alerts
-        handle_return_errors(module, result, query_result)
-        status_code = query_result["status_code"]
-        if status_code != 200:
-            # handle_return_errors does not fail when errors is empty or null.
-            module.fail_json(
-                msg=f"Unexpected status {status_code} while getting alerts",
-                **result,
-            )
+        handle_return_errors(module, result, query_result, "getting alerts")
 
         body = query_result["body"]
         alerts.extend(body.get("resources") or [])
