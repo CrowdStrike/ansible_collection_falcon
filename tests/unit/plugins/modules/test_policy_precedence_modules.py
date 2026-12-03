@@ -451,7 +451,13 @@ def test_flight_control_reads_ccid_and_orders_own_policies(api, run_module, fixt
     order = [kind.b, kind.a] + kind.others[:-1]
     service = api(search=[query], set=["set"], get_sensor_installer_ccid=[ccid])
     classes = []
-    monkeypatch.setattr(policy_precedence, "authenticate", lambda module, cls: classes.append(cls.__name__) or service)
+
+    def authenticate(module, cls):
+        classes.append(cls.__name__)
+        service.bind(cls)
+        return service
+
+    monkeypatch.setattr(policy_precedence, "authenticate", authenticate)
 
     result = run_module(kind.module, args([kind.b, kind.a]))
 
