@@ -48,6 +48,8 @@ TESTS_DIR = os.path.join(ROOT, "tests", "unit", "plugins")
 AUTH_FUNCS = ("authenticate", "_authenticate")
 # Parameter names of the helpers that get a FalconPy object as an argument.
 SERVICE_PARAMS = ("hosts", "rtr", "admin", "uber")
+# Keyword arguments that give a helper the name of a FalconPy method.
+METHOD_KEYWORDS = ("search",)
 # Attributes of a FalconPy object that are not API methods.
 INSTANCE_ATTRS = ("auth_object", "token_value", "base_url", "token_valid", "token_fail_reason")
 DOC_FLOOR = re.compile(r"falconpy\s*>=\s*([0-9][0-9.]*)", re.IGNORECASE)
@@ -180,6 +182,12 @@ class Source(object):
                     for a in node.args
                 ]
         for node in ast.walk(self.tree):
+            # A helper that gets the method name as a string, for example
+            # policy_precedence.execute(..., search="query_combined_policies").
+            if isinstance(node, ast.Call):
+                for kw in node.keywords:
+                    if kw.arg in METHOD_KEYWORDS and isinstance(kw.value, ast.Constant):
+                        yield node.lineno, kw.value.value, []
             if not isinstance(node, ast.Attribute) or node.attr in INSTANCE_ATTRS:
                 continue
             owner = node.value

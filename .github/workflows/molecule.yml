@@ -36,9 +36,11 @@ permissions:
 
 # A fixed name, not github.workflow: in a workflow_call run, github.workflow
 # is the name of the caller, so two called workflows would share a group.
+# Only a new pull request run cancels the old one, so each push to main and
+# each scheduled run gets a result.
 concurrency:
-  group: molecule-${{ github.ref }}
-  cancel-in-progress: true
+  group: molecule-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   molecule:

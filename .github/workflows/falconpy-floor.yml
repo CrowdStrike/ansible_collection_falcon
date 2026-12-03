@@ -29,9 +29,11 @@ permissions:
 
 # A fixed name, not github.workflow: in a workflow_call run, github.workflow
 # is the name of the caller, so two called workflows would share a group.
+# Only a new pull request run cancels the old one, so each push to main and
+# each scheduled run gets a result.
 concurrency:
-  group: falconpy-floor-${{ github.ref }}
-  cancel-in-progress: true
+  group: falconpy-floor-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   PY_COLORS: 1
@@ -108,5 +110,11 @@ jobs:
         env:
           FALCONPY: ${{ matrix.falconpy }}
         run: |
-          read -r -a tests <<< "$(python tests/unit/falconpy_floor.py tests "$FALCONPY")"
+          # With an empty list, ansible-test would run every unit test.
+          out=$(python tests/unit/falconpy_floor.py tests "$FALCONPY")
+          if [ -z "$out" ]; then
+            echo "::error::No unit tests for the plugins with FalconPy floor $FALCONPY"
+            exit 1
+          fi
+          read -r -a tests <<< "$out"
           ansible-test units -v --local --python 3.12 "${tests[@]}"
