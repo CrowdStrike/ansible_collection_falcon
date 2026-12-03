@@ -23,7 +23,39 @@
         file_type: any
       register: falcon_test_tmp
 
-    - name: Check that the role removed the downloaded package
+    - name: Find the files in the user temporary install directory
+      ansible.builtin.find:
+        paths: /var/tmp/falcon-test-user-dir
+        file_type: any
+        hidden: true
+      register: falcon_test_user_dir
+
+    - name: Check that the role removed only the downloaded package
       ansible.builtin.assert:
         that:
           - falcon_test_tmp.matched == 0
+          - falcon_test_user_dir.files | map(attribute='path') | list == ['/var/tmp/falcon-test-user-dir/user-file.txt']
+
+    # ansible.builtin.tempfile has no check mode. The role must still run.
+    # The file method needs no download, which check mode skips.
+    - name: Run the role in check mode with the default temporary directory
+      ansible.builtin.include_role:
+        name: crowdstrike.falcon.falcon_install
+      vars:
+        falcon_install_method: file
+        falcon_localfile_path: "{{ falcon_test_pkg_dir }}/falcon-sensor-7.0.0.{{ falcon_test_pkg_ext }}"
+      args:
+        apply:
+          check_mode: true
+
+    - name: Find the private temporary directories after the check mode run
+      ansible.builtin.find:
+        paths: /tmp
+        patterns: falcon-sensor*
+        file_type: any
+      register: falcon_test_tmp_check
+
+    - name: Check that the check mode run left no directory
+      ansible.builtin.assert:
+        that:
+          - falcon_test_tmp_check.matched == 0

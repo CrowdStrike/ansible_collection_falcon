@@ -3,7 +3,8 @@
   hosts: all
   tasks:
     # The upgrade uses a directory that exists and holds a file that the
-    # role did not create. The role must keep both.
+    # role did not create. The role must keep both. On RPM systems, the role
+    # also copies the GPG keys there and must remove them.
     - name: Create a user temporary install directory
       ansible.builtin.file:
         path: /var/tmp/falcon-test-user-dir
