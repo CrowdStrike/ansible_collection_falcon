@@ -84,7 +84,8 @@
       ansible.builtin.include_role:
         name: crowdstrike.falcon.falcon_configure
       vars:
-        falcon_option_set: false
+        # A string, as from -e or a survey
+        falcon_option_set: "false"
         falcon_apd: ""
         falcon_aph: ""
         falcon_app: ""

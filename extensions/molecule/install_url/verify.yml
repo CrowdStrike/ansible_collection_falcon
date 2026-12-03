@@ -16,8 +16,14 @@
           - ansible_facts.packages['falcon-sensor'][0].version == '7.0.0'
           - falcon_test_info.falconctl_info.version == '7.0.0'
 
-    - name: Check that the role removed the downloaded package
-      ansible.builtin.stat:
-        path: /tmp/falcon-sensor
+    - name: Find the private temporary directories of the role
+      ansible.builtin.find:
+        paths: /tmp
+        patterns: falcon-sensor*
+        file_type: any
       register: falcon_test_tmp
-      failed_when: falcon_test_tmp.stat.exists
+
+    - name: Check that the role removed the downloaded package
+      ansible.builtin.assert:
+        that:
+          - falcon_test_tmp.matched == 0

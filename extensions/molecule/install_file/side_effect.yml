@@ -2,9 +2,26 @@
 - name: Upgrade the sensor
   hosts: all
   tasks:
+    # The upgrade uses a directory that exists and holds a file that the
+    # role did not create. The role must keep both.
+    - name: Create a user temporary install directory
+      ansible.builtin.file:
+        path: /var/tmp/falcon-test-user-dir
+        state: directory
+        mode: "0755"
+
+    - name: Put a file of the user in the directory
+      ansible.builtin.copy:
+        content: keep me
+        dest: /var/tmp/falcon-test-user-dir/user-file.txt
+        mode: "0644"
+
     - name: Install a newer dummy sensor over the installed one
       ansible.builtin.include_role:
         name: crowdstrike.falcon.falcon_install
       vars:
         falcon_install_method: file
         falcon_localfile_path: "{{ falcon_test_pkg_dir }}/falcon-sensor-7.1.0.{{ falcon_test_pkg_ext }}"
+        falcon_install_tmp_dir: /var/tmp/falcon-test-user-dir
+        # A string, as from -e or a survey
+        falcon_allow_downgrade: "false"
