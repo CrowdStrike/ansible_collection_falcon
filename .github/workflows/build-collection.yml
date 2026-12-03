@@ -17,10 +17,6 @@ name: Build collection
 on:
   workflow_call:
     inputs:
-      ref:
-        description: The commit or tag to build. Empty builds the commit of the event.
-        type: string
-        default: ''
       artifact-name:
         description: The name of the workflow artifact that holds the tarball.
         type: string
@@ -51,7 +47,6 @@ jobs:
       - name: Check out code
         uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
-          ref: ${{ inputs.ref }}
           path: source
           persist-credentials: false
 
@@ -93,12 +88,14 @@ jobs:
           fi
 
       - name: Run galaxy-importer
+        # galaxy-importer writes importer_result.json to the working directory.
+        working-directory: ${{ runner.temp }}
         run: |
           # ansible-lint runs in the next step, because galaxy-importer does
           # not fail when ansible-lint crashes.
           printf '[galaxy-importer]\nCHECK_REQUIRED_TAGS=True\nRUN_ANSIBLE_LINT=False\n' > "${RUNNER_TEMP}/galaxy-importer.cfg"
           GALAXY_IMPORTER_CONFIG="${RUNNER_TEMP}/galaxy-importer.cfg" \
-            python -m galaxy_importer.main --output-path "${RUNNER_TEMP}" dist/*.tar.gz
+            python -m galaxy_importer.main "${GITHUB_WORKSPACE}"/dist/*.tar.gz
 
       - name: Unpack the tarball
         run: |

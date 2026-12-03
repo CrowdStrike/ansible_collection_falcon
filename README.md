@@ -302,7 +302,7 @@ likely be `bugfixes` or `minor_changes`. Please refer to the documentation for [
 Maintainers publish each release by hand. CI builds the file to publish:
 
 1. Set the new version in `galaxy.yml`, `plugins/module_utils/version.py` and `extensions/eda/plugins/event_source/eventstream.py`, and generate the changelog. `python3 tests/check_versions.py` checks that the three versions agree.
-2. Publish a GitHub release with the version as its tag (for example `4.15.0`). The [Release artifact](https://github.com/CrowdStrike/ansible_collection_falcon/actions/workflows/release-artifact.yml) workflow builds the tarball from the tag, runs the same certification checks as pull requests, attests its build provenance, and attaches the tarball and its SHA-256 checksum to the release. To run it again, start the workflow by hand with the tag.
+2. Publish a GitHub release with the version as its tag (for example `4.15.0`). The [Release artifact](https://github.com/CrowdStrike/ansible_collection_falcon/actions/workflows/release-artifact.yml) workflow builds the tarball from the tag, runs the same certification checks as pull requests, attests its build provenance, and attaches the tarball and its SHA-256 checksum to the release. To run it again, start it on the tag: `gh workflow run release-artifact.yml --ref 4.15.0 --repo CrowdStrike/ansible_collection_falcon`. It runs only on tags that have the workflow file.
 3. Download the tarball from the release and check its provenance:
 
    ```shell

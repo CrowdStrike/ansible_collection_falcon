@@ -39,10 +39,10 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          # The same paths as the old pull_request filters of each workflow.
+          # The paths of the push filters of each workflow.
           # A change to ci.yml, or a manual run, runs every job.
           declare -A patterns=(
-            [ansible-test]='^(galaxy\.yml$|plugins/|extensions/eda/plugins/|tests/unit/|\.github/workflows/ansible-test\.yml$)'
+            [ansible-test]='^(galaxy\.yml$|meta/|plugins/|extensions/eda/plugins/|tests/unit/|tests/sanity/|tests/config\.yml$|\.github/workflows/ansible-test\.yml$)'
             [pylint]='^(plugins/|\.github/workflows/linting\.yml$)'
             [py27]='^(plugins/modules/falconctl\.py|plugins/modules/falconctl_info\.py|plugins/module_utils/falconctl_utils\.py|\.github/workflows/py27-target-compat\.yml)$'
           )

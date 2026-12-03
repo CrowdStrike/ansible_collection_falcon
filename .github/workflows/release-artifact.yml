@@ -9,18 +9,15 @@ on:
   release:
     types:
       - published
+  # Start a manual run on the release tag (gh workflow run release-artifact.yml
+  # --ref <tag>), so that the build and the provenance both name the tag commit.
   workflow_dispatch:
-    inputs:
-      tag:
-        description: The release tag to build, for example 4.15.0. The release must exist.
-        required: true
-        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-artifact-${{ github.event.release.tag_name || inputs.tag }}
+  group: release-artifact-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -29,12 +26,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      TAG: ${{ github.ref_name }}
+      REF_TYPE: ${{ github.ref_type }}
     steps:
+      - name: Check that the run is on a tag
+        run: |
+          if [ "${REF_TYPE}" != tag ]; then
+            echo "::error::Start this workflow on the release tag, not on a branch."
+            exit 1
+          fi
+
       - name: Check out code
         uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
-          ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
 
       - name: Check the versions
@@ -44,7 +48,6 @@ jobs:
     needs: versions
     uses: ./.github/workflows/build-collection.yml
     with:
-      ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
       artifact-name: release-tarball
 
   attest:
@@ -76,7 +79,7 @@ jobs:
     permissions:
       contents: write
     env:
-      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      TAG: ${{ github.ref_name }}
       TARBALL: ${{ needs.build.outputs.tarball }}
     steps:
       - name: Download the tarball

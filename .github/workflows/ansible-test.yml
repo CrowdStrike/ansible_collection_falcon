@@ -5,9 +5,12 @@ on:
     branches: [ main ]
     paths:
       - 'galaxy.yml'
+      - 'meta/**'
       - 'plugins/**'
       - 'extensions/eda/plugins/**'
       - 'tests/unit/**'
+      - 'tests/sanity/**'
+      - 'tests/config.yml'
       - '.github/workflows/ansible-test.yml'
 
   # ci.yml calls this workflow on pull requests, with the same path filter.
