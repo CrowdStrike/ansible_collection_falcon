@@ -13,7 +13,7 @@
       no_log: true
       when:
         - not maintenance_token_present
-        - falcon_sensor_installed | default(false)
+        - falcon_sensor_installed | default(false) | bool
 
 - name: CrowdStrike Falcon | Set final Windows install arguments
   ansible.builtin.set_fact:

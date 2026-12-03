@@ -23,7 +23,7 @@
         tags: "{{ options.tags }}"
         backend: "{{ options.backend }}"
         cloud: "{{ options.cloud }}"
-        state: "{{ 'present' if falcon_option_set else 'absent' }}"
+        state: "{{ 'present' if (falcon_option_set | bool) else 'absent' }}"
       register: falconctl_result
 
     - name: CrowdStrike Falcon | Register Falcon Sensor Options
@@ -95,7 +95,7 @@
       ansible.builtin.command: "/Applications/Falcon.app/Contents/Resources/falconctl license {{ falcon_cid }}"
       when:
         - falcon_cid != None
-        - not falcon_provisioning_token
+        - falcon_provisioning_token | default('', true) | length == 0
       failed_when: falconctl_license.rc > 1
       register: falconctl_license
       changed_when: falconctl_license.rc == 0
@@ -104,7 +104,7 @@
       ansible.builtin.command: "/Applications/Falcon.app/Contents/Resources/falconctl license {{ falcon_cid }} {{ falcon_provisioning_token }}"
       when:
         - falcon_cid != None
-        - falcon_provisioning_token != None
+        - falcon_provisioning_token | default('', true) | length > 0
       no_log: true
       failed_when: falconctl_license_prov.rc > 1
       register: falconctl_license_prov
@@ -145,7 +145,7 @@
       when:
         - falcon_tags != None
         - falconctl_mac_tags_get.changed
-        - falcon_option_set
+        - falcon_option_set | bool
       register: falconctl_mac_tags_set
       changed_when: falconctl_mac_tags_set.stdout == "Grouping tags updated successfully."
       # noqa no-handler
@@ -154,7 +154,7 @@
       ansible.builtin.command: "/Applications/Falcon.app/Contents/Resources/falconctl grouping-tags clear"
       when:
         - falcon_tags != None
-        - not falcon_option_set
+        - not falcon_option_set | bool
       register: falconctl_mac_tags_clear
       changed_when: falconctl_mac_tags_clear.stdout == "Grouping tags updated successfully."
 

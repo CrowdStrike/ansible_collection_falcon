@@ -6,7 +6,7 @@
   when:
     - ansible_facts['system'] == "Linux"
     - falcon_maintenance_token | default('', true) | length > 0
-    - falcon_sensor_installed
+    - falcon_sensor_installed | bool
 
 - name: CrowdStrike Falcon | Uninstalling Falcon Sensor (Linux)
   ansible.builtin.package:
@@ -24,7 +24,7 @@
   changed_when: false
   when:
     - falcon_maintenance_token | default('', true) | length > 0
-    - falcon_sensor_installed
+    - falcon_sensor_installed | bool
     - ansible_facts['distribution'] == "MacOSX"
 
 - name: CrowdStrike Falcon | Uninstalling Falcon Sensor (macOS)

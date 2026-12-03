@@ -138,12 +138,14 @@
 - name: "CrowdStrike Falcon | Override falcon_sensor_version_decrement when falcon_sensor_update_policy_name or falcon_sensor_version set"
   ansible.builtin.set_fact:
     falcon_sensor_version_decrement: 0
-  when: (falcon_sensor_update_policy_name | length > 0) or (falcon_sensor_version | length > 0)
+  when: >-
+    (falcon_sensor_update_policy_name | default('', true) | length > 0)
+    or (falcon_sensor_version | default('', true) | string | length > 0)
 
 - name: CrowdStrike Falcon | Build falcon_sensor_version_filter when falcon_sensor_version is set
   ansible.builtin.set_fact:
     falcon_sensor_version_filter: "+version:'{{ falcon_sensor_version }}'"
-  when: falcon_sensor_version | length > 0
+  when: falcon_sensor_version | default('', true) | string | length > 0
 
 - name: CrowdStrike Falcon | Check if sensor is already installed
   ansible.builtin.include_role:

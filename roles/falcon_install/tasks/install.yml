@@ -32,7 +32,7 @@
     maintenance_token: "{{ falcon_maintenance_token }}"
   when:
     - falcon_maintenance_token | default('', true) | length > 0
-    - falcon_sensor_installed | default(false)
+    - falcon_sensor_installed | default(false) | bool
 
 - name: CrowdStrike Falcon | Install Falcon Sensor Package (Linux)
   ansible.builtin.package:
@@ -49,7 +49,7 @@
 - name: CrowdStrike Falcon | DEB package operation service management
   when:
     - ansible_facts['pkg_mgr'] in dpkg_packagers          # Only Debian-based systems
-    - falcon_sensor_installed | default(false)            # Only if sensor was already installed
+    - falcon_sensor_installed | default(false) | bool     # Only if sensor was already installed
     - falcon_package_install.changed | default(false)     # Only if package actually changed
   block:
     - name: CrowdStrike Falcon | Reload systemd daemon after DEB package operation
