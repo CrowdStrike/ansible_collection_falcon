@@ -1,0 +1,3 @@
+---
+bugfixes:
+  - auth - do not revoke the token in check mode with ``action=revoke``. Before this fix, check mode revoked the token. With ``action=generate``, check mode still gets a token, because later tasks need it.

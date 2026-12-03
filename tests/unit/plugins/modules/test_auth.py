@@ -64,6 +64,27 @@ def test_revoke_logs_in_revokes_and_logs_out(api, run_module):
     assert service.called("revoke") == [{"token": "token-to-revoke"}]
 
 
+def test_revoke_in_check_mode_makes_no_call(api, run_module):
+    # Revoking a token cannot be undone, so check mode makes no API call.
+    service = api(login=["login"], revoke=["revoke"], logout=["logout"])
+
+    result = run_module(auth, dict(CREDS, action="revoke", access_token="token-to-revoke"), check_mode=True)
+
+    assert not result.get("failed")
+    assert result["changed"] is False
+    assert service.calls == []
+
+
+def test_generate_in_check_mode_still_returns_a_token(api, run_module):
+    # The next tasks in check mode need the token to read from the API.
+    service = api(login=["login"])
+
+    result = run_module(auth, CREDS, check_mode=True)
+
+    assert result["changed"] is False
+    assert result["auth"] == {"access_token": service.token_value, "cloud": "us-1"}
+
+
 def test_revoke_requires_access_token(api, run_module):
     service = api()
 
