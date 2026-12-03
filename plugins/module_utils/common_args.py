@@ -60,6 +60,7 @@ ENV_CONFIG_SPEC = dict(
     ext_headers=dict(
         type="dict",
         required=False,
+        no_log=True,
     ),
 )
 

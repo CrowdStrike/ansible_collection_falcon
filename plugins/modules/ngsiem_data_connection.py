@@ -91,6 +91,8 @@ options:
         (e.g. C(config.auth), C(config.params)).
       - "B(Note:) This field is write-only. It is applied on create but is never
         returned by the API, so changes to it alone cannot be detected for idempotency."
+      - The module hides this value in its output and logs, because it can hold
+        credentials such as API keys and client secrets.
     type: dict
     required: false
   config_id:
@@ -394,7 +396,8 @@ NGSIEM_DATA_CONNECTION_ARGS = {
     "vendor_name": {"type": "str", "required": False},
     "vendor_product_name": {"type": "str", "required": False},
     "description": {"type": "str", "required": False},
-    "config": {"type": "dict", "required": False},
+    # The keys of config are different for each connector and can hold secrets.
+    "config": {"type": "dict", "required": False, "no_log": True},
     "config_id": {"type": "str", "required": False},
     "connector_type": {"type": "str", "required": False},
     "log_sources": {"type": "list", "elements": "str", "required": False},
