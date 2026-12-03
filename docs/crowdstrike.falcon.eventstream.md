@@ -19,13 +19,17 @@ An ansible-rulebook event source plugin for generating events from the Falcon Ev
 | --- | --- |
 | **falcon_client_id**</br><font color=purple>string</font> / <font color=red>required</font> | CrowdStrike OAUTH Client ID |
 | **falcon_client_secret**</br><font color=purple>string</font> / <font color=red>required</font> | CrowdStrike OAUTH Client Secret |
-| **falcon_cloud**</br><font color=purple>string</font> / <font color=red>required</font> | CrowdStrike Cloud Region</br>**Choices**:</br>us-1</br>us-2</br>us-3</br>eu-1</br>us-gov-1</br>us-gov-2</br><font color=blue>**Default:** us-1</font> |
+| **falcon_cloud**</br><font color=purple>string</font> | CrowdStrike Cloud Region</br>**Choices**:</br>us-1</br>us-2</br>us-3</br>eu-1</br>us-gov-1</br>us-gov-2</br><font color=blue>**Default:** us-1</font> |
 | **stream_name**</br><font color=purple>string</font> | Label that identifies your connection.</br>**Max:** 32 alphanumeric characters (a-z, A-Z, 0-9)</br><font color=blue>**Default:** eda</font> |
 | **include_event_types**</br><font color=purple>list</font> | List of event types to include. Otherwise all event types are included.</br>Refer to the [Streaming API Event Dictionary](https://falcon.crowdstrike.com/documentation/62/streaming-api-event-dictionary).</br><font color=blue>**Default:** None.</font> |
 | **exclude_event_types**</br><font color=purple>list</font> | List of event types to exclude.</br>Refer to the [Streaming API Event Dictionary](https://falcon.crowdstrike.com/documentation/62/streaming-api-event-dictionary).</br><font color=blue>**Default:** None.</font> |
-| **offset**</br><font color=purple>int</font> | Specifies where in the event stream you want to being processing. This is useful if you have a mechanism to track the latest offset processed.</br>*This option is mutually exclusive with* `latest`. </br><font color=blue>**Default:** None.</font> |
+| **offset**</br><font color=purple>int</font> | Specifies where in the event stream you want to being processing. This is useful if you have a mechanism to track the latest offset processed.</br>The plugin uses this value for each partition of the stream. Offsets are counted for each partition, so set it only for a stream with one partition.</br>*This option is mutually exclusive with* `latest`. </br><font color=blue>**Default:** None.</font> |
 | **latest**</br><font color=purple>bool</font> | Start the stream from the latest event. By default, if `offset` is not set, the stream will start from the beginning of all events.</br>*This option is mutually exclusive with* `offset`.</br><font color=blue>**Default:** false.</font> |
 | **delay**</br><font color=purple>float</font> | Introduce a delay between each event.</br><font color=blue>**Default:** 0.</font> |
+
+## Reconnects
+
+The event source runs until the rulebook stops it. Each partition reconnects by itself when the stream ends, the connection drops, or the API answers with `429` or a `5xx` status. It gets a new stream session and continues after the last event it read. The wait before a reconnect starts at 1 second and doubles up to 60 seconds. The source stops with an error when the API refuses a request with `401` or `403`, for example because of invalid credentials or a missing **Event Streams** scope. It skips a stream line that is not a valid event and logs a warning.
 
 ## Example Rulebook
 

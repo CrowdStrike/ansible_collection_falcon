@@ -1,0 +1,6 @@
+---
+bugfixes:
+  - eventstream - reconnect after the stream ends, the connection drops, or the API answers with ``429`` or a ``5xx`` status, and continue after the last event that was read. Before this fix, the event source stopped without an error message. The wait before each reconnect starts at 1 second and doubles up to 60 seconds, and the ``X-Ratelimit-RetryAfter`` header of a rate limit response is honored.
+  - eventstream - keep reading the other partitions when one partition fails with an error that can go away. Before this fix, the first such error stopped all partitions.
+  - eventstream - stop with a clear error that has the HTTP status when authentication, the stream list or the stream connection fails with ``401`` or ``403``, and retry a ``429`` or ``5xx`` answer to these requests. Before this fix, a failed request stopped the event source with an unclear error when the response body was not JSON.
+  - eventstream - skip a stream line that is not valid JSON or has no ``metadata.offset`` or ``metadata.eventType``, and log a warning. Before this fix, one malformed line stopped the event source.
