@@ -115,6 +115,8 @@
       when: falcon_install_tmp_dir | default('', true) | length == 0
       register: falcon_install_private_tmp_dir
       changed_when: false
+      # tempfile has no check mode; the remove task below also runs in check mode
+      check_mode: false
 
     - name: CrowdStrike Falcon | Check the user temporary install directory (non-Windows)
       ansible.builtin.stat:
