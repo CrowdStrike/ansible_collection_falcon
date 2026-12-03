@@ -7,18 +7,21 @@ argument_specs:
       - Optionally hide the host in the Falcon console.
     author:
       - CrowdStrike Solution Architects
+    # The options have no default here: defaults/main.yml sets them, and a
+    # spec default makes a null value from a playbook fail the validation.
     options:
       falcon_api_enable_no_log:
-        description: Hide sensitive data, such as the API credentials and token, in the API task output.
+        description:
+          - Hide sensitive data, such as the API credentials and token, in the API task output.
+          - The default is V(true).
         type: bool
-        default: true
       falcon_cloud:
         description:
           - CrowdStrike API cloud region.
           - One of V(us-1), V(us-2), V(us-3), V(eu-1), V(us-gov-1), V(us-gov-2).
           - All regions are automatically discovered, except for V(us-gov-1).
+          - The default is V(us-1).
         type: str
-        default: us-1
       falcon_client_id:
         description: CrowdStrike API client ID. Required for O(falcon_remove_host).
         type: str
@@ -27,9 +30,10 @@ argument_specs:
         type: str
         no_log: true
       falcon_remove_host:
-        description: Hide the host in the Falcon console after the uninstall.
+        description:
+          - Hide the host in the Falcon console after the uninstall.
+          - The default is V(false).
         type: bool
-        default: false
       falcon_maintenance_token:
         description:
           - Maintenance token to uninstall the sensor when uninstall and maintenance protection is on.
@@ -37,18 +41,22 @@ argument_specs:
         type: str
         no_log: true
       falcon_windows_uninstall_args:
-        description: More arguments for the Windows uninstaller. The role always adds C(/uninstall /quiet).
+        description:
+          - More arguments for the Windows uninstaller. The role always adds C(/uninstall /quiet).
+          - The default is V(/norestart).
         type: str
-        default: /norestart
       falcon_windows_become:
-        description: Use privilege escalation on Windows.
+        description:
+          - Use privilege escalation on Windows.
+          - The default is V(true).
         type: bool
-        default: true
       falcon_windows_become_method:
-        description: Privilege escalation method on Windows.
+        description:
+          - Privilege escalation method on Windows.
+          - The default is V(runas).
         type: str
-        default: runas
       falcon_windows_become_user:
-        description: Privileged user on Windows.
+        description:
+          - Privileged user on Windows.
+          - The default is V(SYSTEM).
         type: str
-        default: SYSTEM

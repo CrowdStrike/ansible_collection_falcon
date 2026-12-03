@@ -8,22 +8,26 @@ argument_specs:
       - With API credentials and no O(falcon_cid), the role gets the CID from the API.
     author:
       - CrowdStrike Solution Architects
+    # The options have no default here: defaults/main.yml sets them, and a
+    # spec default makes a null value from a playbook fail the validation.
     options:
       falcon_api_enable_no_log:
-        description: Hide sensitive data, such as the API credentials and token, in the API task output.
+        description:
+          - Hide sensitive data, such as the API credentials and token, in the API task output.
+          - The default is V(true).
         type: bool
-        default: true
       falcon_option_set:
-        description: Set the options (V(true)) or delete them (V(false)).
+        description:
+          - Set the options (V(true)) or delete them (V(false)).
+          - The default is V(true).
         type: bool
-        default: true
       falcon_cloud:
         description:
           - CrowdStrike API cloud region.
           - One of V(us-1), V(us-2), V(us-3), V(eu-1), V(us-gov-1), V(us-gov-2).
           - All regions are automatically discovered, except for V(us-gov-1).
+          - The default is V(us-1).
         type: str
-        default: us-1
       falcon_cid:
         description: Falcon Customer ID (CID) with checksum.
         type: str
@@ -45,13 +49,15 @@ argument_specs:
         type: str
         no_log: true
       falcon_aid_retries:
-        description: Number of checks for the Agent ID (AID) after the sensor restarts (Linux).
+        description:
+          - Number of checks for the Agent ID (AID) after the sensor restarts (Linux).
+          - The default is V(12).
         type: int
-        default: 12
       falcon_aid_delay:
-        description: Seconds between the checks for the Agent ID (AID) (Linux).
+        description:
+          - Seconds between the checks for the Agent ID (AID) (Linux).
+          - The default is V(10).
         type: int
-        default: 10
       falcon_remove_aid:
         description: Remove the Agent ID (AID) to prepare a master image.
         type: bool
@@ -96,14 +102,17 @@ argument_specs:
           - The default is V(restarted) on Linux and V(started) on Windows.
         type: str
       falcon_windows_become:
-        description: Use privilege escalation on Windows.
+        description:
+          - Use privilege escalation on Windows.
+          - The default is V(true).
         type: bool
-        default: true
       falcon_windows_become_method:
-        description: Privilege escalation method on Windows.
+        description:
+          - Privilege escalation method on Windows.
+          - The default is V(runas).
         type: str
-        default: runas
       falcon_windows_become_user:
-        description: Privileged user on Windows.
+        description:
+          - Privileged user on Windows.
+          - The default is V(SYSTEM).
         type: str
-        default: SYSTEM
