@@ -1,0 +1,59 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "pagination": {
+        "limit": 5000,
+        "offset": 6,
+        "total": 6
+      },
+      "query_time": 0.0468743
+    },
+    "resources": [
+      {
+        "cid": "00000000000000000000000000000002",
+        "enabled": true,
+        "id": "00000000000000000000000000000026",
+        "name": "tenant-policy-19",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000002",
+        "enabled": false,
+        "id": "00000000000000000000000000000027",
+        "name": "tenant-policy-20",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000002",
+        "enabled": true,
+        "id": "00000000000000000000000000000028",
+        "name": "tenant-policy-21",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000002",
+        "enabled": false,
+        "id": "00000000000000000000000000000030",
+        "name": "ansible-unit-fixture-prec-rp-b",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000002",
+        "enabled": false,
+        "id": "00000000000000000000000000000029",
+        "name": "ansible-unit-fixture-prec-rp-a",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000002",
+        "enabled": true,
+        "id": "00000000000000000000000000000031",
+        "name": "platform_default",
+        "platform_name": "Linux"
+      }
+    ]
+  },
+  "method": "query_combined_policies",
+  "status_code": 200
+}

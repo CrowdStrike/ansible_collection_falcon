@@ -2497,7 +2497,7 @@ def record_precedence(rec, creds):
     target). Run it between tests/integration/precedence_guard.py snapshot and
     restore.
     """
-    from falconpy import PreventionPolicy, SensorUpdatePolicy
+    from falconpy import PreventionPolicy, ResponsePolicies, SensorUpdatePolicy
 
     if not rec.dry_run and os.environ.get("FALCON_TEST_PRECEDENCE") != "1":
         raise SystemExit(
@@ -2512,8 +2512,9 @@ def record_precedence(rec, creds):
     kinds = [
         ("prevention", PreventionPolicy(**creds), "query_combined_policies", "create_policies"),
         ("sensor_update", SensorUpdatePolicy(**creds), "query_combined_policies_v2", "create_policies_v2"),
+        ("response", ResponsePolicies(**creds), "query_combined_policies", "create_policies"),
     ]
-    short = {"prevention": "pp", "sensor_update": "sup"}
+    short = {"prevention": "pp", "sensor_update": "sup", "response": "rp"}
     search_kwargs = {"filter": "platform_name:'%s'" % platform, "sort": "precedence.asc", "offset": 0, "limit": 5000}
     fixture_prefix = "%s-prec-" % PREFIX
     # The order of each kind at the start, read before any change.

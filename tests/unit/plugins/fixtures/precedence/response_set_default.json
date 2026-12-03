@@ -1,0 +1,19 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "Did not provide all policies for platform Linux, expected 5 but 6 provided"
+      }
+    ],
+    "meta": {
+      "query_time": 0.008515802,
+      "writes": {
+        "resources_affected": 0
+      }
+    },
+    "resources": []
+  },
+  "method": "set_policies_precedence",
+  "status_code": 400
+}
