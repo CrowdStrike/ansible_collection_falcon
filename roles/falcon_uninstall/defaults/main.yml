@@ -45,8 +45,9 @@ falcon_remove_host: false
 #   falcon_maintenance_token: "{{ lookup('crowdstrike.falcon.maintenance_token', host_aid) }}"
 #
 falcon_maintenance_token:
-# Additional arugments to uninstall the sensor.
-# You can add your maintenance token here by adding MAINTENANCE_TOKEN=<token>
+# Additional arguments to uninstall the sensor.
+# The role adds MAINTENANCE_TOKEN=<falcon_maintenance_token> when
+# falcon_maintenance_token is set and these arguments have no MAINTENANCE_TOKEN=.
 #
 falcon_windows_uninstall_args: "/norestart"
 

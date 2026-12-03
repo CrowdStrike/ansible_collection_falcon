@@ -4,8 +4,8 @@ Uninstalls the CrowdStrike Falcon Sensor.
 
 ## Requirements
 
-- Ansible 2.13 or higher
-- FalconPy 1.3.0 or higher on Ansible control node
+- ansible-core 2.16 or higher
+- FalconPy 1.5.0 or higher on the Ansible control node
 
 > As of version 4.0.0, this role takes full advantage of the FalconPy SDK for interacting with the CrowdStrike API.
 
@@ -37,6 +37,7 @@ Uninstalls the CrowdStrike Falcon Sensor.
 ### Windows Specific Variables
 
 - `falcon_windows_uninstall_args` - Additional Windows uninstall arguments (string, default: ***/norestart***)
+  - On Windows, the role adds `MAINTENANCE_TOKEN=<falcon_maintenance_token>` unless these arguments already have a `MAINTENANCE_TOKEN=` value.
 - `falcon_windows_become` - Whether to become a privileged user on Windows (bool, default: ***true***)
 - `falcon_windows_become_method` - The way to become a privileged user on Windows (string, default: ***runas***)
 - `falcon_windows_become_user` - The privileged user to uninstall the sensor on Windows (string, default: ***SYSTEM***)
