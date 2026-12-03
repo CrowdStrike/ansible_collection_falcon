@@ -23,12 +23,6 @@ from ansible_collections.crowdstrike.falcon.plugins.modules import response_poli
 from ansible_collections.crowdstrike.falcon.plugins.modules import sensor_update_policy_precedence
 
 
-def fake_ids(numbers):
-    return ["%032d" % n for n in numbers]
-
-
-# The fake IDs that the Sanitizer gave the Linux policies of record_precedence():
-# the tenant's own policies (others) and the two fixture policies (a, b).
 KINDS = {
     "prevention": types.SimpleNamespace(
         module=prevention_policy_precedence,
@@ -36,9 +30,6 @@ KINDS = {
         search="query_combined_policies",
         service_class="PreventionPolicy",
         label="prevention policy",
-        others=fake_ids((1, 3, 4, 5, 6, 7, 8, 9, 10, 11)),
-        a=fake_ids([12])[0],
-        b=fake_ids([13])[0],
     ),
     "sensor_update": types.SimpleNamespace(
         module=sensor_update_policy_precedence,
@@ -46,9 +37,6 @@ KINDS = {
         search="query_combined_policies_v2",
         service_class="SensorUpdatePolicy",
         label="sensor update policy",
-        others=fake_ids(range(15, 23)),
-        a=fake_ids([23])[0],
-        b=fake_ids([24])[0],
     ),
     "response": types.SimpleNamespace(
         module=response_policy_precedence,
@@ -56,9 +44,6 @@ KINDS = {
         search="query_combined_policies",
         service_class="ResponsePolicies",
         label="response policy",
-        others=fake_ids(range(26, 29)),
-        a=fake_ids([29])[0],
-        b=fake_ids([30])[0],
     ),
 }
 HEX_ID = "abcdef1234567890abcdef1234567890"
@@ -67,9 +52,22 @@ SEARCH = {"filter": "platform_name:'Linux'", "sort": "precedence.asc", "offset":
 
 
 @pytest.fixture(params=sorted(KINDS))
-def kind(request):
-    """The module under test and the fixture names, IDs and messages of its policy type."""
+def kind(request, fixture):
+    """The module under test and the fixture names, IDs and messages of its policy type.
+
+    The IDs come from the <type>_query fixture of record_precedence(), so a new
+    recording that gives the policies other fake IDs needs no change here:
+    others are the tenant's own policies, a and b the two fixture policies.
+    """
     k = KINDS[request.param]
+    ids = {}
+    for item in fixture("precedence/%s_query" % k.fixture)["body"]["resources"]:
+        ids[item["name"]] = item["id"]
+    ids.pop(policy_precedence.DEFAULT_POLICY_NAME)
+    names = sorted(name for name in ids if name.startswith("ansible-unit-fixture-prec-"))
+    assert [name[-2:] for name in names] == ["-a", "-b"], names
+    k.a, k.b = ids.pop(names[0]), ids.pop(names[1])
+    k.others = list(ids.values())
     k.before = k.others + [k.a, k.b]
     k.after = k.others + [k.b, k.a]
     return k
@@ -193,7 +191,7 @@ def test_invalid_policy_ids_fail_before_authenticate(logins, run_module, kind, i
 
 
 def test_missing_falconpy_fails_before_authenticate(logins, run_module, kind, monkeypatch):
-    monkeypatch.setattr(kind.module, "HAS_FALCONPY", False)
+    monkeypatch.setattr(policy_precedence, "HAS_FALCONPY", False)
 
     result = run_module(kind.module, args([kind.a]))
 
