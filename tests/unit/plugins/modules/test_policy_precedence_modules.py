@@ -19,6 +19,7 @@ import pytest
 
 from ansible_collections.crowdstrike.falcon.plugins.module_utils import policy_precedence
 from ansible_collections.crowdstrike.falcon.plugins.modules import prevention_policy_precedence
+from ansible_collections.crowdstrike.falcon.plugins.modules import response_policy_precedence
 from ansible_collections.crowdstrike.falcon.plugins.modules import sensor_update_policy_precedence
 
 
@@ -48,6 +49,16 @@ KINDS = {
         others=fake_ids(range(15, 23)),
         a=fake_ids([23])[0],
         b=fake_ids([24])[0],
+    ),
+    "response": types.SimpleNamespace(
+        module=response_policy_precedence,
+        fixture="response",
+        search="query_combined_policies",
+        service_class="ResponsePolicies",
+        label="response policy",
+        others=fake_ids(range(26, 29)),
+        a=fake_ids([29])[0],
+        b=fake_ids([30])[0],
     ),
 }
 HEX_ID = "abcdef1234567890abcdef1234567890"
