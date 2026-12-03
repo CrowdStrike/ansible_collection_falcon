@@ -341,3 +341,75 @@ def test_name_or_rule_id_is_required(api, run_module, state):
     assert result["failed"] is True
     assert "Either" in result["msg"]
     assert service.calls == []
+
+
+DIFF_BEFORE = {
+    "name": NAME,
+    "description": "Fixture rule",
+    "severity": 30,
+    "status": "inactive",
+    "tactic": "",
+    "technique": "",
+    "search": {
+        "execution_mode": "scheduled",
+        "filter": "#event_simpleName=ProcessRollup2",
+        "lookback": "5m",
+        "outcome": "detection",
+        "trigger_mode": "",
+        "use_ingest_time": False,
+    },
+    "operation": {"schedule": {"definition": "*/5 * * * *"}, "start_on": "2026-11-09T22:02:40.560360673Z"},
+}
+
+
+def test_check_mode_diff_shows_update(api, run_module):
+    service = api(get_rules_combined=["query_by_name"])
+
+    result = run_module(
+        correlation_rule,
+        {"name": NAME, "description": "Fixture rule, updated", "search": {"lookback": "10m"}, "_ansible_diff": True},
+        check_mode=True,
+    )
+
+    assert result["changed"] is True
+    assert result["diff"]["before"] == DIFF_BEFORE
+    assert result["diff"]["after"] == dict(
+        DIFF_BEFORE,
+        description="Fixture rule, updated",
+        search=dict(DIFF_BEFORE["search"], lookback="10m"),
+    )
+    assert methods(service) == ["get_sensor_installer_ccid", "get_rules_combined"]
+
+
+def test_check_mode_diff_shows_create(api, run_module):
+    api(get_rules_combined=["query_by_name_missing"])
+
+    result = run_module(correlation_rule, dict(MATCHING, _ansible_diff=True), check_mode=True)
+
+    assert result["diff"] == {"before": {}, "after": MATCHING}
+
+
+def test_check_mode_diff_shows_delete(api, run_module):
+    api(get_rules_combined=["query_by_name"])
+
+    result = run_module(correlation_rule, {"name": NAME, "state": "absent", "_ansible_diff": True}, check_mode=True)
+
+    assert result["diff"] == {"before": DIFF_BEFORE, "after": {}}
+
+
+def test_matching_rule_has_no_diff(api, run_module):
+    api(get_rules_combined=["query_by_name"])
+
+    result = run_module(correlation_rule, dict(MATCHING, _ansible_diff=True))
+
+    assert result["changed"] is False
+    assert "diff" not in result
+
+
+def test_no_diff_without_diff_mode(api, run_module):
+    api(get_rules_combined=["query_by_name"])
+
+    result = run_module(correlation_rule, {"name": NAME, "state": "absent"}, check_mode=True)
+
+    assert result["changed"] is True
+    assert "diff" not in result
