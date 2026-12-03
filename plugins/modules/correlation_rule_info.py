@@ -43,16 +43,17 @@ options:
     required: false
   limit:
     description:
-      - Maximum number of correlation rules to return.
+      - Maximum number of correlation rules to return in one page.
       - Must be between 1 and 500.
+      - When neither I(limit) nor I(offset) is set, the module returns all the
+        rules that match. When one of them is set, the module returns only that
+        page, with C(100) as the default limit and C(0) as the default offset.
     type: int
-    default: 100
   offset:
     description:
       - Starting index for pagination.
       - Use with I(limit) to paginate through large result sets.
     type: int
-    default: 0
   sort:
     description:
       - Property to sort results by.
@@ -114,13 +115,10 @@ EXAMPLES = r"""
     filter: "status:'enabled'"
     include_latest_version: true
 
-- name: Paginate through all correlation rules
+- name: Get one page of 100 correlation rules
   crowdstrike.falcon.correlation_rule_info:
     limit: 100
-    offset: "{{ page * 100 }}"
-  loop: "{{ range(0, total_rules // 100 + 1) | list }}"
-  loop_control:
-    loop_var: page
+    offset: 200
 """
 
 RETURN = r"""
@@ -241,6 +239,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     authenticate,
     check_falconpy_version,
     handle_return_errors,
+    search_info,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -252,11 +251,14 @@ except ImportError:
     HAS_FALCONPY = False
     FALCONPY_IMPORT_ERROR = traceback.format_exc()
 
+# The search API returns 400 for a page size over 500.
+MAX_LIMIT = 500
+
 CORRELATION_RULE_INFO_ARGS = {
     "rule_ids": {"type": "list", "elements": "str", "required": False},
     "filter": {"type": "str", "required": False},
-    "limit": {"type": "int", "default": 100},
-    "offset": {"type": "int", "default": 0},
+    "limit": {"type": "int", "required": False},
+    "offset": {"type": "int", "required": False},
     "sort": {"type": "str", "required": False},
     "include_latest_version": {"type": "bool", "default": False},
 }
@@ -278,11 +280,11 @@ def validate_params(module):
         )
 
     limit = module.params["limit"]
-    if limit < 1 or limit > 500:
-        module.fail_json(msg="Parameter 'limit' must be between 1 and 500")
+    if limit is not None and (limit < 1 or limit > MAX_LIMIT):
+        module.fail_json(msg=f"Parameter 'limit' must be between 1 and {MAX_LIMIT}")
 
     offset = module.params["offset"]
-    if offset < 0:
+    if offset is not None and offset < 0:
         module.fail_json(msg="Parameter 'offset' must be 0 or greater")
 
 
@@ -291,12 +293,9 @@ def get_rules_by_ids(falcon, rule_ids):
     return falcon.get_rules(ids=rule_ids)
 
 
-def search_rules(falcon, module):
-    """Search for correlation rules using filters and pagination."""
-    params = {
-        "limit": module.params["limit"],
-        "offset": module.params["offset"],
-    }
+def search_rules(falcon, module, result):
+    """Search for correlation rules, all pages unless limit or offset is set."""
+    params = {}
 
     if module.params.get("filter"):
         params["filter"] = module.params["filter"]
@@ -304,7 +303,10 @@ def search_rules(falcon, module):
     if module.params.get("sort"):
         params["sort"] = module.params["sort"]
 
-    return falcon.get_rules_combined(**params)
+    return search_info(
+        module, result, falcon.get_rules_combined, params, MAX_LIMIT,
+        "searching for correlation rules",
+    )
 
 
 def get_latest_versions(falcon, rule_ids):
@@ -353,39 +355,30 @@ def main():
                     },
                 }
         else:
-            query_result = search_rules(falcon, module)
-
-            if query_result["status_code"] == 200:
-                correlation_rules = query_result["body"]["resources"] or []
-
-                meta = query_result["body"].get("meta", {})
-                total = meta.get("pagination", {}).get("total")
-                if total is None:
-                    total = len(correlation_rules)
-                result["meta"] = {
-                    "query_time": time.time() - start_time,
-                    "pagination": {
-                        "offset": module.params["offset"],
-                        "limit": module.params["limit"],
-                        "total": total,
-                    },
-                }
+            query_result = None
+            correlation_rules, pagination = search_rules(falcon, module, result)
+            result["meta"] = {
+                "query_time": time.time() - start_time,
+                "pagination": pagination,
+            }
 
         if module.params["include_latest_version"] and correlation_rules:
             rule_ids = [rule["rule_id"] for rule in correlation_rules]
-            latest_result = get_latest_versions(falcon, rule_ids)
-
-            if latest_result["status_code"] == 200:
-                latest_by_id = {
-                    r["rule_id"]: r
-                    for r in (latest_result["body"].get("resources") or [])
-                }
-                for rule in correlation_rules:
-                    rule["latest_version"] = latest_by_id.get(rule["rule_id"])
+            latest_by_id = {}
+            for start in range(0, len(rule_ids), MAX_LIMIT):
+                latest_result = get_latest_versions(falcon, rule_ids[start:start + MAX_LIMIT])
+                handle_return_errors(
+                    module, result, latest_result, "getting the latest rule versions"
+                )
+                for item in latest_result["body"].get("resources") or []:
+                    latest_by_id[item["rule_id"]] = item
+            for rule in correlation_rules:
+                rule["latest_version"] = latest_by_id.get(rule["rule_id"])
 
         result["correlation_rules"] = correlation_rules
 
-        handle_return_errors(module, result, query_result)
+        if query_result is not None:
+            handle_return_errors(module, result, query_result, "getting correlation rules")
 
     except Exception as e:
         module.fail_json(

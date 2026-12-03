@@ -57,6 +57,19 @@
           - sd_ubuntu.installers[0].file_size | int > 0
         fail_msg: "sensor_download_info returned unexpected data"
 
+    # There are more than 100 Linux installers, the default page size of the API.
+    - name: "INFO | Get all the Linux installers"
+      crowdstrike.falcon.sensor_download_info:
+        filter: "platform:'linux'"
+      register: sd_linux
+
+    - name: "INFO | Verify that every page was read"
+      ansible.builtin.assert:
+        that:
+          - sd_linux.installers | length > 100
+          - sd_linux.installers | map(attribute='sha256') | unique | list | length == sd_linux.installers | length
+        fail_msg: "sensor_download_info did not return every installer"
+
     - name: "INFO | Use a filter that is not valid"
       crowdstrike.falcon.sensor_download_info:
         filter: "platform:'"

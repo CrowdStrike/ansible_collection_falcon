@@ -13,8 +13,8 @@ import pytest
 
 from ansible_collections.crowdstrike.falcon.plugins.modules import sensor_download
 
-INSTALLER = "falcon-sensor_8.11.0-19508_amd64.deb"
-HASH = "efe5dc643c3dc292e2c7dfd4698315f098e9d76584fa3ac830298c020250aefc"
+INSTALLER = "falcon-sensor_8.13.0-19705_arm64.deb"
+HASH = "dc1c9cc74c179d92e185eb9ff513fc784c3162b4fabd32a88f6c429cdc07a441"
 # The tests download these bytes instead of a sensor installer.
 CONTENT = b"FAKE"
 

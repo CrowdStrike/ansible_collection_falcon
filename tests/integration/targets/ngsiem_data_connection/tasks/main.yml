@@ -79,6 +79,22 @@
           - connectors_push.data_connectors is defined
         fail_msg: "PUSH connector filter query failed"
 
+    - name: "CONNECTORS | List all connectors with no limit and no offset"
+      crowdstrike.falcon.ngsiem_data_connector_info:
+      register: connectors_every
+
+    # The API can return a connector on two pages, so the module keeps each ID
+    # once and can return fewer connectors than the total.
+    - name: "CONNECTORS | Verify that every page was read and each connector is there once"
+      ansible.builtin.assert:
+        that:
+          - connectors_every.data_connectors | length > 100
+          - >-
+            connectors_every.data_connectors | map(attribute='id') | unique | list | length
+            == connectors_every.data_connectors | length
+          - connectors_every.data_connectors | length <= connectors_every.meta.pagination.total
+        fail_msg: "ngsiem_data_connector_info without limit or offset did not read every page"
+
     # =====================================================================
     # Phase 0b: CHECK MODE
     # =====================================================================

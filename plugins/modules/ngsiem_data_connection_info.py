@@ -47,14 +47,15 @@ options:
     description:
       - Maximum number of data connections to return.
       - Must be between 1 and 500.
+      - When neither I(limit) nor I(offset) is set, the module returns all the
+        data connections that match. When one of them is set, the module returns only that
+        page, with C(100) as the default limit and C(0) as the default offset.
     type: int
-    default: 100
   offset:
     description:
       - Starting index for pagination.
       - Use with I(limit) to paginate through large result sets.
     type: int
-    default: 0
   sort:
     description:
       - Property to sort results by.
@@ -214,7 +215,9 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args imp
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
     check_falconpy_version,
+    call_with_retries,
     handle_return_errors,
+    search_info,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -229,8 +232,8 @@ except ImportError:
 NGSIEM_DATA_CONNECTION_INFO_ARGS = {
     "connection_ids": {"type": "list", "elements": "str", "required": False},
     "filter": {"type": "str", "required": False},
-    "limit": {"type": "int", "default": 100},
-    "offset": {"type": "int", "default": 0},
+    "limit": {"type": "int", "required": False},
+    "offset": {"type": "int", "required": False},
     "sort": {"type": "str", "required": False},
     "include_status": {"type": "bool", "default": False},
 }
@@ -252,11 +255,11 @@ def validate_params(module):
         )
 
     limit = module.params["limit"]
-    if limit < 1 or limit > 500:
+    if limit is not None and (limit < 1 or limit > 500):
         module.fail_json(msg="Parameter 'limit' must be between 1 and 500")
 
     offset = module.params["offset"]
-    if offset < 0:
+    if offset is not None and offset < 0:
         module.fail_json(msg="Parameter 'offset' must be 0 or greater")
 
 
@@ -265,11 +268,9 @@ def get_connections_by_ids(falcon, connection_ids):
     return falcon.get_connection_by_id(ids=connection_ids)
 
 
-def search_connections(falcon, module):
-    """Search for data connections using filters and pagination."""
+def search_connections(falcon, module, result):
+    """Search for data connections, all pages unless limit or offset is set."""
     params = {
-        "limit": module.params["limit"],
-        "offset": module.params["offset"],
     }
 
     if module.params.get("filter"):
@@ -278,17 +279,26 @@ def search_connections(falcon, module):
     if module.params.get("sort"):
         params["sort"] = module.params["sort"]
 
-    return falcon.list_data_connections(**params)
+    return search_info(
+        module, result, falcon.list_data_connections, params, 500,
+        "searching for data connections",
+    )
 
 
-def enrich_status(falcon, connections):
-    """Add provisioning status to each connection."""
+def enrich_status(falcon, module, result, connections):
+    """Add provisioning status to each connection.
+
+    A failed status read fails the module, so that an API error does not
+    look like a connection with no status.
+    """
     for connection in connections:
-        status_result = falcon.get_provisioning_status(ids=connection["id"])
-        if status_result["status_code"] == 200 and status_result["body"].get("resources"):
-            connection["provisioning_status"] = status_result["body"]["resources"][0]
-        else:
-            connection["provisioning_status"] = {}
+        status_result = call_with_retries(falcon.get_provisioning_status, ids=connection["id"])
+        handle_return_errors(
+            module, result, status_result,
+            f"getting the provisioning status of data connection {connection['id']}",
+        )
+        resources = status_result["body"].get("resources") or [{}]
+        connection["provisioning_status"] = resources[0]
 
 
 def main():
@@ -332,30 +342,20 @@ def main():
                     },
                 }
         else:
-            query_result = search_connections(falcon, module)
-
-            if query_result["status_code"] == 200:
-                data_connections = query_result["body"]["resources"] or []
-
-                meta = query_result["body"].get("meta", {})
-                total = meta.get("pagination", {}).get("total")
-                if total is None:
-                    total = len(data_connections)
-                result["meta"] = {
-                    "query_time": time.time() - start_time,
-                    "pagination": {
-                        "offset": module.params["offset"],
-                        "limit": module.params["limit"],
-                        "total": total,
-                    },
-                }
+            query_result = None
+            data_connections, pagination = search_connections(falcon, module, result)
+            result["meta"] = {
+                "query_time": time.time() - start_time,
+                "pagination": pagination,
+            }
 
         if module.params["include_status"] and data_connections:
-            enrich_status(falcon, data_connections)
+            enrich_status(falcon, module, result, data_connections)
 
         result["data_connections"] = data_connections
 
-        handle_return_errors(module, result, query_result)
+        if query_result is not None:
+            handle_return_errors(module, result, query_result, "getting data connections")
 
     except Exception as e:
         module.fail_json(

@@ -43,16 +43,17 @@ options:
     required: false
   limit:
     description:
-      - Maximum number of host groups to return.
+      - Maximum number of host groups to return in one page.
       - Must be between 1 and 500.
+      - When neither I(limit) nor I(offset) is set, the module returns all the
+        host groups that match. When one of them is set, the module returns only that
+        page, with C(100) as the default limit and C(0) as the default offset.
     type: int
-    default: 100
   offset:
     description:
       - Starting index for pagination.
       - Use with I(limit) to paginate through large result sets.
     type: int
-    default: 0
   sort:
     description:
       - Property and direction to sort results by, in the form C(<property>.asc) or C(<property>.desc).
@@ -136,14 +137,11 @@ EXAMPLES = r"""
     host_groups: ["12345678901234567890abcdef123456"]
     include_members: true
 
-- name: Paginate through all host groups
+- name: Get one page of 100 host groups
   crowdstrike.falcon.host_group_info:
     limit: 100
-    offset: "{{ page * 100 }}"
+    offset: 200
     sort: name.asc
-  loop: "{{ range(0, total_groups // 100 + 1) | list }}"
-  loop_control:
-    loop_var: page
 """
 
 RETURN = r"""
@@ -270,7 +268,9 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args imp
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
     check_falconpy_version,
+    fetch_all_pages,
     handle_return_errors,
+    search_info,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -299,12 +299,14 @@ SORT_CHOICES = [
 
 # The search API returns 400 for a page size over 500.
 MAX_LIMIT = 500
+# The member API returns 400 for a page size over 5000.
+MEMBERS_LIMIT = 5000
 
 HOST_GROUP_INFO_ARGS = {
     "host_groups": {"type": "list", "elements": "str", "required": False},
     "filter": {"type": "str", "required": False},
-    "limit": {"type": "int", "default": 100},
-    "offset": {"type": "int", "default": 0},
+    "limit": {"type": "int", "required": False},
+    "offset": {"type": "int", "required": False},
     "sort": {"type": "str", "required": False, "choices": SORT_CHOICES},
     "include_members": {"type": "bool", "default": False},
 }
@@ -328,12 +330,12 @@ def validate_params(module):
 
     # Validate limit range
     limit = module.params["limit"]
-    if limit < 1 or limit > MAX_LIMIT:
+    if limit is not None and (limit < 1 or limit > MAX_LIMIT):
         module.fail_json(msg=f"Parameter 'limit' must be between 1 and {MAX_LIMIT}")
 
     # Validate offset
     offset = module.params["offset"]
-    if offset < 0:
+    if offset is not None and offset < 0:
         module.fail_json(msg="Parameter 'offset' must be 0 or greater")
 
 
@@ -342,12 +344,9 @@ def get_host_groups_by_ids(falcon, host_group_ids):
     return falcon.get_host_groups(ids=host_group_ids)
 
 
-def search_host_groups(falcon, module):
-    """Search for host groups using filters and pagination."""
-    params = {
-        "limit": module.params["limit"],
-        "offset": module.params["offset"],
-    }
+def search_host_groups(falcon, module, result):
+    """Search for host groups, all pages unless limit or offset is set."""
+    params = {}
 
     if module.params.get("filter"):
         params["filter"] = module.params["filter"]
@@ -355,12 +354,24 @@ def search_host_groups(falcon, module):
     if module.params.get("sort"):
         params["sort"] = module.params["sort"]
 
-    return falcon.query_combined_host_groups(**params)
+    return search_info(
+        module, result, falcon.query_combined_host_groups, params, MAX_LIMIT,
+        "searching for host groups",
+    )
 
 
-def get_group_members(falcon, group_id):
-    """Get detailed member information for a host group."""
-    return falcon.query_combined_group_members(id=group_id, limit=5000)
+def get_group_members(falcon, module, result, group_id):
+    """Return all the members of a host group, from every page."""
+    members, dummy = fetch_all_pages(
+        module,
+        result,
+        falcon.query_combined_group_members,
+        {"id": group_id},
+        MEMBERS_LIMIT,
+        f"getting the members of host group {group_id}",
+        id_key="device_id",
+    )
+    return members
 
 
 def main():
@@ -410,40 +421,23 @@ def main():
                 }
         else:
             # Search for host groups using filters
-            query_result = search_host_groups(falcon, module)
+            query_result = None
+            host_groups, pagination = search_host_groups(falcon, module, result)
+            result["meta"] = {
+                "query_time": time.time() - start_time,
+                "pagination": pagination,
+            }
 
-            if query_result["status_code"] == 200:
-                host_groups = query_result["body"]["resources"] or []
-
-                # Extract pagination metadata, counting the results only
-                # when the API does not return a total
-                meta = query_result["body"].get("meta", {})
-                total = meta.get("pagination", {}).get("total")
-                if total is None:
-                    total = len(host_groups)
-                result["meta"] = {
-                    "query_time": time.time() - start_time,
-                    "pagination": {
-                        "offset": module.params["offset"],
-                        "limit": module.params["limit"],
-                        "total": total,
-                    },
-                }
-
-        # Add member information if requested
+        # Add member information if requested. A failed member read fails
+        # the module, so that a group never looks empty by mistake.
         if module.params["include_members"] and host_groups:
             for group in host_groups:
-                members_result = get_group_members(falcon, group["id"])
-                if members_result["status_code"] == 200:
-                    group["members"] = members_result["body"]["resources"] or []
-                else:
-                    # If we can't get members, add empty list and continue
-                    group["members"] = []
+                group["members"] = get_group_members(falcon, module, result, group["id"])
 
         result["host_groups"] = host_groups
 
-        # Handle API errors
-        handle_return_errors(module, result, query_result)
+        if query_result is not None:
+            handle_return_errors(module, result, query_result, "getting host groups")
 
     except Exception as e:
         module.fail_json(

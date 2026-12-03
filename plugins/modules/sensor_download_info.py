@@ -18,6 +18,7 @@ version_added: "4.0.0"
 
 description:
   - Returns a set of Sensor Installers which match the filter criteria.
+  - The module reads every page of the results, so it returns all the installers that match.
 
 options:
   filter:
@@ -138,7 +139,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args imp
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
     check_falconpy_version,
-    handle_return_errors,
+    fetch_all_pages,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -149,6 +150,9 @@ try:
 except ImportError:
     HAS_FALCONPY = False
     FALCONPY_IMPORT_ERROR = traceback.format_exc()
+
+# The API returns 400 for a page size over 500.
+MAX_LIMIT = 500
 
 DOWNLOAD_INFO_ARGS = {
     "filter": {"type": "str", "required": False},
@@ -185,19 +189,21 @@ def main():
 
     falcon = authenticate(module, SensorDownload)
 
-    # Pagination is not supported, so we can just call the API directly
-    query_result = falcon.override("GET", "/sensors/combined/installers/v2", parameters={**args})
-
     result = dict(
         changed=False,
     )
 
-    if query_result["status_code"] == 200:
-        result.update(
-            installers=query_result["body"]["resources"],
-        )
+    def query(**kwargs):
+        # The API pages its results (100 by default, 500 at most).
+        params = {key: value for key, value in kwargs.items() if value is not None}
+        return falcon.override("GET", "/sensors/combined/installers/v2", parameters=params)
 
-    handle_return_errors(module, result, query_result)
+    # Installers have no ID field: sha256 is unique for each one.
+    installers, dummy = fetch_all_pages(
+        module, result, query, args, MAX_LIMIT,
+        "getting sensor installers", id_key="sha256",
+    )
+    result["installers"] = installers
 
     module.exit_json(**result)
 
