@@ -1,0 +1,24 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "pagination": {
+        "limit": 1,
+        "offset": 2,
+        "total": 13
+      },
+      "query_time": 0.121609576
+    },
+    "resources": [
+      {
+        "cid": "00000000000000000000000000000002",
+        "enabled": true,
+        "id": "00000000000000000000000000000003",
+        "name": "tenant-policy-2",
+        "platform_name": "Linux"
+      }
+    ]
+  },
+  "method": "query_combined_policies",
+  "status_code": 200
+}
