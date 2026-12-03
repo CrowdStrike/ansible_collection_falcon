@@ -235,15 +235,118 @@ def test_absent_missing_group_is_not_changed(api, run_module):
     assert result["changed"] is False
 
 
-def test_check_mode_makes_no_api_calls(api, run_module):
+def methods(service):
+    return [method for method, _kwargs in service.calls]
+
+
+def test_check_mode_predicts_create_without_writing(api, run_module):
     service = api(query_combined_host_groups=["query_by_name_missing"])
 
-    result = run_module(host_group, {"name": NAME}, check_mode=True)
+    result = run_module(
+        host_group, {"name": NAME, "description": "Fixture group", "_ansible_diff": True}, check_mode=True
+    )
 
-    # current behavior: check mode exits before it reads the group, so it
-    # never predicts a change.
+    assert result["changed"] is True
+    assert result["diff"] == {
+        "before": {},
+        "after": {"name": NAME, "group_type": "static", "description": "Fixture group"},
+    }
+    assert methods(service) == ["query_combined_host_groups"]
+
+
+def test_check_mode_matching_group_is_not_changed(api, run_module):
+    service = api(query_combined_host_groups=["query_by_name"])
+
+    result = run_module(
+        host_group, {"name": NAME, "description": "Fixture group", "_ansible_diff": True}, check_mode=True
+    )
+
     assert result["changed"] is False
-    assert service.calls == []
+    assert "diff" not in result
+    assert result["host_group"]["id"] == GROUP_ID
+    assert methods(service) == ["query_combined_host_groups"]
+
+
+def test_check_mode_predicts_update_without_writing(api, run_module):
+    service = api(query_combined_host_groups=["query_by_name"])
+
+    result = run_module(
+        host_group,
+        {"name": NAME, "description": "Fixture group, updated", "_ansible_diff": True},
+        check_mode=True,
+    )
+
+    assert result["changed"] is True
+    assert result["diff"] == {
+        "before": {"name": NAME, "description": "Fixture group", "group_type": "static"},
+        "after": {"name": NAME, "description": "Fixture group, updated", "group_type": "static"},
+    }
+    assert methods(service) == ["query_combined_host_groups"]
+
+
+def test_check_mode_predicts_host_action_without_writing(api, run_module):
+    service = api(query_combined_host_groups=["query_by_name"])
+
+    result = run_module(
+        host_group,
+        {"name": NAME, "hosts": ["00000000000000000000000000000009"], "host_action": "add"},
+        check_mode=True,
+    )
+
+    assert result["changed"] is True
+    assert methods(service) == ["query_combined_host_groups"]
+
+
+def test_check_mode_predicts_delete_without_deleting(api, run_module):
+    service = api(query_combined_host_groups=["query_by_name"])
+
+    result = run_module(host_group, {"name": NAME, "state": "absent", "_ansible_diff": True}, check_mode=True)
+
+    assert result["changed"] is True
+    assert result["diff"]["before"]["name"] == NAME
+    assert result["diff"]["after"] == {}
+    assert methods(service) == ["query_combined_host_groups"]
+
+
+def test_update_diff_shows_before_and_after(api, run_module):
+    api(
+        query_combined_host_groups=["query_by_name"],
+        update_host_groups=["update_description"],
+        get_host_groups=["get_after_update"],
+    )
+
+    result = run_module(host_group, {"name": NAME, "description": "Fixture group, updated", "_ansible_diff": True})
+
+    assert result["diff"]["before"]["description"] == "Fixture group"
+    assert result["diff"]["after"]["description"] == "Fixture group, updated"
+
+
+def test_create_and_delete_diff(api, run_module):
+    api(query_combined_host_groups=["query_by_name_missing"], create_host_groups=["create_static"])
+
+    created = run_module(host_group, {"name": NAME, "_ansible_diff": True})
+
+    assert created["diff"] == {"before": {}, "after": {"name": NAME, "group_type": "static"}}
+
+    api(query_combined_host_groups=["query_by_name"], delete_host_groups=["delete"])
+
+    deleted = run_module(host_group, {"name": NAME, "state": "absent", "_ansible_diff": True})
+
+    assert deleted["diff"]["after"] == {}
+    assert deleted["diff"]["before"]["description"] == "Fixture group"
+
+
+def test_no_diff_without_diff_mode(api, run_module):
+    api(
+        query_combined_host_groups=["query_by_name"],
+        update_host_groups=["update_description"],
+        get_host_groups=["get_after_update"],
+    )
+
+    result = run_module(host_group, {"name": NAME, "description": "Fixture group, updated"})
+
+    assert result["changed"] is True
+    assert "diff" not in result
 
 
 @pytest.mark.parametrize(
