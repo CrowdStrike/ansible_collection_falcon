@@ -27,6 +27,13 @@ the two test alerts that FALCON_TEST_ALERT_IDS names (comma-separated
 composite IDs, the same variable as the alert integration target) and puts
 them back at the end. Each recording adds one comment, which cannot be removed.
 
+The second exception is precedence: a policy precedence is a tenant-wide
+setting, and the set call takes every policy of the platform. The recorder runs
+only with FALCON_TEST_PRECEDENCE=1 (the same flag as the precedence integration
+target), and it must run between tests/integration/precedence_guard.py
+snapshot and restore. It moves only the two policies that it makes, and puts
+the order of the start back at the end.
+
 Every response goes through the Sanitizer before it is written: IDs, emails,
 IP and MAC addresses, host names and tokens are replaced. Then the script
 checks that no credential and no original ID is left in the output. If one is
@@ -2456,6 +2463,136 @@ def record_rtr_windows(rec, creds):
     rec.call("delete_session", "delete_session", rtr.delete_session if rtr else None, session_id=session["id"])
 
 
+PRECEDENCE_FIELDS = ("id", "cid", "name", "platform_name", "enabled")
+
+
+def fake_policy_names(func, names):
+    """Wrap a policy search so that the names of the tenant's own policies are fake.
+
+    A policy name that the tenant chose is tenant data. names maps each real
+    name to its fake name, so one name gets the same fake name in every call.
+    """
+
+    def call(**kwargs):
+        response = func(**kwargs)
+        for item in resources(response):
+            name = item.get("name") if isinstance(item, dict) else None
+            if name and name != "platform_default" and not name.startswith(PREFIX):
+                item["name"] = names.setdefault(name, "tenant-policy-%d" % (len(names) + 1))
+        return response
+
+    return call
+
+
+def record_precedence(rec, creds):
+    """Record the calls of the *_policy_precedence modules, on Linux.
+
+    For each policy type the recorder makes two disabled policies with no host
+    groups, so no host gets a new policy. Every set call keeps the tenant's own
+    policies in their current relative order and moves only those two
+    policies. cleanup() deletes them and sets the order of the start again.
+
+    The set calls change a tenant-wide setting, so the recorder runs only
+    with FALCON_TEST_PRECEDENCE=1 (the same flag as the precedence integration
+    target). Run it between tests/integration/precedence_guard.py snapshot and
+    restore.
+    """
+    from falconpy import PreventionPolicy
+
+    if not rec.dry_run and os.environ.get("FALCON_TEST_PRECEDENCE") != "1":
+        raise SystemExit(
+            "precedence: set FALCON_TEST_PRECEDENCE=1 to record it. The recording changes the "
+            "tenant-wide policy precedence, so run it only on a test tenant, between "
+            "tests/integration/precedence_guard.py snapshot and restore"
+        )
+
+    platform = "Linux"
+    missing_id = "f" * 32
+    # Each kind: (case prefix, service, search method, create method).
+    kinds = [
+        ("prevention", PreventionPolicy(**creds), "query_combined_policies", "create_policies"),
+    ]
+    short = {"prevention": "pp"}
+    search_kwargs = {"filter": "platform_name:'%s'" % platform, "sort": "precedence.asc", "offset": 0, "limit": 5000}
+    fixture_prefix = "%s-prec-" % PREFIX
+    # The order of each kind at the start, read before any change.
+    original = {}
+    # One map for the run, so a tenant policy keeps its fake name in every fixture.
+    fake_names = {}
+
+    def order(falcon, query):
+        found = resources(getattr(falcon, query)(**search_kwargs))
+        return [p["id"] for p in found if p.get("name") != "platform_default"]
+
+    def fixture_policies(falcon, query):
+        # name:*'x*' finds nothing when the value has a "-", so use ~ and check the prefix here.
+        found = resources(getattr(falcon, query)(filter="name:~'%s'" % fixture_prefix, offset=0, limit=5000))
+        return [p["id"] for p in found if (p.get("name") or "").startswith(fixture_prefix)]
+
+    def cleanup():
+        if rec.dry_run:
+            return
+        for kind, falcon, query, _create in kinds:
+            ids = fixture_policies(falcon, query)
+            if ids:
+                falcon.perform_policies_action(action_name="disable", ids=ids)
+                falcon.delete_policies(ids=ids)
+            left = fixture_policies(falcon, query)
+            if left:
+                sys.stderr.write("warning: %d %s precedence fixture(s) were not deleted\n" % (len(left), kind))
+            if kind in original:
+                current = order(falcon, query)
+                wanted = [i for i in original[kind] if i in current]
+                wanted += [i for i in current if i not in wanted]
+                if wanted and wanted != current:
+                    falcon.set_policies_precedence(body={"ids": wanted, "platform_name": platform})
+                if order(falcon, query) != original[kind]:
+                    sys.stderr.write("warning: the %s precedence is not the order of the start\n" % kind)
+
+    if rec.cleanup_only:
+        cleanup()
+        return
+
+    cleanup()
+    try:
+        for kind, falcon, query, create in kinds:
+            names = ["%s%s-a" % (fixture_prefix, short[kind]), "%s%s-b" % (fixture_prefix, short[kind])]
+            if not rec.dry_run:
+                original[kind] = order(falcon, query)
+                for name in names:
+                    made = getattr(falcon, create)(body={"resources": [{"name": name, "platform_name": platform}]})
+                    if made.get("status_code") not in (200, 201):
+                        # Without both fixture policies the set calls would record errors as successes.
+                        raise SystemExit("error: could not create %s: %s" % (name, (made.get("body") or {}).get("errors")))
+            search = fake_policy_names(keep_fields(getattr(falcon, query), PRECEDENCE_FIELDS), fake_names)
+            before = rec.call("%s_query" % kind, query, search, **search_kwargs)
+            rec.call("%s_query_page1" % kind, query, search, **dict(search_kwargs, limit=1))
+            rec.call("%s_query_page2" % kind, query, search, **dict(search_kwargs, offset=1, limit=1))
+            rec.call("%s_query_bad_filter" % kind, query, search, **dict(search_kwargs, filter="platform_name:'"))
+
+            policies = resources(before)
+            default_id = next((p["id"] for p in policies if p.get("name") == "platform_default"), "0" * 32)
+            fixture = {p.get("name"): p["id"] for p in policies if p.get("name") in names}
+            if not rec.dry_run and len(fixture) != 2:
+                raise SystemExit("error: the %s search did not return both fixture policies" % kind)
+            # A dry run makes no call, so it uses stand-in IDs.
+            a, b = fixture.get(names[0], "1" * 32), fixture.get(names[1], "2" * 32)
+            others = [p["id"] for p in policies if p.get("name") != "platform_default" and p["id"] not in (a, b)]
+            # Only the two fixture policies move; the tenant's policies keep their relative order.
+            current = others + [a, b]
+            swapped = others + [b, a]
+
+            setter = falcon.set_policies_precedence
+            method = "set_policies_precedence"
+            rec.call("%s_set" % kind, method, setter, body={"ids": swapped, "platform_name": platform})
+            rec.call("%s_query_after_set" % kind, query, search, **search_kwargs)
+            rec.call("%s_set_missing" % kind, method, setter, body={"ids": current + [missing_id], "platform_name": platform})
+            rec.call("%s_set_default" % kind, method, setter, body={"ids": [default_id] + current, "platform_name": platform})
+            rec.call("%s_restore" % kind, method, setter, body={"ids": current, "platform_name": platform})
+    finally:
+        cleanup()
+
+
 SCENARIOS = {
     "alert_write": record_alert_write,
     "alerts": record_alerts,
@@ -2470,6 +2607,7 @@ SCENARIOS = {
     "hunting": record_hunting,
     "intel": record_intel,
     "ngsiem": record_ngsiem,
+    "precedence": record_precedence,
     "prevention_policy": record_prevention_policy,
     "response_policy": record_response_policy,
     "rtr": record_rtr,
