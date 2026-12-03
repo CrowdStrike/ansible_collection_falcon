@@ -21,9 +21,6 @@ description:
   - Utilizing access tokens can enhance efficiency when making multiple API calls
     helping to circumvent rate-limiting constraints.
   - The module will not report changes.
-  - In check mode, I(action=generate) still gets a token, because later tasks
-    in check mode need it to read from the API. I(action=revoke) does not
-    revoke the token in check mode.
   - Refer to the
     L(Falcon documentation,https://falcon.crowdstrike.com/documentation/46/crowdstrike-oauth2-based-apis)
     for detailed information on OAuth2 authentication with CrowdStrike Falcon.
@@ -54,9 +51,10 @@ extends_documentation_fragment:
 
 attributes:
   check_mode:
-    support: partial
+    support: full
     details:
-      - The module ignores check mode. It gets or revokes a token in check mode too.
+      - With I(action=generate), check mode gets a token, because the next tasks need it.
+      - With I(action=revoke), check mode does not revoke the token.
   diff_mode:
     support: none
 
