@@ -51,10 +51,9 @@ extends_documentation_fragment:
 
 attributes:
   check_mode:
-    support: full
+    support: partial
     details:
-      - With I(action=generate), check mode gets a token, because the next tasks need it.
-      - With I(action=revoke), check mode does not revoke the token.
+      - The module ignores check mode. It gets or revokes a token in check mode too.
   diff_mode:
     support: none
 
