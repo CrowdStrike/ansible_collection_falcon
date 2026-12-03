@@ -13,6 +13,8 @@ import copy
 
 import pytest
 
+from falconpy import CorrelationRules, HostGroup
+
 from ansible_collections.crowdstrike.falcon.plugins.module_utils import falconpy_utils
 
 # The fake names that the Sanitizer kept in the host_group fixtures.
@@ -37,6 +39,21 @@ class FakeModule(object):
 
     def fail_json(self, **kwargs):
         raise Failed(kwargs)
+
+
+@pytest.fixture
+def api(falcon_api):
+    """Return a function that makes a FakeService for a FalconPy class.
+
+    The service comes from the patched authenticate(), which gives the
+    class to the FakeService, as it does for a module.
+    """
+
+    def make(responses, service_class=HostGroup):
+        falcon_api(falconpy_utils, responses)
+        return falconpy_utils.authenticate(FakeModule(), service_class)
+
+    return make
 
 
 @pytest.fixture
@@ -246,8 +263,8 @@ def test_4xx_is_not_retried(fixture, clock):
 
 # fetch_all_pages
 
-def test_fetch_all_pages_reads_until_the_total(falcon_api, fixture):
-    service = falcon_api(falconpy_utils, {
+def test_fetch_all_pages_reads_until_the_total(api, fixture):
+    service = api({
         "query_combined_host_groups": [fixture("host_group/query_page1"), fixture("host_group/query_page2")],
     })
 
@@ -264,8 +281,8 @@ def test_fetch_all_pages_reads_until_the_total(falcon_api, fixture):
     ]
 
 
-def test_fetch_all_pages_stops_at_an_empty_page(falcon_api, fixture):
-    service = falcon_api(falconpy_utils, {"query_combined_host_groups": [fixture("host_group/query_by_name_missing")]})
+def test_fetch_all_pages_stops_at_an_empty_page(api, fixture):
+    service = api({"query_combined_host_groups": [fixture("host_group/query_by_name_missing")]})
 
     items, total = falconpy_utils.fetch_all_pages(
         FakeModule(), {}, service.query_combined_host_groups, {}, 2, "searching"
@@ -275,12 +292,12 @@ def test_fetch_all_pages_stops_at_an_empty_page(falcon_api, fixture):
     assert total == 0
 
 
-def test_fetch_all_pages_without_a_total_stops_at_a_short_page(falcon_api, fixture):
+def test_fetch_all_pages_without_a_total_stops_at_a_short_page(api, fixture):
     page1 = fixture("host_group/query_page1")
     page2 = fixture("host_group/query_page2")
     for page in (page1, page2):
         del page["body"]["meta"]["pagination"]
-    service = falcon_api(falconpy_utils, {"query_combined_host_groups": [page1, page2]})
+    service = api({"query_combined_host_groups": [page1, page2]})
 
     items, total = falconpy_utils.fetch_all_pages(
         FakeModule(), {}, service.query_combined_host_groups, {}, 2, "searching"
@@ -291,14 +308,14 @@ def test_fetch_all_pages_without_a_total_stops_at_a_short_page(falcon_api, fixtu
     assert len(service.called("query_combined_host_groups")) == 2
 
 
-def test_fetch_all_pages_keeps_each_id_once(falcon_api, fixture):
+def test_fetch_all_pages_keeps_each_id_once(api, fixture):
     # The NG-SIEM connector API returns the same connector on two pages.
     page1 = fixture("host_group/query_page1")
     page2 = fixture("host_group/query_page2")
     page2["body"]["resources"].append(copy.deepcopy(page1["body"]["resources"][0]))
     page2["body"]["meta"]["pagination"]["total"] = 4
     empty = fixture("host_group/query_by_name_missing")
-    service = falcon_api(falconpy_utils, {"query_combined_host_groups": [page1, page2, empty]})
+    service = api({"query_combined_host_groups": [page1, page2, empty]})
 
     items, dummy = falconpy_utils.fetch_all_pages(
         FakeModule(), {}, service.query_combined_host_groups, {}, 2, "searching"
@@ -307,9 +324,9 @@ def test_fetch_all_pages_keeps_each_id_once(falcon_api, fixture):
     assert [i["name"] for i in items] == [NAME_A, NAME_B, NAME_C]
 
 
-def test_fetch_all_pages_fails_on_a_second_page_error(falcon_api, fixture, clock):
+def test_fetch_all_pages_fails_on_a_second_page_error(api, fixture, clock):
     failed = with_status(fixture("host_group/query_page2"), 500, errors=[])
-    service = falcon_api(falconpy_utils, {
+    service = api({
         "query_combined_host_groups": [fixture("host_group/query_page1"), failed],
     })
 
@@ -323,9 +340,9 @@ def test_fetch_all_pages_fails_on_a_second_page_error(falcon_api, fixture, clock
     assert len(service.called("query_combined_host_groups")) == 2 + falconpy_utils.SERVER_ERROR_RETRIES
 
 
-def test_fetch_all_pages_retries_a_429(falcon_api, fixture, clock):
+def test_fetch_all_pages_retries_a_429(api, fixture, clock):
     ok = fixture("host_group/query_by_name")
-    service = falcon_api(falconpy_utils, {
+    service = api({
         "query_combined_host_groups": [with_status(ok, 429, headers={}), ok],
     })
 
@@ -339,8 +356,8 @@ def test_fetch_all_pages_retries_a_429(falcon_api, fixture, clock):
 
 # find_by_exact_name
 
-def test_find_by_exact_name_returns_the_exact_match(falcon_api, fixture):
-    service = falcon_api(falconpy_utils, {
+def test_find_by_exact_name_returns_the_exact_match(api, fixture):
+    service = api({
         "query_combined_host_groups": [fixture("host_group/query_page1"), fixture("host_group/query_page2")],
     })
 
@@ -351,8 +368,8 @@ def test_find_by_exact_name_returns_the_exact_match(falcon_api, fixture):
     assert found["name"] == NAME_C
 
 
-def test_find_by_exact_name_case(falcon_api, fixture):
-    service = falcon_api(falconpy_utils, {"query_combined_host_groups": [fixture("host_group/query_by_name")]})
+def test_find_by_exact_name_case(api, fixture):
+    service = api({"query_combined_host_groups": [fixture("host_group/query_by_name")]})
     name = fixture("host_group/query_by_name")["body"]["resources"][0]["name"]
 
     assert falconpy_utils.find_by_exact_name(
@@ -363,21 +380,21 @@ def test_find_by_exact_name_case(falcon_api, fixture):
     )["name"] == name
 
 
-def test_find_by_exact_name_none_when_missing(falcon_api, fixture):
-    service = falcon_api(falconpy_utils, {"query_combined_host_groups": [fixture("host_group/query_by_name_missing")]})
+def test_find_by_exact_name_none_when_missing(api, fixture):
+    service = api({"query_combined_host_groups": [fixture("host_group/query_by_name_missing")]})
 
     assert falconpy_utils.find_by_exact_name(
         FakeModule(), {}, service.query_combined_host_groups, "f", NAME_A, "host group"
     ) is None
 
 
-def test_find_by_exact_name_fails_on_two_matches(falcon_api, fixture):
+def test_find_by_exact_name_fails_on_two_matches(api, fixture):
     page = fixture("host_group/query_by_name")
     page["body"]["resources"].append(copy.deepcopy(page["body"]["resources"][0]))
     page["body"]["resources"][1]["id"] = "f" * 32
     page["body"]["meta"]["pagination"]["total"] = 2
     name = page["body"]["resources"][0]["name"]
-    service = falcon_api(falconpy_utils, {"query_combined_host_groups": [page]})
+    service = api({"query_combined_host_groups": [page]})
 
     with pytest.raises(Failed) as error:
         falconpy_utils.find_by_exact_name(
@@ -387,8 +404,8 @@ def test_find_by_exact_name_fails_on_two_matches(falcon_api, fixture):
     assert error.value.kwargs["msg"] == "More than one host group is named '%s'" % name
 
 
-def test_find_by_exact_name_match_filter(falcon_api, fixture):
-    service = falcon_api(falconpy_utils, {"query_combined_host_groups": [fixture("host_group/query_by_name")]})
+def test_find_by_exact_name_match_filter(api, fixture):
+    service = api({"query_combined_host_groups": [fixture("host_group/query_by_name")]})
     name = fixture("host_group/query_by_name")["body"]["resources"][0]["name"]
 
     assert falconpy_utils.find_by_exact_name(
@@ -398,11 +415,11 @@ def test_find_by_exact_name_match_filter(falcon_api, fixture):
 
 
 @pytest.mark.parametrize("errors", [None, []], ids=["errors-null", "errors-empty"])
-def test_find_by_exact_name_fails_instead_of_none_on_an_error(falcon_api, fixture, clock, errors):
+def test_find_by_exact_name_fails_instead_of_none_on_an_error(api, fixture, clock, errors):
     # Before, a failed search looked like a missing object, and the module
     # created a second object with the same name.
     failed = with_status(fixture("host_group/query_by_name_missing"), 500, errors=errors)
-    service = falcon_api(falconpy_utils, {"query_combined_host_groups": [failed]})
+    service = api({"query_combined_host_groups": [failed]})
 
     with pytest.raises(Failed) as error:
         falconpy_utils.find_by_exact_name(
@@ -414,8 +431,8 @@ def test_find_by_exact_name_fails_instead_of_none_on_an_error(falcon_api, fixtur
 
 # get_one_by_id
 
-def test_get_one_by_id_returns_the_object(falcon_api, fixture):
-    service = falcon_api(falconpy_utils, {"get_host_groups": [fixture("host_group/get_one")]})
+def test_get_one_by_id_returns_the_object(api, fixture):
+    service = api({"get_host_groups": [fixture("host_group/get_one")]})
 
     found = falconpy_utils.get_one_by_id(FakeModule(), {}, service.get_host_groups, "host group", ids=["x"])
 
@@ -424,16 +441,17 @@ def test_get_one_by_id_returns_the_object(falcon_api, fixture):
 
 @pytest.mark.parametrize("name", ["host_group/get_missing", "correlation_rule/get_missing"],
                          ids=["404-status", "200-with-404-error"])
-def test_get_one_by_id_none_when_missing(falcon_api, fixture, name):
+def test_get_one_by_id_none_when_missing(api, fixture, name):
     method = fixture(name)["method"]
-    service = falcon_api(falconpy_utils, {method: [fixture(name)]})
+    service_class = CorrelationRules if name.startswith("correlation_rule") else HostGroup
+    service = api({method: [fixture(name)]}, service_class)
 
     assert falconpy_utils.get_one_by_id(FakeModule(), {}, getattr(service, method), "x", ids=["x"]) is None
 
 
-def test_get_one_by_id_fails_on_another_error(falcon_api, fixture, clock):
+def test_get_one_by_id_fails_on_another_error(api, fixture, clock):
     failed = with_status(fixture("host_group/get_one"), 500, errors=[{"code": 500, "message": "boom"}])
-    service = falcon_api(falconpy_utils, {"get_host_groups": [failed]})
+    service = api({"get_host_groups": [failed]})
 
     with pytest.raises(Failed) as error:
         falconpy_utils.get_one_by_id(FakeModule(), {}, service.get_host_groups, "host group", ids=["x"])
@@ -443,8 +461,8 @@ def test_get_one_by_id_fails_on_another_error(falcon_api, fixture, clock):
 
 # search_info
 
-def test_search_info_reads_all_pages_when_limit_and_offset_are_not_set(falcon_api, fixture):
-    service = falcon_api(falconpy_utils, {
+def test_search_info_reads_all_pages_when_limit_and_offset_are_not_set(api, fixture):
+    service = api({
         "query_combined_host_groups": [fixture("host_group/query_page1"), fixture("host_group/query_page2")],
     })
 
@@ -460,8 +478,8 @@ def test_search_info_reads_all_pages_when_limit_and_offset_are_not_set(falcon_ap
     "limit, offset, sent",
     [(2, None, {"limit": 2, "offset": 0}), (None, 2, {"limit": 100, "offset": 2}), (2, 2, {"limit": 2, "offset": 2})],
 )
-def test_search_info_reads_one_page_when_limit_or_offset_is_set(falcon_api, fixture, limit, offset, sent):
-    service = falcon_api(falconpy_utils, {"query_combined_host_groups": [fixture("host_group/query_page1")]})
+def test_search_info_reads_one_page_when_limit_or_offset_is_set(api, fixture, limit, offset, sent):
+    service = api({"query_combined_host_groups": [fixture("host_group/query_page1")]})
 
     items, pagination = falconpy_utils.search_info(
         FakeModule(limit=limit, offset=offset), {}, service.query_combined_host_groups, {"sort": "s"}, 500,
@@ -475,8 +493,8 @@ def test_search_info_reads_one_page_when_limit_or_offset_is_set(falcon_api, fixt
 
 # get_paginated_results_info
 
-def test_get_paginated_results_info_sends_offset_none_first(falcon_api, fixture):
-    service = falcon_api(falconpy_utils, {
+def test_get_paginated_results_info_sends_offset_none_first(api, fixture):
+    service = api({
         "query_combined_host_groups": [fixture("host_group/query_page1"), fixture("host_group/query_page2")],
     })
 
@@ -488,10 +506,10 @@ def test_get_paginated_results_info_sends_offset_none_first(falcon_api, fixture)
     assert [call["offset"] for call in service.called("query_combined_host_groups")] == [None, 2]
 
 
-def test_get_paginated_results_info_missing_pagination_does_not_raise(falcon_api, fixture):
+def test_get_paginated_results_info_missing_pagination_does_not_raise(api, fixture):
     page = fixture("host_group/query_page2")
     del page["body"]["meta"]["pagination"]
-    service = falcon_api(falconpy_utils, {"query_combined_host_groups": [page]})
+    service = api({"query_combined_host_groups": [page]})
 
     result = falconpy_utils.get_paginated_results_info(
         FakeModule(), {}, 500, service.query_combined_host_groups, "host_groups"
@@ -500,9 +518,9 @@ def test_get_paginated_results_info_missing_pagination_does_not_raise(falcon_api
     assert len(result["host_groups"]) == 1
 
 
-def test_get_paginated_results_info_fails_on_an_error_with_no_errors(falcon_api, fixture, clock):
+def test_get_paginated_results_info_fails_on_an_error_with_no_errors(api, fixture, clock):
     failed = with_status(fixture("host_group/query_page1"), 500, errors=None)
-    service = falcon_api(falconpy_utils, {"query_combined_host_groups": [failed]})
+    service = api({"query_combined_host_groups": [failed]})
 
     with pytest.raises(Failed) as error:
         falconpy_utils.get_paginated_results_info(
