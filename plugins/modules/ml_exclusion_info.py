@@ -88,6 +88,8 @@ attributes:
     platforms: all
 
 seealso:
+  - module: crowdstrike.falcon.ml_exclusion
+    description: Manage Falcon machine learning exclusions.
   - module: crowdstrike.falcon.host_group_info
     description: Get information about the host groups that exclusions apply to.
   - name: ML Exclusions API reference
