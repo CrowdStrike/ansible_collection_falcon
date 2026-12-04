@@ -1,8 +1,5 @@
 ---
-# All pull request checks. Branch protection can require the "ci-gate" check:
-# it always runs, and it passes only when every job here passed or was skipped
-# by the path filter. The workflows that ci.yml calls keep their own push
-# triggers.
+# Pull request checks. ci-gate passes when every job passed or was skipped.
 name: CI
 
 on:
@@ -39,7 +36,6 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          # The paths of the push filters of each workflow.
           # A change to ci.yml, or a manual run, runs every job.
           declare -A patterns=(
             [ansible-test]='^(galaxy\.yml$|meta/|plugins/|extensions/eda/plugins/|tests/unit/|tests/sanity/|tests/config\.yml$|\.github/workflows/ansible-test\.yml$)'
@@ -126,9 +122,6 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          # A job that the path filter skipped is a pass. A failed or
-          # cancelled job is not. When "changes" fails, the jobs that need it
-          # are skipped, but "changes" itself fails the gate.
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "${NEEDS}"
           if jq -e 'any(.[]; .result != "success" and .result != "skipped")' <<< "${NEEDS}" > /dev/null; then
             echo "::error::One or more CI jobs did not pass."

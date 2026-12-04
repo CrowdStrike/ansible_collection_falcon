@@ -1,20 +1,12 @@
 ---
-# Build the release tarball, check it, attest its build provenance and attach
-# it to the GitHub release. Nothing is published to Galaxy or Automation Hub:
-# a maintainer publishes this exact file by hand. The steps are in the
-# "Releasing" section of README.md.
-#
-# If immutable releases are turned on for this repository, assets cannot be
-# added after a release is published, and this workflow must then run on a
-# draft release instead.
+# Build and check the release tarball, attest it and attach it to the release.
 name: Release artifact
 
 on:
   release:
     types:
       - published
-  # Start a manual run on the release tag (gh workflow run release-artifact.yml
-  # --ref <tag>), so that the build and the provenance both name the tag commit.
+  # Run on the release tag: gh workflow run release-artifact.yml --ref <tag>
   workflow_dispatch:
 
 permissions:

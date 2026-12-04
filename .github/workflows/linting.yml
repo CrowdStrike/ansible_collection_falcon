@@ -6,7 +6,6 @@ on:
       - 'plugins/**'
       - '.github/workflows/linting.yml'
 
-  # ci.yml calls this workflow on pull requests, with the same path filter.
   workflow_call:
 
 permissions:  # added using https://github.com/step-security/secure-repo

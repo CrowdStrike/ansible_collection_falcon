@@ -3,7 +3,6 @@ name: EDA Linting (tox)
 on:
   push:
     branches: [ main ]
-  # ci.yml calls this workflow on pull requests.
   workflow_call:
 
 permissions:  # added using https://github.com/step-security/secure-repo

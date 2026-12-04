@@ -1,7 +1,5 @@
 ---
-# Build the documentation site and lint the collection docs. pages.yml calls
-# this workflow and publishes the result. ci.yml calls it on each pull request
-# and publishes nothing.
+# Build and lint the collection docs.
 name: Docs
 
 on:
@@ -21,7 +19,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      # Use only the collections that this job installs.
       ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}/collections
       ANSIBLE_COLLECTIONS_SCAN_SYS_PATH: 'false'
     steps:

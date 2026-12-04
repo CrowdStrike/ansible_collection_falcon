@@ -13,7 +13,6 @@ on:
       - 'tests/config.yml'
       - '.github/workflows/ansible-test.yml'
 
-  # ci.yml calls this workflow on pull requests, with the same path filter.
   workflow_call:
 
 permissions:

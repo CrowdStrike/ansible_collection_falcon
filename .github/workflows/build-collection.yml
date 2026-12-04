@@ -1,17 +1,5 @@
 ---
-# Build the collection tarball and check it the way Automation Hub does.
-#
-# Automation Hub imports and lints the built tarball, not the repository. A
-# file that the build leaves out (for example .gitignore) is missing there.
-# v4.15.0 was rejected because .yamllint read .gitignore, and ansible-lint
-# stopped with an error before it checked a rule. galaxy-importer still ends
-# with "Importer processing completed successfully" in that case, so this
-# workflow runs galaxy-importer without its lint step, then runs ansible-lint
-# and yamllint as separate steps in the unpacked tarball. Those steps fail.
-#
-# The tool versions are the versions of the Red Hat partner certification
-# checker. Its reusable workflow cannot run here, because this repository
-# allows only reusable workflows of its own organization.
+# Build the collection tarball and run the import and lint checks on it.
 name: Build collection
 
 on:
@@ -73,11 +61,8 @@ jobs:
           echo "tarball=${tarball}" >> "${GITHUB_OUTPUT}"
           echo "Built ${tarball}"
 
-      - name: Check that the tarball holds only repository files
+      - name: Check that the tarball holds only tracked files
         run: |
-          # A file in the tarball that git does not track was made by the
-          # build or came from the runner. Only MANIFEST.json and FILES.json
-          # are expected.
           extra=$(comm -23 \
             <(tar -tzf dist/*.tar.gz | grep -v '/$' | grep -vE '^(MANIFEST|FILES)\.json$' | sort) \
             <(git -C source ls-files | sort))
@@ -88,11 +73,8 @@ jobs:
           fi
 
       - name: Run galaxy-importer
-        # galaxy-importer writes importer_result.json to the working directory.
         working-directory: ${{ runner.temp }}
         run: |
-          # ansible-lint runs in the next step, because galaxy-importer does
-          # not fail when ansible-lint crashes.
           printf '[galaxy-importer]\nCHECK_REQUIRED_TAGS=True\nRUN_ANSIBLE_LINT=False\n' > "${RUNNER_TEMP}/galaxy-importer.cfg"
           GALAXY_IMPORTER_CONFIG="${RUNNER_TEMP}/galaxy-importer.cfg" \
             python -m galaxy_importer.main "${GITHUB_WORKSPACE}"/dist/*.tar.gz
