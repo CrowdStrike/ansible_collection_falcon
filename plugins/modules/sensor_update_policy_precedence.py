@@ -116,36 +116,18 @@ previous_precedence:
   sample: ["1234567890abcdef1234567890abcdef", "abcdef1234567890abcdef1234567890"]
 """
 
-import traceback
-
-from ansible.module_utils.basic import AnsibleModule, missing_required_lib
+from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.policy_precedence import (
     argspec,
     execute,
 )
-
-FALCONPY_IMPORT_ERROR = None
-try:
-    from falconpy import SensorDownload, SensorUpdatePolicy
-
-    HAS_FALCONPY = True
-except ImportError:
-    HAS_FALCONPY = False
-    FALCONPY_IMPORT_ERROR = traceback.format_exc()
 
 
 def main():
     """Entry point for module execution."""
     module = AnsibleModule(argument_spec=argspec(), supports_check_mode=True)
 
-    if not HAS_FALCONPY:
-        module.fail_json(
-            msg=missing_required_lib("falconpy"), exception=FALCONPY_IMPORT_ERROR
-        )
-
-    execute(
-        module, "sensor update policy", SensorUpdatePolicy, search="query_combined_policies_v2", ccid_class=SensorDownload
-    )
+    execute(module, "sensor update policy", "SensorUpdatePolicy", search="query_combined_policies_v2")
 
 
 if __name__ == "__main__":

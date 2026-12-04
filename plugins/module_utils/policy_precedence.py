@@ -5,15 +5,18 @@
 
 """Shared logic for the *_policy_precedence modules.
 
-A module builds its AnsibleModule from argspec() and calls execute() with its
-FalconPy service class, so every policy type with a precedence API uses the
-same code. run() takes the FalconPy methods as arguments.
+A module builds its AnsibleModule from argspec() and calls execute() with the
+name of its FalconPy service class, so every policy type with a precedence API
+uses the same code. run() takes the FalconPy methods as arguments.
 """
 
 from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import traceback
+
+from ansible.module_utils.basic import missing_required_lib
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args import (
     falconpy_arg_spec,
 )
@@ -21,6 +24,15 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     authenticate,
     check_falconpy_version,
 )
+
+FALCONPY_IMPORT_ERROR = None
+try:
+    import falconpy
+
+    HAS_FALCONPY = True
+except ImportError:
+    HAS_FALCONPY = False
+    FALCONPY_IMPORT_ERROR = traceback.format_exc()
 
 DEFAULT_POLICY_NAME = "platform_default"
 # The largest page that the policy searches accept.
@@ -258,13 +270,14 @@ def run(module, label, search, set_precedence, get_ccid):
     return result
 
 
-def execute(module, label, service_class, *, search, ccid_class):
+def execute(module, label, service_class, *, search):
     """Run a *_policy_precedence module and exit with its result.
 
-    service_class is the FalconPy class of the policy type, search the name
-    of its combined policy search method, and ccid_class FalconPy's
-    SensorDownload, which reads the CID of the credentials in Flight Control.
+    service_class is the name of the FalconPy class of the policy type, and
+    search the name of its combined policy search method.
     """
+    if not HAS_FALCONPY:
+        module.fail_json(msg=missing_required_lib("falconpy"), exception=FALCONPY_IMPORT_ERROR)
     check_falconpy_version(module)
     try:
         # Validate before authenticate(): building the service class logs in.
@@ -272,11 +285,11 @@ def execute(module, label, service_class, *, search, ccid_class):
     except PrecedenceError as error:
         module.fail_json(msg=str(error), changed=False)
 
-    falcon = authenticate(module, service_class)
+    falcon = authenticate(module, getattr(falconpy, service_class))
 
     def get_ccid():
         # Only in Flight Control, so other tenants make no second login and need no Sensor download scope.
-        return authenticate(module, ccid_class).get_sensor_installer_ccid()
+        return authenticate(module, falconpy.SensorDownload).get_sensor_installer_ccid()
 
     try:
         result = run(module, label, getattr(falcon, search), falcon.set_policies_precedence, get_ccid)
