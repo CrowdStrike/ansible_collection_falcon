@@ -2020,7 +2020,7 @@ def record_response_policy(rec, creds):
 
 
 def record_ml_exclusion(rec, creds):
-    """Record the MLExclusions calls used by ml_exclusion_info.
+    """Record the MLExclusions calls used by ml_exclusion_info and ml_exclusion.
 
     The exclusions apply only to one static host group with no hosts, and
     their values are under a test-only folder. The searches use the kwargs of
@@ -2114,6 +2114,54 @@ def record_ml_exclusion(rec, creds):
         rec.call("get_windows", "get_exclusions", falcon.get_exclusions, ids=[windows_id])
         # An exclusion deleted between the search and the get.
         rec.call("get_windows_deleted", "get_exclusions", falcon.get_exclusions, ids=[windows_id, missing_id])
+
+        # ml_exclusion cases, after the info cases so that their fake IDs do
+        # not move. Every create names a test group, except crud_create_global,
+        # which crud_delete_global deletes in the same run.
+        group2_id = "3" * 32
+        if not rec.dry_run:
+            group2_id = resources(groups.create_host_groups(name="%s-mle-hg2" % PREFIX, group_type="static"))[0]["id"]
+        crud_value = "%s/crud/*" % folder
+        crud_body = {"value": crud_value, "excluded_from": ["blocking"], "groups": [group_id], "comment": "Fixture"}
+        created_crud = rec.call("crud_create", "create_exclusions", falcon.create_exclusions, body=crud_body)
+        crud_id = "4" * 32 if rec.dry_run else resources(created_crud)[0]["id"]
+        rec.call("crud_create_duplicate", "create_exclusions", falcon.create_exclusions, body=dict(crud_body))
+        rec.call("crud_create_missing_group", "create_exclusions", falcon.create_exclusions, body={
+            "value": "%s/nogroup/*" % folder, "excluded_from": ["blocking"], "groups": [missing_id],
+        })
+
+        def update(case, **fields):
+            body = {"id": crud_id}
+            body.update(fields)
+            return rec.call(case, "update_exclusions", falcon.update_exclusions, body=body)
+
+        update("crud_update_excluded_from", excluded_from=["blocking", "extraction"])
+        update("crud_update_groups", groups=[group_id, group2_id])
+        update("crud_update_groups_purge", groups=[group2_id])
+        # Global only for the next case: crud_update_from_global sets a test group again.
+        update("crud_update_global", groups=["all"])
+        update("crud_update_from_global", groups=[group_id])
+        crud2_value = "%s/crud2/*" % folder
+        update("crud_update_value", value=crud2_value)
+        # The value of the a/* exclusion of the info cases.
+        update("crud_update_value_clash", value=created[0][0])
+        rec.call("crud_update_missing", "update_exclusions", falcon.update_exclusions, body={
+            "id": missing_id, "value": "%s/m/*" % folder,
+        })
+        rec.call("crud_get_after", "get_exclusions", falcon.get_exclusions, ids=[crud_id])
+        # find_by_value() of the module sends only filter and limit.
+        rec.call(
+            "crud_query_by_value", "query_exclusions", falcon.query_exclusions,
+            filter="value:'%s'" % crud2_value, limit=500,
+        )
+        rec.call("crud_delete", "delete_exclusions", falcon.delete_exclusions, ids=[crud_id], comment="Fixture delete")
+        rec.call("crud_delete_missing", "delete_exclusions", falcon.delete_exclusions, ids=[missing_id])
+
+        created_global = rec.call("crud_create_global", "create_exclusions", falcon.create_exclusions, body={
+            "value": "%s/global/*" % folder, "excluded_from": ["blocking"], "groups": ["all"],
+        })
+        global_id = "5" * 32 if rec.dry_run else resources(created_global)[0]["id"]
+        rec.call("crud_delete_global", "delete_exclusions", falcon.delete_exclusions, ids=[global_id])
     finally:
         cleanup()
 
