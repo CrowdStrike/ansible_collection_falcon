@@ -1,7 +1,7 @@
 # Releasing
 
 1. Each push to `main` updates the release pull request (`chore: release <version>`). It works out the version from the changelog fragments (major for breaking or major changes, minor for minor changes, deprecations or a new plugin, patch for the rest), sets it, and generates the changelog. To update it by hand: `gh workflow run release-pr.yml`.
-2. Merge the release pull request, then publish a GitHub release with the version as its tag.
+2. On the release pull request, approve the CI run (Actions shows it as waiting for approval). When `ci-gate` passes, merge it, then publish a GitHub release with the version as its tag.
 3. The Release artifact workflow attaches `crowdstrike-falcon-<version>.tar.gz` and its `.sha256` file to the release. To run it again: `gh workflow run release-artifact.yml --ref <version>`.
 4. Download and verify the tarball:
 

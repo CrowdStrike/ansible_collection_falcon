@@ -22,7 +22,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      actions: write
       contents: write
       pull-requests: write
     steps:
@@ -85,8 +84,6 @@ jobs:
           else
             gh pr create --base main --head "${BRANCH}" --title "${title}" --body-file "${RUNNER_TEMP}/body.md"
           fi
-          # A push with GITHUB_TOKEN starts no pull_request workflow, so start CI here.
-          gh workflow run ci.yml --ref "${BRANCH}"
 
       - name: Close the release pull request when nothing is pending
         if: ${{ !steps.next.outputs.version }}
