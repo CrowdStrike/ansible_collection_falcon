@@ -1,0 +1,91 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.064355595
+    },
+    "resources": [
+      {
+        "applied_globally": false,
+        "created_by": "api-client-id:fixture-client-4",
+        "created_on": "2026-12-04T16:13:01.42507004Z",
+        "excluded_from": [
+          "blocking",
+          "extraction"
+        ],
+        "groups": [
+          {
+            "created_by": "api-client-id:fixture-client-4",
+            "created_timestamp": "2026-12-04T16:12:56.674093864Z",
+            "description": "",
+            "group_type": "static",
+            "id": "00000000000000000000000000000003",
+            "modified_by": "api-client-id:fixture-client-4",
+            "modified_timestamp": "2026-12-04T16:12:56.674093864Z",
+            "name": "ansible-unit-fixture-mle-hg"
+          }
+        ],
+        "id": "00000000000000000000000000000005",
+        "last_modified": "2026-12-04T16:13:01.42507004Z",
+        "modified_by": "api-client-id:fixture-client-4",
+        "regexp_value": "\\/tmp\\/ansible-unit-fixture-mle\\/B\\/[^/\\\\]*",
+        "value": "/tmp/ansible-unit-fixture-mle/B/*",
+        "value_hash": "00000000000000000000000000000006"
+      },
+      {
+        "applied_globally": false,
+        "created_by": "api-client-id:fixture-client-4",
+        "created_on": "2026-12-04T16:12:58.85015776Z",
+        "excluded_from": [
+          "blocking"
+        ],
+        "groups": [
+          {
+            "created_by": "api-client-id:fixture-client-4",
+            "created_timestamp": "2026-12-04T16:12:56.674093864Z",
+            "description": "",
+            "group_type": "static",
+            "id": "00000000000000000000000000000003",
+            "modified_by": "api-client-id:fixture-client-4",
+            "modified_timestamp": "2026-12-04T16:12:56.674093864Z",
+            "name": "ansible-unit-fixture-mle-hg"
+          }
+        ],
+        "id": "00000000000000000000000000000001",
+        "last_modified": "2026-12-04T16:12:58.85015776Z",
+        "modified_by": "api-client-id:fixture-client-4",
+        "regexp_value": "\\/tmp\\/ansible-unit-fixture-mle\\/a\\/[^/\\\\]*",
+        "value": "/tmp/ansible-unit-fixture-mle/a/*",
+        "value_hash": "00000000000000000000000000000002"
+      },
+      {
+        "applied_globally": false,
+        "created_by": "api-client-id:fixture-client-4",
+        "created_on": "2026-12-04T16:13:04.151716745Z",
+        "excluded_from": [
+          "extraction"
+        ],
+        "groups": [
+          {
+            "created_by": "api-client-id:fixture-client-4",
+            "created_timestamp": "2026-12-04T16:12:56.674093864Z",
+            "description": "",
+            "group_type": "static",
+            "id": "00000000000000000000000000000003",
+            "modified_by": "api-client-id:fixture-client-4",
+            "modified_timestamp": "2026-12-04T16:12:56.674093864Z",
+            "name": "ansible-unit-fixture-mle-hg"
+          }
+        ],
+        "id": "00000000000000000000000000000007",
+        "last_modified": "2026-12-04T16:13:04.151716745Z",
+        "modified_by": "api-client-id:fixture-client-4",
+        "regexp_value": "\\/tmp\\/ansible-unit-fixture-mle\\/c\\/.*",
+        "value": "/tmp/ansible-unit-fixture-mle/c/**",
+        "value_hash": "00000000000000000000000000000008"
+      }
+    ]
+  },
+  "method": "get_exclusions",
+  "status_code": 200
+}
