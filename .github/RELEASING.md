@@ -1,14 +1,7 @@
 # Releasing
 
-1. On a release branch, set the version and generate the changelog:
-
-   ```shell
-   python3 tests/release_version.py set <version>
-   uv run antsibull-changelog release
-   ```
-
-   Open a pull request with the changes.
-2. Merge the release pull request, then publish a GitHub release with the version as its tag, for example `4.16.0`.
+1. Each push to `main` updates the release pull request (`chore: release <version>`). It works out the version from the changelog fragments (major for breaking or major changes, minor for minor changes, deprecations or a new plugin, patch for the rest), sets it, and generates the changelog. To update it by hand: `gh workflow run release-pr.yml`.
+2. Merge the release pull request, then publish a GitHub release with the version as its tag.
 3. The Release artifact workflow attaches `crowdstrike-falcon-<version>.tar.gz` and its `.sha256` file to the release. To run it again: `gh workflow run release-artifact.yml --ref <version>`.
 4. Download and verify the tarball:
 
@@ -24,3 +17,5 @@
    ansible-galaxy collection publish crowdstrike-falcon-<version>.tar.gz --server release_galaxy
    ansible-galaxy collection publish crowdstrike-falcon-<version>.tar.gz --server automation_hub
    ```
+
+To prepare a release by hand, run `python3 tests/release_version.py set <version>` and `antsibull-changelog release`.

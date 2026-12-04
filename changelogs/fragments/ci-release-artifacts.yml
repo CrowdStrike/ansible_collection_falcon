@@ -1,4 +1,4 @@
 ---
 trivial:
-  - CI - build and check the collection tarball and the docs on each pull request, add a script that sets the collection version in each file and a CI check that they match, and add a ``ci-gate`` check.
+  - CI - build and check the collection tarball and the docs on each pull request, add a script that sets the collection version in each file and a CI check that they match, add a ``ci-gate`` check, and open a release pull request with the next version from the changelog fragments.
   - release artifact workflow - attach the checked tarball to each published GitHub release.
