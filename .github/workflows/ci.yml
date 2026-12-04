@@ -69,7 +69,7 @@ jobs:
           persist-credentials: false
 
       - name: Check the versions
-        run: python3 tests/check_versions.py
+        run: python3 tests/release_version.py check
 
   build:
     uses: ./.github/workflows/build-collection.yml

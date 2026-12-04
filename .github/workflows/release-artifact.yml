@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
 
       - name: Check the versions
-        run: python3 tests/check_versions.py --tag "${TAG}"
+        run: python3 tests/release_version.py check --tag "${TAG}"
 
   build:
     needs: versions

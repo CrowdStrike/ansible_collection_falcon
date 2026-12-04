@@ -1,6 +1,13 @@
 # Releasing
 
-1. Set the new version in `galaxy.yml`, `plugins/module_utils/version.py` and `extensions/eda/plugins/event_source/eventstream.py`, and generate the changelog. Check the versions with `python3 tests/check_versions.py`.
+1. On a release branch, set the version and generate the changelog:
+
+   ```shell
+   python3 tests/release_version.py set <version>
+   uv run antsibull-changelog release
+   ```
+
+   Open a pull request with the changes.
 2. Merge the release pull request, then publish a GitHub release with the version as its tag, for example `4.16.0`.
 3. The Release artifact workflow attaches `crowdstrike-falcon-<version>.tar.gz` and its `.sha256` file to the release. To run it again: `gh workflow run release-artifact.yml --ref <version>`.
 4. Download and verify the tarball:
