@@ -1,0 +1,39 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 2.431365989
+    },
+    "resources": [
+      {
+        "applied_globally": false,
+        "created_by": "api-client-id:fixture-client-4",
+        "created_on": "2026-12-04T20:24:04.484107127Z",
+        "excluded_from": [
+          "blocking",
+          "extraction"
+        ],
+        "groups": [
+          {
+            "created_by": "api-client-id:fixture-client-4",
+            "created_timestamp": "2026-12-04T20:23:44.927494713Z",
+            "description": "",
+            "group_type": "static",
+            "id": "00000000000000000000000000000003",
+            "modified_by": "api-client-id:fixture-client-4",
+            "modified_timestamp": "2026-12-04T20:23:44.927494713Z",
+            "name": "ansible-unit-fixture-mle-hg"
+          }
+        ],
+        "id": "00000000000000000000000000000012",
+        "last_modified": "2026-12-04T20:24:07.598505744Z",
+        "modified_by": "api-client-id:fixture-client-4",
+        "regexp_value": "\\/tmp\\/ansible-unit-fixture-mle\\/crud\\/[^/\\\\]*",
+        "value": "/tmp/ansible-unit-fixture-mle/crud/*",
+        "value_hash": "00000000000000000000000000000013"
+      }
+    ]
+  },
+  "method": "update_exclusions",
+  "status_code": 200
+}

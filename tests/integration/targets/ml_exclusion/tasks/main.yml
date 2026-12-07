@@ -1,0 +1,667 @@
+---
+# Integration tests for the ml_exclusion module
+#
+# Requirements:
+#   FALCON_CLIENT_ID     - API client ID
+#   FALCON_CLIENT_SECRET - API client secret
+#   FALCON_CLOUD         - Falcon cloud region (optional, defaults to us-1)
+#
+# API scopes: Machine Learning Exclusions [READ, WRITE], Host Groups [READ, WRITE]
+#
+# The test creates two static host groups with no hosts (<prefix>-hg1 and
+# <prefix>-hg2) and ML exclusions whose values are under /tmp/<prefix>/. It
+# creates, updates and deletes the exclusions, runs the module examples,
+# check mode and a second run of each change. Each change is read back with
+# ml_exclusion_info. It does not change any other exclusion or host group.
+#
+# Global exclusions apply to every host of the tenant. Only two parts of the
+# test make an exclusion global, each in its own block with its own cleanup:
+# one short create and delete of /tmp/<prefix>/global/*, and the change of
+# the main exclusion to global and back.
+#
+# Cleanup: the always section searches with filter "value:*'*<prefix>*'",
+# which matches values that contain the prefix (case-sensitive, so the
+# prefix is lowercase). It keeps only the values under /tmp/<prefix>/ and
+# deletes each exclusion by ID. Deleting a host group also deletes the
+# exclusions that apply only to it, so the exclusions are deleted first. The
+# host groups are found with filter "name:*'<prefix>*'", as in the
+# host_group target, and deleted by ID.
+
+- name: Gather minimal facts for timestamp
+  ansible.builtin.setup:
+    gather_subset:
+      - date_time
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: Set the test prefix
+  ansible.builtin.set_fact:
+    mle_prefix: "ansible-int-mle-{{ ansible_facts.date_time.iso8601_basic_short | lower }}"
+    mle_missing_id: "ffffffffffffffffffffffffffffffff"
+
+- name: Set the test names and values
+  ansible.builtin.set_fact:
+    mle_root: "/tmp/{{ mle_prefix }}/"
+    mle_hg1_name: "{{ mle_prefix }}-hg1"
+    mle_hg2_name: "{{ mle_prefix }}-hg2"
+    mle_value: "/tmp/{{ mle_prefix }}/bin/*"
+    mle_new_value: "/tmp/{{ mle_prefix }}/sbin/*"
+    mle_other_value: "/tmp/{{ mle_prefix }}/other/*"
+    mle_nogroup_value: "/tmp/{{ mle_prefix }}/nogroup/*"
+    mle_global_value: "/tmp/{{ mle_prefix }}/global/*"
+
+- name: Run the ml_exclusion lifecycle
+  block:
+    # ---- Host groups ----
+    - name: "HOST GROUPS | Create the first static host group"
+      crowdstrike.falcon.host_group:
+        name: "{{ mle_hg1_name }}"
+        description: "Ansible integration test"
+      register: mle_hg1
+
+    - name: "HOST GROUPS | Create the second static host group"
+      crowdstrike.falcon.host_group:
+        name: "{{ mle_hg2_name }}"
+        description: "Ansible integration test"
+      register: mle_hg2
+
+    - name: "HOST GROUPS | Save the host group IDs"
+      ansible.builtin.set_fact:
+        mle_hg1_id: "{{ mle_hg1.host_group.id | lower }}"
+        mle_hg2_id: "{{ mle_hg2.host_group.id | lower }}"
+
+    # ---- Create with no group ----
+    # The API makes an exclusion with no groups global, so the module refuses it.
+    - name: "CREATE | Create an exclusion with no host groups"
+      crowdstrike.falcon.ml_exclusion:
+        value: "{{ mle_nogroup_value }}"
+        excluded_from:
+          - blocking
+      register: mle_nogroup
+      ignore_errors: true
+
+    - name: "CREATE | Search for the exclusion with no host groups"
+      crowdstrike.falcon.ml_exclusion_info:
+        value: "{{ mle_nogroup_value }}"
+      register: mle_nogroup_info
+
+    - name: "CREATE | Verify that the module refused the create with no host groups"
+      ansible.builtin.assert:
+        that:
+          - mle_nogroup is failed
+          - mle_nogroup is not changed
+          - "'host_groups' in mle_nogroup.msg"
+          - "'apply_globally' in mle_nogroup.msg"
+          - mle_nogroup_info.ml_exclusions | length == 0
+        fail_msg: "A create with no host groups was not refused, or it made an exclusion"
+
+    # ---- Create ----
+    - name: "CREATE | Create the exclusion in check mode"
+      crowdstrike.falcon.ml_exclusion:
+        value: "{{ mle_value }}"
+        excluded_from:
+          - blocking
+          - extraction
+        host_groups:
+          - "{{ mle_hg1_id }}"
+      check_mode: true
+      register: mle_create_check
+
+    - name: "CREATE | Search for the exclusion after check mode"
+      crowdstrike.falcon.ml_exclusion_info:
+        value: "{{ mle_value }}"
+      register: mle_create_check_info
+
+    - name: "CREATE | Verify that check mode predicted a change and created nothing"
+      ansible.builtin.assert:
+        that:
+          - mle_create_check is changed
+          - mle_create_check_info.ml_exclusions | length == 0
+        fail_msg: "Check mode did not predict the create or created the exclusion"
+
+    # The example values are replaced with the value and the first host group of this run.
+    - name: "EXAMPLE | Create a machine learning exclusion on host groups"
+      crowdstrike.falcon.ml_exclusion:
+        value: "{{ mle_value }}"
+        excluded_from:
+          - blocking
+          - extraction
+        host_groups:
+          - "{{ mle_hg1_id }}"
+        comment: "Managed by Ansible"
+      diff: true
+      register: mle_create
+
+    - name: "CREATE | Save the exclusion ID"
+      ansible.builtin.set_fact:
+        mle_id: "{{ mle_create.ml_exclusion.id }}"
+
+    - name: "CREATE | Read the exclusion"
+      crowdstrike.falcon.ml_exclusion_info:
+        ids:
+          - "{{ mle_id }}"
+      register: mle_create_info
+
+    # The API does not return the comment, so the test does not check it.
+    - name: "CREATE | Verify the new exclusion and the diff"
+      ansible.builtin.assert:
+        that:
+          - mle_create is changed
+          - mle_create.diff.before == {}
+          - mle_create.diff.after.value == mle_value
+          - mle_create_info.ml_exclusions | length == 1
+          - mle_create_info.ml_exclusions[0].value == mle_value
+          - mle_create_info.ml_exclusions[0].excluded_from | sort == ['blocking', 'extraction']
+          - mle_create_info.ml_exclusions[0].groups | map(attribute='id') | map('lower') | list == [mle_hg1_id]
+          - not mle_create_info.ml_exclusions[0].applied_globally
+        fail_msg: "The created exclusion does not have the wanted values"
+
+    - name: "CREATE | Create the exclusion again"
+      crowdstrike.falcon.ml_exclusion:
+        value: "{{ mle_value }}"
+        excluded_from:
+          - blocking
+          - extraction
+        host_groups:
+          - "{{ mle_hg1_id }}"
+        comment: "Managed by Ansible"
+      register: mle_create_again
+
+    - name: "CREATE | Verify that the second run changed nothing"
+      ansible.builtin.assert:
+        that:
+          - mle_create_again is not changed
+          - mle_create_again.ml_exclusion.id == mle_id
+        fail_msg: "The second create was not idempotent"
+
+    # ---- Update excluded_from ----
+    - name: "UPDATE | Change excluded_from in check mode"
+      crowdstrike.falcon.ml_exclusion:
+        value: "{{ mle_value }}"
+        excluded_from:
+          - blocking
+      check_mode: true
+      register: mle_excl_check
+
+    - name: "UPDATE | Read the exclusion after check mode"
+      crowdstrike.falcon.ml_exclusion_info:
+        ids:
+          - "{{ mle_id }}"
+      register: mle_excl_check_info
+
+    - name: "UPDATE | Verify that check mode predicted a change and changed nothing"
+      ansible.builtin.assert:
+        that:
+          - mle_excl_check is changed
+          - mle_excl_check_info.ml_exclusions[0].excluded_from | sort == ['blocking', 'extraction']
+        fail_msg: "Check mode did not predict the update or changed the exclusion"
+
+    - name: "UPDATE | Change excluded_from"
+      crowdstrike.falcon.ml_exclusion:
+        value: "{{ mle_value }}"
+        excluded_from:
+          - blocking
+      diff: true
+      register: mle_excl
+
+    - name: "UPDATE | Read the exclusion after the excluded_from change"
+      crowdstrike.falcon.ml_exclusion_info:
+        ids:
+          - "{{ mle_id }}"
+      register: mle_excl_info
+
+    - name: "UPDATE | Verify the excluded_from change"
+      ansible.builtin.assert:
+        that:
+          - mle_excl is changed
+          - mle_excl.diff.before.excluded_from == ['blocking', 'extraction']
+          - mle_excl.diff.after.excluded_from == ['blocking']
+          - mle_excl_info.ml_exclusions[0].excluded_from == ['blocking']
+          - mle_excl_info.ml_exclusions[0].groups | map(attribute='id') | map('lower') | list == [mle_hg1_id]
+        fail_msg: "The excluded_from change did not apply"
+
+    - name: "UPDATE | Change excluded_from again"
+      crowdstrike.falcon.ml_exclusion:
+        value: "{{ mle_value }}"
+        excluded_from:
+          - blocking
+      register: mle_excl_again
+
+    - name: "UPDATE | Verify that the second excluded_from run changed nothing"
+      ansible.builtin.assert:
+        that:
+          - mle_excl_again is not changed
+        fail_msg: "The second excluded_from change was not idempotent"
+
+    # ---- Host groups of the exclusion ----
+    # The example group is replaced with the second host group of this run.
+    - name: "EXAMPLE | Add a host group to the exclusion"
+      crowdstrike.falcon.ml_exclusion:
+        value: "{{ mle_value }}"
+        host_groups:
+          - "{{ mle_hg2_id }}"
+      register: mle_add
+
+    - name: "GROUPS | Read the exclusion after the added group"
+      crowdstrike.falcon.ml_exclusion_info:
+        ids:
+          - "{{ mle_id }}"
+      register: mle_add_info
+
+    - name: "GROUPS | Verify that the exclusion has both host groups"
+      ansible.builtin.assert:
+        that:
+          - mle_add is changed
+          - mle_add_info.ml_exclusions[0].groups | map(attribute='id') | map('lower') | sort == [mle_hg1_id, mle_hg2_id] | sort
+          - not mle_add_info.ml_exclusions[0].applied_globally
+        fail_msg: "The added host group did not apply, or the first group was removed"
+
+    - name: "GROUPS | Add the same host group again"
+      crowdstrike.falcon.ml_exclusion:
+        value: "{{ mle_value }}"
+        host_groups:
+          - "{{ mle_hg2_id }}"
+      register: mle_add_again
+
+    - name: "GROUPS | Verify that the second add changed nothing"
+      ansible.builtin.assert:
+        that:
+          - mle_add_again is not changed
+        fail_msg: "The second add of a host group was not idempotent"
+
+    # The example group is replaced with the second host group of this run.
+    - name: "EXAMPLE | Set the host groups of the exclusion exactly"
+      crowdstrike.falcon.ml_exclusion:
+        value: "{{ mle_value }}"
+        host_groups:
+          - "{{ mle_hg2_id }}"
+        purge_host_groups: true
+      register: mle_purge
+
+    - name: "GROUPS | Read the exclusion after the purge"
+      crowdstrike.falcon.ml_exclusion_info:
+        ids:
+          - "{{ mle_id }}"
+      register: mle_purge_info
+
+    - name: "GROUPS | Verify that only the second host group is left"
+      ansible.builtin.assert:
+        that:
+          - mle_purge is changed
+          - mle_purge_info.ml_exclusions[0].groups | map(attribute='id') | map('lower') | list == [mle_hg2_id]
+        fail_msg: "The purge did not set the host groups exactly"
+
+    - name: "GROUPS | Set the host groups exactly again"
+      crowdstrike.falcon.ml_exclusion:
+        value: "{{ mle_value }}"
+        host_groups:
+          - "{{ mle_hg2_id }}"
+        purge_host_groups: true
+      register: mle_purge_again
+
+    - name: "GROUPS | Verify that the second purge changed nothing"
+      ansible.builtin.assert:
+        that:
+          - mle_purge_again is not changed
+        fail_msg: "The second purge was not idempotent"
+
+    # ---- Global and back ----
+    # The exclusion is global only inside this block. The always section puts
+    # it back on the first host group, or deletes it when that fails.
+    - name: "GLOBAL | Change the exclusion to global and back"
+      block:
+        - name: "EXAMPLE | Apply the exclusion to all hosts"
+          crowdstrike.falcon.ml_exclusion:
+            value: "{{ mle_value }}"
+            apply_globally: true
+          register: mle_global
+
+        - name: "GLOBAL | Read the exclusion after the change to global"
+          crowdstrike.falcon.ml_exclusion_info:
+            ids:
+              - "{{ mle_id }}"
+          register: mle_global_info
+
+        - name: "GLOBAL | Verify that the exclusion is global"
+          ansible.builtin.assert:
+            that:
+              - mle_global is changed
+              - mle_global_info.ml_exclusions[0].applied_globally
+              - mle_global_info.ml_exclusions[0].groups | length == 0
+            fail_msg: "The exclusion did not become global"
+
+        - name: "GLOBAL | Apply the exclusion to all hosts again"
+          crowdstrike.falcon.ml_exclusion:
+            value: "{{ mle_value }}"
+            apply_globally: true
+          register: mle_global_again
+
+        - name: "GLOBAL | Verify that the second global run changed nothing"
+          ansible.builtin.assert:
+            that:
+              - mle_global_again is not changed
+            fail_msg: "The second change to global was not idempotent"
+
+        # The refusal needs a global exclusion, so it runs before the change back.
+        - name: "GLOBAL | Leave global with apply_globally false and no host groups"
+          crowdstrike.falcon.ml_exclusion:
+            value: "{{ mle_value }}"
+            apply_globally: false
+          register: mle_leave_nogroups
+          ignore_errors: true
+
+        - name: "GLOBAL | Leave global with host groups and no purge"
+          crowdstrike.falcon.ml_exclusion:
+            value: "{{ mle_value }}"
+            apply_globally: false
+            host_groups:
+              - "{{ mle_hg1_id }}"
+          register: mle_leave_nopurge
+          ignore_errors: true
+
+        - name: "GLOBAL | Read the exclusion after the refused changes"
+          crowdstrike.falcon.ml_exclusion_info:
+            ids:
+              - "{{ mle_id }}"
+          register: mle_leave_info
+
+        - name: "GLOBAL | Verify that the module refused to leave global without purge"
+          ansible.builtin.assert:
+            that:
+              - mle_leave_nogroups is failed
+              - mle_leave_nogroups is not changed
+              - "'purge_host_groups' in mle_leave_nogroups.msg"
+              - mle_leave_nopurge is failed
+              - mle_leave_nopurge is not changed
+              - "'purge_host_groups' in mle_leave_nopurge.msg"
+              - mle_leave_info.ml_exclusions[0].applied_globally
+            fail_msg: "The module did not refuse to leave global without purge, or changed the exclusion"
+
+        - name: "GLOBAL | Change the exclusion back to the first host group"
+          crowdstrike.falcon.ml_exclusion:
+            value: "{{ mle_value }}"
+            apply_globally: false
+            host_groups:
+              - "{{ mle_hg1_id }}"
+            purge_host_groups: true
+          register: mle_back
+
+        - name: "GLOBAL | Read the exclusion after the change back"
+          crowdstrike.falcon.ml_exclusion_info:
+            ids:
+              - "{{ mle_id }}"
+          register: mle_back_info
+
+        - name: "GLOBAL | Verify that the exclusion is on the first host group again"
+          ansible.builtin.assert:
+            that:
+              - mle_back is changed
+              - not mle_back_info.ml_exclusions[0].applied_globally
+              - mle_back_info.ml_exclusions[0].groups | map(attribute='id') | map('lower') | list == [mle_hg1_id]
+            fail_msg: "The exclusion did not go back to the first host group"
+
+      always:
+        - name: "GLOBAL CLEANUP | Read the exclusion"
+          crowdstrike.falcon.ml_exclusion_info:
+            ids:
+              - "{{ mle_id }}"
+          register: mle_global_cleanup_info
+          failed_when: false
+
+        - name: "GLOBAL CLEANUP | Delete the exclusion by ID when it is still global"
+          crowdstrike.falcon.ml_exclusion:
+            ml_exclusion_id: "{{ mle_id }}"
+            state: absent
+          when: >-
+            mle_global_cleanup_info.ml_exclusions | default([])
+            | selectattr('applied_globally') | list | length > 0
+          failed_when: false
+
+    # ---- Value by ID ----
+    # The example ID and value are replaced with the exclusion and a value of this run.
+    - name: "EXAMPLE | Change the value of an exclusion by ID"
+      crowdstrike.falcon.ml_exclusion:
+        ml_exclusion_id: "{{ mle_id }}"
+        value: "{{ mle_new_value }}"
+      register: mle_rename
+
+    - name: "VALUE | Read the exclusion after the value change"
+      crowdstrike.falcon.ml_exclusion_info:
+        ids:
+          - "{{ mle_id }}"
+      register: mle_rename_info
+
+    - name: "VALUE | Verify the value change"
+      ansible.builtin.assert:
+        that:
+          - mle_rename is changed
+          - mle_rename_info.ml_exclusions[0].value == mle_new_value
+          - mle_rename_info.ml_exclusions[0].groups | map(attribute='id') | map('lower') | list == [mle_hg1_id]
+        fail_msg: "The value change by ID did not apply"
+
+    - name: "VALUE | Change the value by ID again"
+      crowdstrike.falcon.ml_exclusion:
+        ml_exclusion_id: "{{ mle_id }}"
+        value: "{{ mle_new_value }}"
+      register: mle_rename_again
+
+    - name: "VALUE | Verify that the second value change changed nothing"
+      ansible.builtin.assert:
+        that:
+          - mle_rename_again is not changed
+        fail_msg: "The second value change was not idempotent"
+
+    # ---- Value clash ----
+    - name: "CLASH | Create a second exclusion"
+      crowdstrike.falcon.ml_exclusion:
+        value: "{{ mle_other_value }}"
+        excluded_from:
+          - blocking
+        host_groups:
+          - "{{ mle_hg1_id }}"
+      register: mle_other
+
+    - name: "CLASH | Change the second exclusion to the value of the first"
+      crowdstrike.falcon.ml_exclusion:
+        ml_exclusion_id: "{{ mle_other.ml_exclusion.id }}"
+        value: "{{ mle_new_value }}"
+      register: mle_clash
+      ignore_errors: true
+
+    - name: "CLASH | Read the second exclusion after the clash"
+      crowdstrike.falcon.ml_exclusion_info:
+        ids:
+          - "{{ mle_other.ml_exclusion.id }}"
+      register: mle_clash_info
+
+    # The update was sent, so the failure reports changed.
+    - name: "CLASH | Verify that the value clash failed with the API message"
+      ansible.builtin.assert:
+        that:
+          - mle_other is changed
+          - mle_clash is failed
+          - mle_clash is changed
+          - "'already exists' in mle_clash.msg"
+          - mle_clash_info.ml_exclusions[0].value == mle_other_value
+        fail_msg: "The value clash did not fail with the API message, or changed the second exclusion"
+
+    # ---- Delete ----
+    # The example value is replaced with the current value of the first exclusion.
+    - name: "EXAMPLE | Delete the exclusion by value"
+      crowdstrike.falcon.ml_exclusion:
+        value: "{{ mle_new_value }}"
+        state: absent
+      register: mle_delete
+
+    - name: "DELETE | Search for the exclusion after the delete"
+      crowdstrike.falcon.ml_exclusion_info:
+        value: "{{ mle_new_value }}"
+      register: mle_delete_info
+
+    - name: "DELETE | Verify the delete by value"
+      ansible.builtin.assert:
+        that:
+          - mle_delete is changed
+          - mle_delete_info.ml_exclusions | length == 0
+        fail_msg: "The delete by value did not delete the exclusion"
+
+    # A delete uses no create options, so the module does not check them.
+    - name: "DELETE | Delete the exclusion by value again, with an empty host_groups"
+      crowdstrike.falcon.ml_exclusion:
+        value: "{{ mle_new_value }}"
+        host_groups: []
+        state: absent
+      register: mle_delete_again
+
+    - name: "DELETE | Verify that the second delete changed nothing"
+      ansible.builtin.assert:
+        that:
+          - mle_delete_again is not changed
+        fail_msg: "The second delete was not idempotent"
+
+    # The example ID is replaced with the second exclusion of this run.
+    - name: "EXAMPLE | Delete an exclusion by ID"
+      crowdstrike.falcon.ml_exclusion:
+        ml_exclusion_id: "{{ mle_other.ml_exclusion.id }}"
+        state: absent
+      register: mle_delete_id
+
+    - name: "DELETE | Search for the second exclusion after the delete"
+      crowdstrike.falcon.ml_exclusion_info:
+        value: "{{ mle_other_value }}"
+      register: mle_delete_id_info
+
+    - name: "DELETE | Delete a missing ID, with create options that a create refuses"
+      crowdstrike.falcon.ml_exclusion:
+        ml_exclusion_id: "{{ mle_missing_id }}"
+        host_groups:
+          - all
+        apply_globally: true
+        excluded_from: []
+        state: absent
+      register: mle_delete_missing
+
+    - name: "DELETE | Verify the delete by ID and the delete of a missing ID"
+      ansible.builtin.assert:
+        that:
+          - mle_delete_id is changed
+          - mle_delete_id_info.ml_exclusions | length == 0
+          - mle_delete_missing is not changed
+        fail_msg: "The delete by ID failed, or a missing ID was a change"
+
+    # ---- Short global create ----
+    # A global exclusion applies to every host, so it lives only in this block.
+    - name: "GLOBAL CREATE | Create and delete a global exclusion"
+      block:
+        - name: "GLOBAL CREATE | Create a global exclusion"
+          crowdstrike.falcon.ml_exclusion:
+            value: "{{ mle_global_value }}"
+            excluded_from:
+              - blocking
+            apply_globally: true
+          register: mle_gcreate
+
+        - name: "GLOBAL CREATE | Read the global exclusion"
+          crowdstrike.falcon.ml_exclusion_info:
+            ids:
+              - "{{ mle_gcreate.ml_exclusion.id }}"
+          register: mle_gcreate_info
+
+        - name: "GLOBAL CREATE | Delete the global exclusion by ID"
+          crowdstrike.falcon.ml_exclusion:
+            ml_exclusion_id: "{{ mle_gcreate.ml_exclusion.id }}"
+            state: absent
+          register: mle_gdelete
+
+        - name: "GLOBAL CREATE | Search for the global exclusion after the delete"
+          crowdstrike.falcon.ml_exclusion_info:
+            value: "{{ mle_global_value }}"
+          register: mle_gdelete_info
+
+        - name: "GLOBAL CREATE | Verify the global create and delete"
+          ansible.builtin.assert:
+            that:
+              - mle_gcreate is changed
+              - mle_gcreate_info.ml_exclusions[0].value == mle_global_value
+              - mle_gcreate_info.ml_exclusions[0].applied_globally
+              - mle_gcreate_info.ml_exclusions[0].groups | length == 0
+              - mle_gdelete is changed
+              - mle_gdelete_info.ml_exclusions | length == 0
+            fail_msg: "The global exclusion was not created or not deleted"
+
+      always:
+        - name: "GLOBAL CREATE CLEANUP | Delete the global exclusion by ID"
+          crowdstrike.falcon.ml_exclusion:
+            ml_exclusion_id: "{{ mle_gcreate.ml_exclusion.id }}"
+            state: absent
+          when: mle_gcreate.ml_exclusion.id is defined
+          failed_when: false
+
+        - name: "GLOBAL CREATE CLEANUP | Delete the global exclusion by value"
+          crowdstrike.falcon.ml_exclusion:
+            value: "{{ mle_global_value }}"
+            state: absent
+          failed_when: false
+
+  always:
+    # Exclusions first: deleting a host group also deletes its exclusions.
+    - name: "CLEANUP | Find the exclusions of this run"
+      crowdstrike.falcon.ml_exclusion_info:
+        filter: "value:*'*{{ mle_prefix }}*'"
+      register: mle_cleanup_info
+      failed_when: false
+
+    - name: "CLEANUP | Delete each exclusion of this run by ID"
+      crowdstrike.falcon.ml_exclusion:
+        ml_exclusion_id: "{{ item.id }}"
+        state: absent
+      loop: "{{ mle_cleanup_info.ml_exclusions | default([]) | selectattr('value', 'match', '^' ~ (mle_root | regex_escape)) | list }}"
+      loop_control:
+        label: "{{ item.id }}"
+      failed_when: false
+
+    - name: "CLEANUP | Find the exclusions of this run again"
+      crowdstrike.falcon.ml_exclusion_info:
+        filter: "value:*'*{{ mle_prefix }}*'"
+      register: mle_cleanup_left
+
+    - name: "CLEANUP | Verify that no exclusion of this run is left"
+      vars:
+        mle_left: "{{ mle_cleanup_left.ml_exclusions | default([]) | selectattr('value', 'match', '^' ~ (mle_root | regex_escape)) | list }}"
+      ansible.builtin.assert:
+        that:
+          - mle_left | length == 0
+        fail_msg: "Exclusions of this run are left: {{ mle_left | map(attribute='id') | join(', ') }}"
+
+    - name: "CLEANUP | Find the host groups of this run"
+      crowdstrike.falcon.host_group_info:
+        filter: "name:*'{{ mle_prefix }}*'"
+      register: mle_hg_cleanup_info
+      failed_when: false
+
+    - name: "CLEANUP | Delete each host group of this run by ID"
+      crowdstrike.falcon.host_group:
+        host_group: "{{ item.id }}"
+        state: absent
+      loop: "{{ mle_hg_cleanup_info.host_groups | default([]) | selectattr('name', 'match', '^' ~ (mle_prefix | regex_escape)) | list }}"
+      loop_control:
+        label: "{{ item.id }}"
+      failed_when: false
+
+    - name: "CLEANUP | Find the host groups of this run again"
+      crowdstrike.falcon.host_group_info:
+        filter: "name:*'{{ mle_prefix }}*'"
+      register: mle_hg_cleanup_left
+
+    - name: "CLEANUP | Verify that no host group of this run is left"
+      vars:
+        mle_hg_left: "{{ mle_hg_cleanup_left.host_groups | default([]) | selectattr('name', 'match', '^' ~ (mle_prefix | regex_escape)) | list }}"
+      ansible.builtin.assert:
+        that:
+          - mle_hg_left | length == 0
+        fail_msg: "Host groups of this run are left: {{ mle_hg_left | map(attribute='id') | join(', ') }}"

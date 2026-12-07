@@ -1,0 +1,430 @@
+---
+# Integration tests for the ml_exclusion_info module
+#
+# Requirements:
+#   FALCON_CLIENT_ID     - API client ID
+#   FALCON_CLIENT_SECRET - API client secret
+#   FALCON_CLOUD         - Falcon cloud region (optional, defaults to us-1)
+#
+# API scopes: Machine Learning Exclusions [READ]
+#
+# The test only reads. It changes nothing in the tenant and makes no objects,
+# so it has no cleanup. Other runs can make and delete ML exclusions while this
+# test runs, so the checks never compare a search with an earlier read of all
+# exclusions. Each check uses one exclusion of the first read that no test run
+# made (its value has no "ansible-"), and the values that the same search
+# returned. When the tenant has no such exclusion, the checks that need it are
+# skipped. Exclusion data is tenant data, so the tasks that return it use
+# no_log and the asserts use quiet. The prefix is only used for values that
+# must not exist.
+
+- name: Gather minimal facts for timestamp
+  ansible.builtin.setup:
+    gather_subset:
+      - date_time
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: Set test variables
+  ansible.builtin.set_fact:
+    mle_prefix: "ansible-int-mle-{{ ansible_facts.date_time.iso8601_basic_short | lower }}"
+    mle_missing_id: "ffffffffffffffffffffffffffffffff"
+    mle_keys:
+      - id
+      - value
+      - excluded_from
+      - groups
+      - applied_globally
+    mle_sorts:
+      - value.asc
+      - value.desc
+      - created_on.asc
+      - created_on.desc
+      - last_modified.asc
+      - last_modified.desc
+
+- name: Run read-only ML exclusion tests
+  block:
+    # =====================================================================
+    # Phase 1: all exclusions
+    # =====================================================================
+
+    - name: "EXAMPLE | Get all machine learning exclusions"
+      crowdstrike.falcon.ml_exclusion_info:
+      register: mle_all_info
+      no_log: true
+
+    - name: "READ | Keep the exclusions that no test run made"
+      ansible.builtin.set_fact:
+        mle_all: "{{ mle_all_info.ml_exclusions }}"
+        # Other runs delete their exclusions, and a quote or a backslash
+        # needs an FQL escape in the filters below.
+        mle_candidates: "{{ mle_all_info.ml_exclusions | rejectattr('value', 'search', mle_skip_regex) | list }}"
+      vars:
+        mle_skip_regex: "ansible-|'|\\\\"
+      no_log: true
+
+    - name: "READ | Keep one exclusion for the later checks"
+      ansible.builtin.set_fact:
+        mle_has_item: "{{ mle_candidates | length > 0 }}"
+        mle_item: "{{ mle_candidates | first | default({}) }}"
+      no_log: true
+
+    - name: "READ | Verify that the result is a list of exclusions with unique IDs"
+      ansible.builtin.assert:
+        that:
+          - mle_all_info is not changed
+          - mle_all_info.ml_exclusions | type_debug == 'list'
+          - mle_all | map(attribute='id') | unique | length == mle_all | length
+        fail_msg: "Get all did not return a list of exclusions with unique IDs"
+        quiet: true
+
+    - name: "READ | Verify that each exclusion has every documented key"
+      ansible.builtin.assert:
+        that:
+          - mle_all | selectattr(item, 'defined') | list | length == mle_all | length
+        fail_msg: "An exclusion has no '{{ item }}' key"
+        quiet: true
+      loop: "{{ mle_keys }}"
+
+    - name: "READ | Verify the types of the main keys"
+      ansible.builtin.assert:
+        that:
+          - mle_all | map(attribute='applied_globally') | map('type_debug') | reject('equalto', 'bool') | list == []
+          - mle_all | map(attribute='excluded_from') | map('type_debug') | reject('equalto', 'list') | list == []
+          - mle_all | map(attribute='groups') | map('type_debug') | reject('equalto', 'list') | list == []
+          - mle_all | map(attribute='value') | select('string') | list | length == mle_all | length
+        fail_msg: "An exclusion has a key of an unexpected type"
+        quiet: true
+
+    # =====================================================================
+    # Phase 2: checks that need no tenant data
+    # =====================================================================
+
+    - name: "BY ID | Get exclusions with an empty ID list"
+      crowdstrike.falcon.ml_exclusion_info:
+        ids: []
+      register: mle_by_no_ids
+
+    - name: "BY ID | Verify that an empty ID list gives no exclusions"
+      ansible.builtin.assert:
+        that:
+          - mle_by_no_ids is not changed
+          - mle_by_no_ids.ml_exclusions == []
+        fail_msg: "An empty ID list returned exclusions"
+
+    - name: "BY ID | Get an exclusion that does not exist"
+      crowdstrike.falcon.ml_exclusion_info:
+        ids:
+          - "{{ mle_missing_id }}"
+      register: mle_by_missing_id
+      ignore_errors: true
+
+    - name: "BY ID | Verify that a missing ID fails"
+      ansible.builtin.assert:
+        that:
+          - mle_by_missing_id is failed
+          - >-
+            mle_by_missing_id.msg == 'ML exclusion not found: ' ~ mle_missing_id
+          - mle_by_missing_id.ml_exclusions == []
+        fail_msg: "A missing ID did not fail with the expected message"
+
+    - name: "BY VALUE | Get a value that does not exist"
+      crowdstrike.falcon.ml_exclusion_info:
+        value: "{{ mle_prefix }}-missing"
+      register: mle_by_missing_value
+
+    - name: "BY VALUE | Verify that a missing value gives no exclusions"
+      ansible.builtin.assert:
+        that:
+          - mle_by_missing_value is not failed
+          - mle_by_missing_value.ml_exclusions == []
+        fail_msg: "A value that does not exist returned exclusions or failed"
+
+    # The example values are not tenant objects, so these only check that
+    # each result matches the example.
+    - name: "EXAMPLE | Get the machine learning exclusions with a value"
+      crowdstrike.falcon.ml_exclusion_info:
+        value: "/opt/example/bin/*"
+      register: mle_example_value
+      no_log: true
+
+    - name: "EXAMPLE | Get the host group exclusions, sorted by value"
+      crowdstrike.falcon.ml_exclusion_info:
+        filter: "applied_globally:false"
+        sort: value.asc
+      register: mle_example_groups
+      no_log: true
+
+    - name: "EXAMPLE | Get the exclusions whose value contains a path"
+      crowdstrike.falcon.ml_exclusion_info:
+        filter: "value:*'*/opt/example/*'"
+      register: mle_example_contains
+      no_log: true
+
+    - name: "EXAMPLE | Verify the results of the examples"
+      ansible.builtin.assert:
+        that:
+          - mle_example_value is not changed
+          - mle_example_value.ml_exclusions | rejectattr('value', 'equalto', '/opt/example/bin/*') | list == []
+          - mle_example_groups.ml_exclusions | selectattr('applied_globally') | list == []
+          - >-
+            mle_example_groups.ml_exclusions | map(attribute='value') | list
+            == mle_example_groups.ml_exclusions | map(attribute='value') | sort(case_sensitive=true)
+          - mle_example_contains.ml_exclusions | rejectattr('value', 'search', '/opt/example/') | list == []
+        fail_msg: "An example returned exclusions that do not match it"
+        quiet: true
+
+    - name: "FILTER | Get exclusions with a bad filter"
+      crowdstrike.falcon.ml_exclusion_info:
+        filter: "value:'"
+      register: mle_bad_filter
+      ignore_errors: true
+
+    - name: "FILTER | Verify that a bad filter fails with the API message"
+      ansible.builtin.assert:
+        that:
+          - mle_bad_filter is failed
+          - "'Invalid filter expression supplied' in mle_bad_filter.msg"
+        fail_msg: "A bad filter did not fail with the API message"
+
+    # =====================================================================
+    # Phase 3: the sort values
+    # =====================================================================
+
+    - name: "SORT | Get all exclusions with each sort value"
+      crowdstrike.falcon.ml_exclusion_info:
+        sort: "{{ item }}"
+      loop: "{{ mle_sorts }}"
+      register: mle_sorted
+      no_log: true
+
+    - name: "SORT | Verify the order of each sort value"
+      ansible.builtin.assert:
+        that:
+          - not mle_has_item or mle_values | length > 0
+          - mle_values | length == item.ml_exclusions | length
+          # Byte order for value. The API drops trailing zeros of the fraction of
+          # a timestamp, so compare the timestamps to the second.
+          - mle_values == mle_values | sort(reverse=item.item.endswith('.desc'), case_sensitive=true)
+        fail_msg: "The sort {{ item.item }} returned another order"
+        quiet: true
+      vars:
+        mle_raw: "{{ item.ml_exclusions | map(attribute=item.item.split('.')[0]) | list }}"
+        mle_values: >-
+          {{ mle_raw if item.item.startswith('value.')
+             else mle_raw | map('regex_replace', '[.Z].*$', '') | list }}
+      loop: "{{ mle_sorted.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: "SKIP | Skip the checks that need an exclusion"
+      ansible.builtin.debug:
+        msg: >-
+          The tenant has no exclusion that a test run did not make (or each value has a quote or a backslash),
+          so the ID, value, filter and check mode checks are skipped
+      when: not mle_has_item
+
+    # =====================================================================
+    # Phase 4: by ID, by value, the filters and check mode
+    # =====================================================================
+
+    - name: Run the checks that need an exclusion
+      when: mle_has_item
+      block:
+        - name: "READ | Keep the value, a part of it, another case and its applied_globally value"
+          ansible.builtin.set_fact:
+            mle_v: "{{ mle_item.value }}"
+            # The longest text between the wildcards of the value.
+            mle_part: "{{ mle_item.value.split('*') | map('length') | zip(mle_item.value.split('*')) | sort | last | last }}"
+            # Keep the boolean: ansible-core 2.16 turns a "true" string from set_fact
+            # back into a boolean. The tasks write the FQL word with ternary.
+            mle_global: "{{ mle_item.applied_globally | bool }}"
+            mle_v_case: "{{ mle_item.value | upper if (mle_item.value | upper) != mle_item.value else mle_item.value | lower }}"
+          no_log: true
+
+        # The example ID is not a real exclusion, so use the ID of the first read.
+        - name: "EXAMPLE | Get machine learning exclusions by ID"
+          crowdstrike.falcon.ml_exclusion_info:
+            ids:
+              - "{{ mle_item.id }}"
+          register: mle_by_id
+          no_log: true
+
+        - name: "BY ID | Verify that one ID gives the exclusion of the first read"
+          ansible.builtin.assert:
+            that:
+              - mle_by_id is not changed
+              - mle_by_id.ml_exclusions | length == 1
+              - mle_by_id.ml_exclusions[0].id == mle_item.id
+              - mle_by_id.ml_exclusions[0].value == mle_item.value
+            fail_msg: "The exclusion by ID is not the exclusion of the first read"
+            quiet: true
+
+        - name: "BY ID | Get the exclusion by its ID in upper case and repeated"
+          crowdstrike.falcon.ml_exclusion_info:
+            ids:
+              - "{{ mle_item.id | upper }}"
+              - "{{ mle_item.id }}"
+              - "{{ mle_item.id | upper }}"
+          register: mle_by_upper_id
+          no_log: true
+
+        - name: "BY ID | Verify that the ID ignores case and a repeated ID gives one result"
+          ansible.builtin.assert:
+            that:
+              - mle_by_upper_id is not changed
+              - mle_by_upper_id.ml_exclusions | map(attribute='id') | list == [mle_item.id]
+            fail_msg: "The ID in upper case or repeated did not return the exclusion once"
+            quiet: true
+
+        - name: "BY ID | Get a real and a missing exclusion"
+          crowdstrike.falcon.ml_exclusion_info:
+            ids:
+              - "{{ mle_item.id }}"
+              - "{{ mle_missing_id }}"
+          register: mle_by_real_and_missing_id
+          ignore_errors: true
+          no_log: true
+
+        - name: "BY ID | Verify that the failed result has the found exclusion and the API error"
+          ansible.builtin.assert:
+            that:
+              - mle_by_real_and_missing_id is failed
+              - >-
+                mle_by_real_and_missing_id.msg == 'ML exclusion not found: ' ~ mle_missing_id
+              - mle_by_real_and_missing_id.ml_exclusions | map(attribute='id') | list == [mle_item.id]
+              - mle_by_real_and_missing_id.errors | selectattr('id', 'equalto', mle_missing_id) | list | length == 1
+            fail_msg: "A real and a missing ID did not fail with the found exclusion and the API error"
+            quiet: true
+
+        - name: "CHECK | Get the exclusion by ID in check mode"
+          crowdstrike.falcon.ml_exclusion_info:
+            ids:
+              - "{{ mle_item.id }}"
+          check_mode: true
+          register: mle_check
+          no_log: true
+
+        - name: "CHECK | Verify that check mode gives the same result"
+          ansible.builtin.assert:
+            that:
+              - mle_check is not changed
+              - mle_check.ml_exclusions == mle_by_id.ml_exclusions
+            fail_msg: "Check mode did not return the same exclusion"
+            quiet: true
+
+        - name: "BY VALUE | Get the exclusions with the value of the first read"
+          crowdstrike.falcon.ml_exclusion_info:
+            value: "{{ mle_v }}"
+          register: mle_by_value
+          no_log: true
+
+        - name: "BY VALUE | Verify that the value is an exact match"
+          ansible.builtin.assert:
+            that:
+              - mle_by_value is not changed
+              - mle_item.id in mle_by_value.ml_exclusions | map(attribute='id')
+              - mle_by_value.ml_exclusions | rejectattr('value', 'equalto', mle_v) | list == []
+            fail_msg: "The value search did not return the exclusion, or returned another value"
+            quiet: true
+
+        - name: "SKIP | Skip the value case check"
+          ansible.builtin.debug:
+            msg: "The value has no letters, so the value case check is skipped"
+          when: mle_v_case == mle_v
+
+        - name: "BY VALUE | Get the value with another case"
+          crowdstrike.falcon.ml_exclusion_info:
+            value: "{{ mle_v_case }}"
+          register: mle_by_value_case
+          no_log: true
+          when: mle_v_case != mle_v
+
+        - name: "BY VALUE | Verify that the value is case-sensitive"
+          ansible.builtin.assert:
+            that:
+              - mle_by_value_case.ml_exclusions == []
+            fail_msg: "The value with another case returned exclusions"
+            quiet: true
+          when: mle_v_case != mle_v
+
+        # The value option keeps only exact values, so ask the API itself with a
+        # filter, which the module does not change.
+        - name: "FILTER | Get the value with another case through the filter"
+          crowdstrike.falcon.ml_exclusion_info:
+            filter: "value:'{{ mle_v_case }}'"
+          register: mle_filter_case
+          no_log: true
+          when: mle_v_case != mle_v
+
+        - name: "FILTER | Verify that the API matches the value case-sensitively"
+          ansible.builtin.assert:
+            that:
+              - mle_filter_case.ml_exclusions == []
+            fail_msg: "The filter with another case returned exclusions"
+            quiet: true
+          when: mle_v_case != mle_v
+
+        - name: "FILTER | Get the exclusions by the documented filters"
+          crowdstrike.falcon.ml_exclusion_info:
+            filter: "{{ item.filter }}"
+          loop:
+            - { name: exact, filter: "value:'{{ mle_v }}'" }
+            - { name: contains, filter: "value:*'*{{ mle_part }}*'" }
+            - { name: global, filter: "applied_globally:{{ mle_global | ternary('true', 'false') }}" }
+            - { name: modified, filter: "last_modified:>'2000-01-01T00:00:00Z'" }
+            - { name: and, filter: "value:*'*{{ mle_part }}*'+applied_globally:{{ mle_global | ternary('true', 'false') }}" }
+          loop_control:
+            label: "{{ item.name }}"
+          register: mle_filters
+          no_log: true
+
+        - name: "FILTER | Verify that each filter finds the exclusion and only matching ones"
+          ansible.builtin.assert:
+            that:
+              - item.ml_exclusions | length > 0
+              - mle_item.id in item.ml_exclusions | map(attribute='id')
+              - item.item.name != 'exact' or item.ml_exclusions | rejectattr('value', 'equalto', mle_v) | list == []
+              - >-
+                item.item.name not in ['contains', 'and']
+                or item.ml_exclusions | rejectattr('value', 'search', mle_part_regex) | list == []
+              - >-
+                item.item.name not in ['global', 'and']
+                or item.ml_exclusions | rejectattr('applied_globally', 'equalto', mle_item.applied_globally) | list == []
+              - >-
+                item.item.name != 'modified'
+                or item.ml_exclusions | rejectattr('last_modified', '>', '2000-01-01T00:00:00Z') | list == []
+            fail_msg: "The filter {{ item.item.name }} returned unexpected exclusions"
+            quiet: true
+          vars:
+            mle_part_regex: "{{ mle_part | regex_escape }}"
+          loop: "{{ mle_filters.results }}"
+          loop_control:
+            label: "{{ item.item.name }}"
+
+        - name: "FILTER | Get the exclusions with the value and an applied_globally filter"
+          crowdstrike.falcon.ml_exclusion_info:
+            value: "{{ mle_v }}"
+            filter: "applied_globally:{{ item }}"
+          loop:
+            - "{{ mle_global | ternary('true', 'false') }}"
+            - "{{ mle_global | ternary('false', 'true') }}"
+          loop_control:
+            label: "applied_globally:{{ item }}"
+          register: mle_value_filter
+          no_log: true
+
+        - name: "FILTER | Verify the value with a filter (AND)"
+          ansible.builtin.assert:
+            that:
+              - mle_item.id in mle_value_filter.results[0].ml_exclusions | map(attribute='id')
+              - mle_value_filter.results[0].ml_exclusions | rejectattr('value', 'equalto', mle_v) | list == []
+              - mle_item.id not in mle_value_filter.results[1].ml_exclusions | map(attribute='id')
+            fail_msg: "The value with an applied_globally filter returned unexpected exclusions"
+            quiet: true

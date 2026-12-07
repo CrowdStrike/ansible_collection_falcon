@@ -1,0 +1,27 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 1.97386537
+    },
+    "resources": [
+      {
+        "applied_globally": true,
+        "created_by": "api-client-id:fixture-client-4",
+        "created_on": "2026-12-04T20:24:32.26692425Z",
+        "excluded_from": [
+          "blocking"
+        ],
+        "groups": [],
+        "id": "00000000000000000000000000000016",
+        "last_modified": "2026-12-04T20:24:32.26692425Z",
+        "modified_by": "api-client-id:fixture-client-4",
+        "regexp_value": "\\/tmp\\/ansible-unit-fixture-mle\\/global\\/[^/\\\\]*",
+        "value": "/tmp/ansible-unit-fixture-mle/global/*",
+        "value_hash": "00000000000000000000000000000017"
+      }
+    ]
+  },
+  "method": "create_exclusions",
+  "status_code": 201
+}

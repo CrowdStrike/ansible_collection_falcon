@@ -1,0 +1,13 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 2.342251412
+    },
+    "resources": [
+      "00000000000000000000000000000012"
+    ]
+  },
+  "method": "delete_exclusions",
+  "status_code": 200
+}

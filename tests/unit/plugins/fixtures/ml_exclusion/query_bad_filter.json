@@ -1,0 +1,15 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "Invalid filter expression supplied"
+      }
+    ],
+    "meta": {
+      "query_time": 0.000277338
+    }
+  },
+  "method": "query_exclusions",
+  "status_code": 400
+}
