@@ -27,6 +27,10 @@ options:
   state:
     description:
       - The desired state of the machine learning exclusion.
+      - With I(state=absent), the module uses only I(value) or I(ml_exclusion_id), and
+        I(comment). It does not check the other options.
+      - With I(state=absent), an exclusion that is deleted by another process after the module
+        reads it is not a change.
     type: str
     choices: ["present", "absent"]
     default: present
@@ -300,6 +304,10 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     check_falconpy_version,
     handle_return_errors,
 )
+from ansible_collections.crowdstrike.falcon.plugins.module_utils.ml_exclusion_utils import (
+    deleted_after_search,
+    escape_fql_value,
+)
 
 FALCONPY_IMPORT_ERROR = None
 try:
@@ -360,6 +368,10 @@ def validate_params(module):
     if params["ml_exclusion_id"] is not None and not params["ml_exclusion_id"].strip():
         module.fail_json(msg="Parameter 'ml_exclusion_id' must not be empty")
 
+    # A delete does not use the other options, so do not refuse their values.
+    if params["state"] == "absent":
+        return
+
     if params["excluded_from"] is not None and not params["excluded_from"]:
         module.fail_json(msg="Parameter 'excluded_from' must have at least one value")
 
@@ -379,11 +391,6 @@ def validate_params(module):
             module.fail_json(
                 msg="Parameters 'apply_globally: true' and 'host_groups' are mutually exclusive"
             )
-
-
-def escape_fql_value(value):
-    """Escape a value for a single-quoted FQL string."""
-    return value.replace("\\", "\\\\").replace("'", "\\'")
 
 
 def wanted_host_groups(module):
@@ -407,15 +414,11 @@ def get_by_id(falcon, module, object_id):
     if query_result["status_code"] == 404:
         return None
     check_status(module, {"changed": False}, query_result, (200,))
-    return (query_result["body"].get("resources") or [None])[0]
-
-
-def deleted_after_search(query_result):
-    """Return True for a 404 where each error names a missing ID."""
-    errors = query_result["body"].get("errors") or []
-    return query_result["status_code"] == 404 and bool(errors) and all(
-        err.get("code") == 404 and err.get("id") for err in errors
-    )
+    # Use only the exclusion with this ID; a delete must not get another one.
+    for item in query_result["body"].get("resources") or []:
+        if (item.get("id") or "").lower() == object_id:
+            return item
+    return None
 
 
 def find_by_value(falcon, module, value):
@@ -632,7 +635,23 @@ def handle_absent(falcon, module, result, current):
     kwargs = {"ids": [current["id"]]}
     if module.params["comment"] is not None:
         kwargs["comment"] = module.params["comment"]
-    write(module, result, falcon.delete_exclusions, (200,), **kwargs)
+    result["changed"] = True
+    delete_result = falcon.delete_exclusions(**kwargs)
+    if gone_before_delete(delete_result):
+        # Another run, or the deletion of its last host group, deleted the
+        # exclusion after the read. It is absent, so this run changed nothing.
+        result["changed"] = False
+        result.pop("diff", None)
+        return
+    check_status(module, result, delete_result, (200,))
+
+
+def gone_before_delete(delete_result):
+    """Return True for a delete 404 where each error is a 404 (no such ID)."""
+    errors = delete_result["body"].get("errors") or []
+    return delete_result["status_code"] == 404 and bool(errors) and all(
+        err.get("code") == 404 for err in errors
+    )
 
 
 def main():

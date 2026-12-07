@@ -255,6 +255,10 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     get_paginated_results_info,
     handle_return_errors,
 )
+from ansible_collections.crowdstrike.falcon.plugins.module_utils.ml_exclusion_utils import (
+    deleted_after_search,
+    escape_fql_value,
+)
 
 FALCONPY_IMPORT_ERROR = None
 try:
@@ -304,11 +308,6 @@ def validate_params(module):
         module.fail_json(msg="Parameter 'value' must not be empty")
 
 
-def escape_fql_value(value):
-    """Escape a value for a single-quoted FQL string."""
-    return value.replace("\\", "\\\\").replace("'", "\\'")
-
-
 def build_filter(module):
     """Build the FQL filter from the value and filter options."""
     value = module.params["value"]
@@ -337,9 +336,8 @@ def fail_unexpected_status(module, query_result, result):
         )
 
 
-def get_by_ids(falcon, module, ids):
-    """Get ML exclusions by ID and fail when an ID does not exist."""
-    result = dict(changed=False, ml_exclusions=[])
+def get_by_ids(falcon, module, ids, result):
+    """Get ML exclusions by ID into result, and fail when an ID does not exist."""
     errors = []
     missing = []
 
@@ -367,19 +365,9 @@ def get_by_ids(falcon, module, ids):
             **result,
         )
 
-    return result
 
-
-def deleted_after_search(query_result):
-    """Return True for a 404 where each error names a missing ID."""
-    errors = query_result["body"].get("errors") or []
-    return query_result["status_code"] == 404 and bool(errors) and all(
-        err.get("code") == 404 and err.get("id") for err in errors
-    )
-
-
-def search(falcon, module):
-    """Search for ML exclusions, read every page, then get the objects."""
+def search(falcon, module, result):
+    """Search for ML exclusions, read every page, then get the objects into result."""
     args = {}
     fql = build_filter(module)
     if fql:
@@ -396,7 +384,6 @@ def search(falcon, module):
     id_result = get_paginated_results_info(module, args, MAX_LIMIT, query, "ids")
     ids = id_result["ids"]
 
-    result = dict(changed=False, ml_exclusions=[])
     # The get call keeps the order of the IDs, so the sort of the search stays.
     for start in range(0, len(ids), MAX_LIMIT):
         query_result = falcon.get_exclusions(ids=ids[start:start + MAX_LIMIT])
@@ -413,8 +400,6 @@ def search(falcon, module):
         result["ml_exclusions"] = [
             item for item in result["ml_exclusions"] if item.get("value") == value
         ]
-
-    return result
 
 
 def main():
@@ -454,11 +439,12 @@ def main():
         if ids is not None:
             # The API IDs are lower case, and repeated IDs come back repeated,
             # so send each ID once, stripped, in lower case and in order.
-            result = get_by_ids(falcon, module, list(dict.fromkeys(i.strip().lower() for i in ids)))
+            get_by_ids(falcon, module, list(dict.fromkeys(i.strip().lower() for i in ids)), result)
         else:
-            result = search(falcon, module)
+            search(falcon, module, result)
 
     except Exception as e:
+        # result has the exclusions that were found before the error.
         module.fail_json(
             msg=f"An error occurred while getting ML exclusions: {str(e)}",
             **result,

@@ -510,9 +510,11 @@
           - mle_delete_info.ml_exclusions | length == 0
         fail_msg: "The delete by value did not delete the exclusion"
 
-    - name: "DELETE | Delete the exclusion by value again"
+    # A delete uses no create options, so the module does not check them.
+    - name: "DELETE | Delete the exclusion by value again, with an empty host_groups"
       crowdstrike.falcon.ml_exclusion:
         value: "{{ mle_new_value }}"
+        host_groups: []
         state: absent
       register: mle_delete_again
 
@@ -534,9 +536,13 @@
         value: "{{ mle_other_value }}"
       register: mle_delete_id_info
 
-    - name: "DELETE | Delete a missing ID"
+    - name: "DELETE | Delete a missing ID, with create options that a create refuses"
       crowdstrike.falcon.ml_exclusion:
         ml_exclusion_id: "{{ mle_missing_id }}"
+        host_groups:
+          - all
+        apply_globally: true
+        excluded_from: []
         state: absent
       register: mle_delete_missing
 

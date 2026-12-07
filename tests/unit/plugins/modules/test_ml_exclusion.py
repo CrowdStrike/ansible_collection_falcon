@@ -718,13 +718,76 @@ def test_absent_check_mode(api, run_module):
     assert service.calls == [SEARCH_A, GET_A]
 
 
-def test_delete_missing_fails_changed(api, run_module):
+def test_deleted_before_delete_is_no_change(api, run_module):
+    # Another run, or a host group deletion, deleted the exclusion after the get.
     service = api(get_exclusions=["crud_get_after"], delete_exclusions=["crud_delete_missing"])
+
+    result = run_module(ml_exclusion, {"ml_exclusion_id": CRUD_ID, "state": "absent", "_ansible_diff": True})
+
+    assert not result.get("failed"), result.get("msg")
+    assert result["changed"] is False
+    assert "diff" not in result
+    assert service.calls == [GET_CRUD, ("delete_exclusions", {"ids": [CRUD_ID]})]
+
+
+def test_delete_404_without_errors_fails_changed(api, fixture, run_module):
+    # Only a 404 whose errors say "not found" means "already deleted".
+    service = api(
+        get_exclusions=["crud_get_after"],
+        delete_exclusions=[status_without_errors(fixture, "crud_delete_missing", status=404)],
+    )
 
     result = run_module(ml_exclusion, {"ml_exclusion_id": CRUD_ID, "state": "absent"})
 
     assert result["failed"] is True
-    assert result["msg"] == "No resource found with ID %s" % MISSING_ID
+    assert result["msg"] == "Unexpected status 404 while managing the ML exclusion"
+    assert result["changed"] is True
+    assert service.calls == [GET_CRUD, ("delete_exclusions", {"ids": [CRUD_ID]})]
+
+
+def test_delete_exception_reports_changed(api, run_module):
+    service = api(get_exclusions=["crud_get_after"], delete_exclusions=[Exception("timed out")])
+
+    result = run_module(ml_exclusion, {"ml_exclusion_id": CRUD_ID, "state": "absent"})
+
+    assert result["failed"] is True
+    assert result["msg"] == "An error occurred while managing the ML exclusion: timed out"
+    assert result["changed"] is True
+    assert service.calls == [GET_CRUD, ("delete_exclusions", {"ids": [CRUD_ID]})]
+
+
+def test_get_by_id_ignores_another_id(api, fixture, run_module):
+    """Delete nothing when the get returns an exclusion with another ID.
+
+    The tenant returns only the IDs that it was asked for, so this copies
+    crud_get_after and changes the ID.
+    """
+    response = copy.deepcopy(fixture("ml_exclusion/crud_get_after"))
+    response["body"]["resources"][0]["id"] = A_ID
+    service = api(get_exclusions=[response])
+
+    result = run_module(ml_exclusion, {"ml_exclusion_id": CRUD_ID, "state": "absent"})
+
+    assert not result.get("failed"), result.get("msg")
+    assert result["changed"] is False
+    assert service.calls == [GET_CRUD]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"host_groups": []},
+        {"host_groups": ["all"]},
+        {"host_groups": [HG], "apply_globally": True},
+        {"excluded_from": []},
+    ],
+)
+def test_absent_ignores_create_options(api, run_module, args):
+    service = api(get_exclusions=["crud_get_after"], delete_exclusions=["crud_delete"])
+
+    result = run_module(ml_exclusion, dict(args, ml_exclusion_id=CRUD_ID, state="absent"))
+
+    assert not result.get("failed"), result.get("msg")
     assert result["changed"] is True
     assert service.calls == [GET_CRUD, ("delete_exclusions", {"ids": [CRUD_ID]})]
 

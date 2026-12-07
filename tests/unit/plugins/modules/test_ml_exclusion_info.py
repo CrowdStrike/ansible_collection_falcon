@@ -195,6 +195,19 @@ def test_get_by_more_than_500_ids_splits_the_calls(api, fixture, run_module):
     ]
 
 
+def test_exception_after_first_get_keeps_found_exclusions(api, run_module):
+    # The first get call worked; the second raised. Report what was found.
+    ids = ["%032x" % i for i in range(1, 502)]
+    service = api(get_exclusions=["get_one", Exception("connection reset")])
+
+    result = run_module(ml_exclusion_info, {"ids": ids})
+
+    assert result["failed"] is True
+    assert result["msg"] == "An error occurred while getting ML exclusions: connection reset"
+    assert ids_of(result) == [A_ID]
+    assert len(service.calls) == 2
+
+
 def test_get_error_without_missing_id_fails_with_api_message(api, fixture, run_module):
     """Fail with the API message when a get error names no missing ID.
 
