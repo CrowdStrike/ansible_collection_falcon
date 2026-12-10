@@ -102,20 +102,15 @@ extends_documentation_fragment:
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
   - ansible.builtin.action_common_attributes
-
-attributes:
-  check_mode:
-    support: full
-  diff_mode:
-    support: full
-  platform:
-    platforms: all
+  - crowdstrike.falcon.attributes.state
 
 seealso:
   - module: crowdstrike.falcon.sensor_visibility_exclusion_info
     description: Get information about Falcon sensor visibility exclusions.
   - module: crowdstrike.falcon.host_group_info
     description: Get information about the host groups that exclusions apply to.
+  - module: crowdstrike.falcon.ml_exclusion
+    description: Manage Falcon machine learning exclusions.
   - name: Sensor Visibility Exclusions API reference
     description: The CrowdStrike API operations that this module uses.
     link: https://developer.crowdstrike.com/api-reference/collections/sensor-visibility-exclusions
