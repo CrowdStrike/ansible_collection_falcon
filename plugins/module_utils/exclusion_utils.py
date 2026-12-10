@@ -3,7 +3,7 @@
 # Copyright: (c) 2026, CrowdStrike Inc.
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
 
-"""Shared helpers for the ml_exclusion and ml_exclusion_info modules."""
+"""Shared helpers for the exclusion modules."""
 
 from __future__ import absolute_import, division, print_function
 

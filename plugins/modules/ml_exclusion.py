@@ -299,7 +299,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     escape_fql_value,
     handle_return_errors,
 )
-from ansible_collections.crowdstrike.falcon.plugins.module_utils.ml_exclusion_utils import (
+from ansible_collections.crowdstrike.falcon.plugins.module_utils.exclusion_utils import (
     deleted_after_search,
 )
 
