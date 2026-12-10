@@ -97,14 +97,7 @@ extends_documentation_fragment:
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
   - ansible.builtin.action_common_attributes
-
-attributes:
-  check_mode:
-    support: full
-  diff_mode:
-    support: full
-  platform:
-    platforms: all
+  - crowdstrike.falcon.attributes.state
 
 notes:
   - At least one of I(status), I(resolution), I(tags), I(assigned_to_uuid),

@@ -41,6 +41,28 @@ options:
 extends_documentation_fragment:
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes
+
+attributes:
+  check_mode:
+    support: partial
+    details:
+      - In check mode, the module makes no API call and always returns C(changed=false).
+  diff_mode:
+    support: none
+
+seealso:
+  - module: crowdstrike.falcon.host_info
+    description: Get information about Falcon hosts.
+  - module: crowdstrike.falcon.host_hide
+    description: Hide or unhide hosts in the Falcon console.
+  - plugin: crowdstrike.falcon.host_ids
+    plugin_type: lookup
+    description: Get host IDs with an FQL filter.
+  - name: Hosts API reference
+    description: The CrowdStrike API operations that this module uses.
+    link: https://developer.crowdstrike.com/api-reference/collections/hosts
 
 notes:
   - B(Failure Handling:) This module will not fail if some hosts could not be
@@ -87,7 +109,7 @@ EXAMPLES = r"""
   register: contain_results
 
 - name: Fail if any hosts could not be contained
-  fail:
+  ansible.builtin.fail:
     msg: "Hosts could not be contained: {{ contain_results.failed_hosts }}"
   when: contain_results.failed_hosts | length > 0
 """

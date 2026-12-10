@@ -71,6 +71,15 @@ options:
 extends_documentation_fragment:
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes.read_only
+
+seealso:
+  - module: crowdstrike.falcon.correlation_rule
+    description: Manage NG-SIEM correlation rules.
+  - name: Correlation Rules API reference
+    description: The CrowdStrike API operations that this module uses.
+    link: https://developer.crowdstrike.com/api-reference/collections/correlation-rules
 
 requirements:
   - Correlation Rules [B(READ)] API scope

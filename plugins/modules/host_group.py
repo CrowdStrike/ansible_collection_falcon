@@ -95,6 +95,21 @@ options:
 extends_documentation_fragment:
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes.state
+
+seealso:
+  - module: crowdstrike.falcon.host_group_info
+    description: Get information about Falcon host groups.
+  - module: crowdstrike.falcon.prevention_policy
+    description: Manage Falcon prevention policies.
+  - module: crowdstrike.falcon.response_policy
+    description: Manage Falcon Real Time Response policies.
+  - module: crowdstrike.falcon.sensor_update_policy
+    description: Manage Falcon sensor update policies.
+  - name: Host Group API reference
+    description: The CrowdStrike API operations that this module uses.
+    link: https://developer.crowdstrike.com/api-reference/collections/host-group
 
 notes:
   - B(Idempotency:) This module is idempotent and will only make changes when the
@@ -338,6 +353,10 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     check_falconpy_version,
     handle_return_errors,
 )
+from ansible_collections.crowdstrike.falcon.plugins.module_utils.diff_utils import (
+    diff_view,
+    set_diff,
+)
 
 FALCONPY_IMPORT_ERROR = None
 try:
@@ -361,6 +380,14 @@ HOST_GROUP_ARGS = {
     "assignment_rule": {"type": "str", "required": False},
     "hosts": {"type": "list", "elements": "str", "required": False},
     "host_action": {"type": "str", "choices": ["add", "remove"], "required": False},
+}
+
+# The diff keys and the host group fields that they show.
+DIFF_FIELDS = {
+    "name": "name",
+    "description": "description",
+    "group_type": "group_type",
+    "assignment_rule": "assignment_rule",
 }
 
 # The name filter can match more than one group, so the search asks for
@@ -547,6 +574,26 @@ def group_needs_update(current_group, module):
     return needs_update
 
 
+def planned_view(module, current_group):
+    """Return the diff view of the group after the planned create or update."""
+    params = module.params
+    if current_group is None:
+        # create_host_group() sends only the values that are set and not empty.
+        overrides = {
+            "name": params["name"],
+            "group_type": params["group_type"],
+            "description": params.get("description") or None,
+            "assignment_rule": params.get("assignment_rule") or None,
+        }
+    else:
+        overrides = {
+            "name": params.get("name") or None,
+            "description": params.get("description"),
+            "assignment_rule": params.get("assignment_rule"),
+        }
+    return diff_view(current_group, DIFF_FIELDS, overrides)
+
+
 def main():
     """Entry point for module execution."""
     module = AnsibleModule(
@@ -570,9 +617,6 @@ def main():
         changed=False,
     )
 
-    if module.check_mode:
-        module.exit_json(**result)
-
     falcon = authenticate(module, HostGroup)
 
     try:
@@ -589,7 +633,21 @@ def main():
 
             if current_group:
                 # Update existing group if needed
-                if group_needs_update(current_group, module):
+                needs_update = group_needs_update(current_group, module)
+                if needs_update:
+                    set_diff(
+                        module,
+                        result,
+                        diff_view(current_group, DIFF_FIELDS),
+                        planned_view(module, current_group),
+                    )
+                if module.check_mode:
+                    # A real run also reports a change for each host action.
+                    result["changed"] = needs_update or bool(
+                        module.params.get("hosts") and module.params.get("host_action")
+                    )
+                    result["host_group"] = current_group
+                elif needs_update:
                     update_result = update_host_group(
                         falcon, module, current_group["id"]
                     )
@@ -606,7 +664,11 @@ def main():
                     result["host_group"] = current_group
 
                 # Perform host actions if specified
-                if module.params.get("hosts") and module.params.get("host_action"):
+                if (
+                    not module.check_mode
+                    and module.params.get("hosts")
+                    and module.params.get("host_action")
+                ):
                     action_result = perform_host_action(
                         falcon, module, current_group["id"]
                     )
@@ -623,8 +685,13 @@ def main():
                         )
                         result["changed"] = True
 
+            elif module.check_mode:
+                result["changed"] = True
+                set_diff(module, result, {}, planned_view(module, None))
+
             else:
                 # Create new group
+                set_diff(module, result, {}, planned_view(module, None))
                 create_result = create_host_group(falcon, module)
                 if create_result["status_code"] != 201:
                     handle_return_errors(module, result, create_result)
@@ -657,6 +724,11 @@ def main():
                 current_group = find_group_by_name(falcon, name)
 
             if current_group:
+                set_diff(module, result, diff_view(current_group, DIFF_FIELDS), {})
+                if module.check_mode:
+                    result["changed"] = True
+                    module.exit_json(**result)
+
                 # Delete the group
                 delete_result = delete_host_group(falcon, current_group["id"])
                 if delete_result["status_code"] != 200:

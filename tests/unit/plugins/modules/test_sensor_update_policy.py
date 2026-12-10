@@ -252,3 +252,89 @@ def test_invalid_arguments_fail_before_api_calls(api, run_module, args, message)
     assert result["failed"] is True
     assert message in result["msg"]
     assert service.calls == []
+
+
+def test_update_diff_shows_before_and_after(api, run_module):
+    api(
+        query_combined_policies_v2=["query_by_name"],
+        update_policies_v2=["update_description"],
+        get_policies_v2=["get_after_update"],
+    )
+
+    result = run_module(
+        sensor_update_policy,
+        {"name": NAME, "platform_name": "Linux", "description": "Fixture policy, updated", "_ansible_diff": True},
+    )
+
+    before = dict(MATCHING, enabled=False)
+    assert result["diff"] == {
+        "before": before,
+        "after": dict(before, description="Fixture policy, updated"),
+    }
+
+
+def test_check_mode_diff_shows_create(api, run_module):
+    service = api(query_combined_policies_v2=["query_by_name_missing"])
+
+    result = run_module(sensor_update_policy, dict(MATCHING, enabled=True, _ansible_diff=True), check_mode=True)
+
+    assert result["diff"] == {"before": {}, "after": dict(MATCHING, enabled=True)}
+    assert methods(service) == ["query_combined_policies_v2"]
+
+
+def test_check_mode_diff_shows_enable_and_host_group(api, run_module):
+    service = api(query_combined_policies_v2=["query_by_name"])
+    group_id = "00000000000000000000000000000009"
+
+    result = run_module(
+        sensor_update_policy,
+        {
+            "name": NAME,
+            "platform_name": "Linux",
+            "enabled": True,
+            "host_groups": [group_id],
+            "host_group_action": "add",
+            "_ansible_diff": True,
+        },
+        check_mode=True,
+    )
+
+    assert result["changed"] is True
+    assert result["diff"]["before"]["enabled"] is False
+    assert result["diff"]["before"]["groups"] == []
+    assert result["diff"]["after"]["enabled"] is True
+    assert result["diff"]["after"]["groups"] == [group_id]
+    assert methods(service) == ["query_combined_policies_v2"]
+
+
+def test_matching_policy_has_no_diff(api, run_module):
+    api(query_combined_policies_v2=["query_by_name"], get_policies_v2=["get_one"])
+
+    result = run_module(sensor_update_policy, dict(MATCHING, _ansible_diff=True))
+
+    assert result["changed"] is False
+    assert "diff" not in result
+
+
+def test_absent_diff_shows_deleted_policy(api, run_module):
+    service = api(query_combined_policies_v2=["query_by_name"])
+
+    result = run_module(
+        sensor_update_policy,
+        {"name": NAME, "platform_name": "Linux", "state": "absent", "_ansible_diff": True},
+        check_mode=True,
+    )
+
+    assert result["diff"] == {"before": dict(MATCHING, enabled=False), "after": {}}
+    assert methods(service) == ["query_combined_policies_v2"]
+
+
+def test_no_diff_without_diff_mode(api, run_module):
+    api(query_combined_policies_v2=["query_by_name"])
+
+    result = run_module(
+        sensor_update_policy, {"name": NAME, "platform_name": "Linux", "description": "changed"}, check_mode=True
+    )
+
+    assert result["changed"] is True
+    assert "diff" not in result

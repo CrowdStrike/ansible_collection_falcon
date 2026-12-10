@@ -72,6 +72,17 @@ options:
 extends_documentation_fragment:
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes.read_only
+
+seealso:
+  - module: crowdstrike.falcon.ngsiem_data_connection
+    description: Manage NG-SIEM data connections.
+  - module: crowdstrike.falcon.ngsiem_data_connector_info
+    description: Get information about the NG-SIEM data connectors.
+  - name: NGSIEM API reference
+    description: The CrowdStrike API operations that this module uses.
+    link: https://developer.crowdstrike.com/api-reference/collections/ngsiem
 
 requirements:
   - NGSIEM Data Connections [B(READ)] API scope

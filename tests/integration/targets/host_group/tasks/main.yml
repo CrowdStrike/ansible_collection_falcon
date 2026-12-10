@@ -324,7 +324,9 @@
     - name: "CHECK | Create a group in check mode"
       crowdstrike.falcon.host_group:
         name: "{{ hg_prefix }}-check"
+        description: "Check mode group"
       check_mode: true
+      diff: true
       register: hg_check
 
     - name: "CHECK | Look for the check mode group"
@@ -332,14 +334,50 @@
         filter: "name:'{{ hg_prefix }}-check'"
       register: hg_check_info
 
-    # current behavior: check mode exits before any API call and does not
-    # predict a change
-    - name: "CHECK | Verify check mode made no group"
+    - name: "CHECK | Verify check mode predicted the create and made no group"
       ansible.builtin.assert:
         that:
-          - hg_check is not changed
+          - hg_check is changed
+          - hg_check.diff.before == {}
+          - hg_check.diff.after.name == hg_prefix ~ '-check'
+          - hg_check.diff.after.description == 'Check mode group'
           - hg_check_info.host_groups | length == 0
-        fail_msg: "Check mode must not create a group"
+        fail_msg: "Check mode must predict the create and must not create a group"
+
+    - name: "CHECK | Update the static group in check mode"
+      crowdstrike.falcon.host_group:
+        name: "{{ hg_static_name }}"
+        description: "Check mode description"
+      check_mode: true
+      diff: true
+      register: hg_check_update
+
+    - name: "CHECK | Delete the static group in check mode"
+      crowdstrike.falcon.host_group:
+        name: "{{ hg_static_name }}"
+        state: absent
+      check_mode: true
+      diff: true
+      register: hg_check_delete
+
+    - name: "CHECK | Read the static group after check mode"
+      crowdstrike.falcon.host_group_info:
+        host_groups:
+          - "{{ hg_static_id }}"
+      register: hg_check_after
+
+    - name: "CHECK | Verify check mode predicted the update and the delete and changed nothing"
+      ansible.builtin.assert:
+        that:
+          - hg_check_update is changed
+          - hg_check_update.diff.after.description == 'Check mode description'
+          - hg_check_update.diff.before.description != 'Check mode description'
+          - hg_check_delete is changed
+          - hg_check_delete.diff.after == {}
+          - hg_check_delete.diff.before.name == hg_static_name
+          - hg_check_after.host_groups | length == 1
+          - hg_check_after.host_groups[0].description != 'Check mode description'
+        fail_msg: "Check mode must predict the change and must not change the group"
 
     # =====================================================================
     # Phase 7: DELETE

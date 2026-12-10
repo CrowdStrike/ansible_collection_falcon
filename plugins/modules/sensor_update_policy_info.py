@@ -30,10 +30,21 @@ options:
     type: str
 
 extends_documentation_fragment:
-    - crowdstrike.falcon.credentials
-    - crowdstrike.falcon.credentials.auth
-    - crowdstrike.falcon.info
-    - crowdstrike.falcon.info.sort
+  - crowdstrike.falcon.credentials
+  - crowdstrike.falcon.credentials.auth
+  - crowdstrike.falcon.info
+  - crowdstrike.falcon.info.sort
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes.read_only
+
+seealso:
+  - module: crowdstrike.falcon.sensor_update_policy
+    description: Manage Falcon sensor update policies.
+  - module: crowdstrike.falcon.sensor_update_policy_precedence
+    description: Set the precedence of Falcon sensor update policies.
+  - name: Sensor Update Policy API reference
+    description: The CrowdStrike API operations that this module uses.
+    link: https://developer.crowdstrike.com/api-reference/collections/sensor-update-policy
 
 requirements:
   - Sensor update policies [B(READ)] API scope

@@ -160,6 +160,25 @@ options:
 extends_documentation_fragment:
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes.state
+
+attributes:
+  diff_mode:
+    support: full
+    details:
+      - The API does not return the write-only options, so the diff does not show them.
+
+seealso:
+  - module: crowdstrike.falcon.ngsiem_data_connection_info
+    description: Get information about NG-SIEM data connections.
+  - module: crowdstrike.falcon.ngsiem_data_connector_info
+    description: Get information about the NG-SIEM data connectors.
+  - module: crowdstrike.falcon.ngsiem_parser
+    description: Manage NG-SIEM parsers.
+  - name: NGSIEM API reference
+    description: The CrowdStrike API operations that this module uses.
+    link: https://developer.crowdstrike.com/api-reference/collections/ngsiem
 
 notes:
   - B(Idempotency:) This module is idempotent and will only make changes when the
@@ -322,6 +341,10 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     check_falconpy_version,
     handle_return_errors,
 )
+from ansible_collections.crowdstrike.falcon.plugins.module_utils.diff_utils import (
+    diff_view,
+    set_diff,
+)
 
 FALCONPY_IMPORT_ERROR = None
 try:
@@ -391,6 +414,16 @@ BODY_FIELDS = {
     "log_sources": "log_sources",
     "enable_host_enrichment": "enable_host_enrichment",
     "enable_user_enrichment": "enable_user_enrichment",
+}
+
+
+# The diff keys and the connection fields that they show. The other options
+# are write-only, so the diff cannot show their current values.
+DIFF_FIELDS = {
+    "name": "name",
+    "parser": "parser_name",
+    "vendor_name": "vendor_name",
+    "vendor_product_name": "vendor_product_name",
 }
 
 
@@ -487,13 +520,24 @@ def get_current_status(falcon, connection_id):
     return None
 
 
-def apply_enabled(falcon, module, result, connection_id):
-    """Pause or resume a connection to match the desired 'enabled' state."""
+def apply_enabled(falcon, module, result, connection_id, views=None):
+    """Pause or resume a connection to match the desired 'enabled' state.
+
+    views is the (before, after) pair of diff views. A pause or a resume adds
+    the 'enabled' key to both.
+    """
     enabled = module.params.get("enabled")
     if enabled is None:
         return
 
     current_status = get_current_status(falcon, connection_id)
+
+    if views is not None and (
+        (enabled is False and current_status in PAUSABLE_STATUSES)
+        or (enabled is True and current_status == "Paused")
+    ):
+        views[0]["enabled"] = not enabled
+        views[1]["enabled"] = enabled
 
     if enabled is False:
         # Only pause from a pausable state, and only if not already paused.
@@ -640,7 +684,13 @@ def handle_present(falcon, module, result):
 
     if current:
         cid = current["id"]
-        if connection_needs_update(current, module):
+        needs_update = connection_needs_update(current, module)
+        planned = {"name": module.params.get("name"), "parser": module.params.get("parser")}
+        views = (
+            diff_view(current, DIFF_FIELDS),
+            diff_view(current, DIFF_FIELDS, planned if needs_update else None),
+        )
+        if needs_update:
             if module.check_mode:
                 result["changed"] = True
                 result["data_connection"] = filter_readable(current)
@@ -660,7 +710,9 @@ def handle_present(falcon, module, result):
         else:
             result["data_connection"] = filter_readable(current)
 
-        apply_enabled(falcon, module, result, cid)
+        apply_enabled(falcon, module, result, cid, views)
+        if result["changed"]:
+            set_diff(module, result, views[0], views[1])
     else:
         # Creating a new connection requires connector_id and parser.
         for required in ("connector_id", "parser"):
@@ -669,6 +721,10 @@ def handle_present(falcon, module, result):
                     msg=f"Parameter '{required}' is required when creating a data connection"
                 )
 
+        # Some connectors store their own vendor values, so the planned view
+        # shows only the name and the parser. A real run reads them back.
+        planned = {"name": module.params.get("name"), "parser": module.params.get("parser")}
+        set_diff(module, result, {}, diff_view(None, DIFF_FIELDS, planned))
         if module.check_mode:
             result["changed"] = True
             return
@@ -684,6 +740,8 @@ def handle_present(falcon, module, result):
             result["changed"] = True
 
             created = get_existing(falcon, new_id)
+            if created:
+                set_diff(module, result, {}, diff_view(created, DIFF_FIELDS))
             result["data_connection"] = filter_readable(created) if created else {"id": new_id}
 
             # PUSH connections mint an ingest token on first ready fetch. For
@@ -703,6 +761,7 @@ def handle_absent(falcon, module, result):
         current = find_connection_by_name(falcon, name)
 
     if current:
+        set_diff(module, result, diff_view(current, DIFF_FIELDS), {})
         if module.check_mode:
             result["changed"] = True
             return

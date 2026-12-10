@@ -27,6 +27,17 @@ extends_documentation_fragment:
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
   - crowdstrike.falcon.info
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes.read_only
+
+seealso:
+  - module: crowdstrike.falcon.sensor_update_builds_info
+    description: Get the available sensor build versions.
+  - module: crowdstrike.falcon.sensor_update_policy
+    description: Manage Falcon sensor update policies.
+  - name: Sensor Update Policy API reference
+    description: The CrowdStrike API operations that this module uses.
+    link: https://developer.crowdstrike.com/api-reference/collections/sensor-update-policy
 
 notes:
   - This module will return a list of supported kernel information for kernel mode only of the

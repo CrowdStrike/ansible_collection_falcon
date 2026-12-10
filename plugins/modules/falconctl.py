@@ -142,6 +142,24 @@ options:
       - Required for sensor versions 7.20+ when protection is armed.
       - Used to disable protection before uninstall, upgrade, or configuration changes.
     type: str
+
+extends_documentation_fragment:
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes
+
+attributes:
+  check_mode:
+    support: full
+  diff_mode:
+    support: full
+  platform:
+    platforms: linux
+
+seealso:
+  - module: crowdstrike.falcon.falconctl_info
+    description: Get the values of the Falcon sensor options on Linux.
+  - module: crowdstrike.falcon.cid_info
+    description: Get CID with checksum.
 """
 
 EXAMPLES = r"""

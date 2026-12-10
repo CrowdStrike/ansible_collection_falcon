@@ -149,6 +149,15 @@ options:
 extends_documentation_fragment:
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes.state
+
+seealso:
+  - module: crowdstrike.falcon.correlation_rule_info
+    description: Get information about NG-SIEM correlation rules.
+  - name: Correlation Rules API reference
+    description: The CrowdStrike API operations that this module uses.
+    link: https://developer.crowdstrike.com/api-reference/collections/correlation-rules
 
 notes:
   - B(Idempotency:) This module is idempotent and will only make changes when the
@@ -336,6 +345,10 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     check_falconpy_version,
     handle_return_errors,
 )
+from ansible_collections.crowdstrike.falcon.plugins.module_utils.diff_utils import (
+    diff_view,
+    set_diff,
+)
 
 FALCONPY_IMPORT_ERROR = None
 try:
@@ -485,6 +498,25 @@ def publish_rule(falcon, module, result, rule_id):
 
 TRANSITION_STATUSES = ("creating", "updating", "deleting")
 
+# The diff keys: the rule fields that the module compares.
+DIFF_FIELDS = {
+    key: key
+    for key in (
+        "name", "description", "severity", "status", "tactic", "technique",
+        "search", "operation", "notifications",
+    )
+}
+
+
+def planned_view(module, current_rule):
+    """Return the diff view of the rule after the planned create or update."""
+    overrides = {key: module.params.get(key) for key in DIFF_FIELDS}
+    for key in ("search", "operation"):
+        # The update compares and sends only the given keys of these dicts.
+        if overrides[key] is not None and current_rule is not None:
+            overrides[key] = dict(current_rule.get(key) or {}, **overrides[key])
+    return diff_view(current_rule, DIFF_FIELDS, overrides)
+
 
 def transition_message(rule):
     """Explain why the API refuses to delete a rule in a transition status."""
@@ -569,6 +601,12 @@ def main():
 
             if current_rule:
                 if rule_needs_update(current_rule, module):
+                    set_diff(
+                        module,
+                        result,
+                        diff_view(current_rule, DIFF_FIELDS),
+                        planned_view(module, current_rule),
+                    )
                     if module.check_mode:
                         result["changed"] = True
                         result["correlation_rule"] = current_rule
@@ -592,8 +630,10 @@ def main():
 
             elif module.check_mode:
                 result["changed"] = True
+                set_diff(module, result, {}, planned_view(module, None))
 
             else:
+                set_diff(module, result, {}, planned_view(module, None))
                 create_result = create_rule(falcon, module, customer_id)
                 if create_result["status_code"] != 200:
                     handle_return_errors(module, result, create_result)
@@ -617,6 +657,7 @@ def main():
                 current_rule = find_rule_by_name(falcon, name)
 
             if current_rule:
+                set_diff(module, result, diff_view(current_rule, DIFF_FIELDS), {})
                 in_transition = current_rule.get("status") in TRANSITION_STATUSES
                 if module.check_mode:
                     if in_transition:

@@ -91,6 +91,15 @@ options:
 extends_documentation_fragment:
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes.read_only
+
+seealso:
+  - module: crowdstrike.falcon.ngsiem_parser
+    description: Manage NG-SIEM parsers.
+  - name: NGSIEM API reference
+    description: The CrowdStrike API operations that this module uses.
+    link: https://developer.crowdstrike.com/api-reference/collections/ngsiem
 
 notes:
   - B(Filtering:) Only substring matching on I(name) is supported by the API.

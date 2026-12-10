@@ -93,6 +93,17 @@ options:
 extends_documentation_fragment:
   - crowdstrike.falcon.credentials
   - crowdstrike.falcon.credentials.auth
+  - ansible.builtin.action_common_attributes
+  - crowdstrike.falcon.attributes.state
+
+seealso:
+  - module: crowdstrike.falcon.ngsiem_parser_info
+    description: Get information about NG-SIEM parsers.
+  - module: crowdstrike.falcon.ngsiem_data_connection
+    description: Manage NG-SIEM data connections.
+  - name: NGSIEM API reference
+    description: The CrowdStrike API operations that this module uses.
+    link: https://developer.crowdstrike.com/api-reference/collections/ngsiem
 
 notes:
   - B(Idempotency:) For I(state=present) with I(parser_yaml), the module fetches
@@ -131,12 +142,12 @@ EXAMPLES = r"""
 - name: Create a custom parser from a YAML template
   crowdstrike.falcon.ngsiem_parser:
     name: my-custom-parser
-    parser_yaml: "{{ lookup('file', 'my-parser.yaml') }}"
+    parser_yaml: "{{ lookup('ansible.builtin.file', 'my-parser.yaml') }}"
 
 - name: Update a parser (idempotent - only changes when content differs)
   crowdstrike.falcon.ngsiem_parser:
     name: my-custom-parser
-    parser_yaml: "{{ lookup('file', 'my-parser-v2.yaml') }}"
+    parser_yaml: "{{ lookup('ansible.builtin.file', 'my-parser-v2.yaml') }}"
 
 - name: Clone an existing parser into a new one
   crowdstrike.falcon.ngsiem_parser:
@@ -206,6 +217,10 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     authenticate,
     check_falconpy_version,
     handle_return_errors,
+)
+from ansible_collections.crowdstrike.falcon.plugins.module_utils.diff_utils import (
+    diff_view,
+    set_diff,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -467,6 +482,56 @@ def _extract_parser_id(body):
     return None
 
 
+# The diff keys and the parser summary fields that they show.
+DIFF_FIELDS = {"id": "ID", "name": "Name", "parser_type": "parser_type"}
+
+
+def parser_view(summary, yaml_text=None, overrides=None, versioned=True):
+    """Return the diff view of a parser, with the compared YAML content.
+
+    Each update makes a new version ID, so the update diff (versioned=False)
+    leaves the ID out.
+    """
+    view = diff_view(summary, DIFF_FIELDS, overrides)
+    if not versioned:
+        view.pop("id", None)
+    if yaml_text:
+        script, tag_fields, test_cases = _semantic_content(yaml_text)
+        # One item per script line, so the diff shows the changed lines.
+        view.update(script=script.splitlines(), tagFields=tag_fields, testCases=test_cases)
+    return view
+
+
+def stored_name(falcon, module):
+    """Return the name that the API stores for the parser that the task creates.
+
+    A custom parser or a clone is stored as 'custom-<name>', and an extension
+    as '<base parser>-<name>'.
+    """
+    name = module.params["name"]
+    extension_of = module.params.get("extension_of")
+    if extension_of:
+        base_name = get_parser_name(falcon, module, extension_of)
+        return f"{base_name}-{name}" if base_name else name
+    if name.startswith(CUSTOM_PARSER_PREFIX):
+        return name
+    return CUSTOM_PARSER_PREFIX + name
+
+
+def planned_create_view(falcon, module):
+    """Return the diff view of the parser that the task creates."""
+    params = module.params
+    return parser_view(
+        None,
+        params.get("parser_yaml"),
+        {
+            "name": stored_name(falcon, module),
+            "clone_from": params.get("clone_from"),
+            "extension_of": params.get("extension_of"),
+        },
+    )
+
+
 def build_parser_result(falcon, module, parser_id):
     """Build the returned parser dict from the full definition."""
     result = falcon.get_parser(ids=parser_id, repository=module.params["repository"])
@@ -531,6 +596,12 @@ def handle_present(falcon, module, result):
         if module.params.get("parser_yaml"):
             current_yaml = get_template_yaml(falcon, module, current_id)
             if parser_needs_update(current_yaml, module.params["parser_yaml"]):
+                set_diff(
+                    module,
+                    result,
+                    parser_view(current, current_yaml, versioned=False),
+                    parser_view(current, module.params["parser_yaml"], versioned=False),
+                )
                 if module.check_mode:
                     result["changed"] = True
                     result["parser"] = current
@@ -547,6 +618,19 @@ def handle_present(falcon, module, result):
         return
 
     # No existing parser - create it.
+    if not (
+        module.params.get("clone_from")
+        or module.params.get("extension_of")
+        or module.params.get("parser_yaml")
+    ):
+        module.fail_json(
+            msg="One of 'parser_yaml', 'clone_from', or 'extension_of' is "
+            "required to create a parser"
+        )
+
+    if module._diff:  # pylint: disable=protected-access
+        set_diff(module, result, {}, planned_create_view(falcon, module))
+
     if module.check_mode:
         result["changed"] = True
         return
@@ -555,14 +639,8 @@ def handle_present(falcon, module, result):
         create_result = clone_parser(falcon, module)
     elif module.params.get("extension_of"):
         create_result = create_extension(falcon, module)
-    elif module.params.get("parser_yaml"):
-        create_result = create_from_template(falcon, module)
     else:
-        module.fail_json(
-            msg="One of 'parser_yaml', 'clone_from', or 'extension_of' is "
-            "required to create a parser"
-        )
-        return
+        create_result = create_from_template(falcon, module)
 
     if create_result["status_code"] not in (200, 201):
         handle_return_errors(module, result, create_result)
@@ -581,6 +659,7 @@ def handle_absent(falcon, module, result):
         return
 
     parser_id = current.get("ID") or current.get("id")
+    set_diff(module, result, parser_view(current), {})
 
     if module.check_mode:
         result["changed"] = True
