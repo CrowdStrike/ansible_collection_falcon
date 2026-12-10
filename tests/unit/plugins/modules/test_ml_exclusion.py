@@ -13,6 +13,7 @@ import pytest
 from ansible.module_utils.basic import missing_required_lib
 
 from ansible_collections.crowdstrike.falcon.plugins.modules import ml_exclusion
+from ansible_collections.crowdstrike.falcon.plugins.module_utils import exclusion_utils
 
 # The values that record_ml_exclusion() used for its throwaway exclusions.
 FOLDER = "/tmp/ansible-unit-fixture-mle"
@@ -407,7 +408,7 @@ def test_from_global_needs_purge(api, fixture, run_module):
     result = run_module(ml_exclusion, {"ml_exclusion_id": CRUD_ID, "host_groups": [HG]})
 
     assert result["failed"] is True
-    assert result["msg"] == ml_exclusion.GLOBAL_CURRENT_MSG
+    assert result["msg"] == exclusion_utils.GLOBAL_CURRENT_MSG
     assert result["changed"] is False
     assert service.calls == [GET_CRUD]
 
@@ -418,7 +419,7 @@ def test_apply_globally_false_needs_groups(api, fixture, run_module):
     result = run_module(ml_exclusion, {"ml_exclusion_id": CRUD_ID, "apply_globally": False})
 
     assert result["failed"] is True
-    assert result["msg"] == ml_exclusion.GLOBAL_CURRENT_MSG
+    assert result["msg"] == exclusion_utils.GLOBAL_CURRENT_MSG
     assert service.calls == [GET_CRUD]
 
 
@@ -443,7 +444,7 @@ def test_from_global_purge_without_apply_globally_false_fails(api, fixture, run_
     })
 
     assert result["failed"] is True
-    assert result["msg"] == ml_exclusion.GLOBAL_CURRENT_MSG
+    assert result["msg"] == exclusion_utils.GLOBAL_CURRENT_MSG
     assert result["changed"] is False
     assert service.calls == [GET_CRUD]
 
@@ -820,7 +821,7 @@ def test_absent_not_found(api, run_module):
         ({"value": " "}, "Parameter 'value' must not be empty"),
         ({"ml_exclusion_id": " "}, "Parameter 'ml_exclusion_id' must not be empty"),
         ({"value": VALUE_A, "excluded_from": []}, "Parameter 'excluded_from' must have at least one value"),
-        ({"value": VALUE_A, "host_groups": []}, ml_exclusion.EMPTY_GROUPS_MSG),
+        ({"value": VALUE_A, "host_groups": []}, exclusion_utils.EMPTY_GROUPS_MSG),
         ({"value": VALUE_A, "host_groups": [HG, " "]}, "Parameter 'host_groups' must not contain an empty ID"),
         (
             {"value": VALUE_A, "host_groups": [HG, " ALL "]},

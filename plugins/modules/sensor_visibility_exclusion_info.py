@@ -88,6 +88,8 @@ attributes:
     platforms: all
 
 seealso:
+  - module: crowdstrike.falcon.sensor_visibility_exclusion
+    description: Manage Falcon sensor visibility exclusions.
   - module: crowdstrike.falcon.host_group_info
     description: Get information about the host groups that exclusions apply to.
   - name: Sensor Visibility Exclusions API reference

@@ -300,7 +300,13 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     handle_return_errors,
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.exclusion_utils import (
+    GLOBAL_GROUP,
+    current_host_groups,
     deleted_after_search,
+    gone_before_delete,
+    groups_body,
+    resolve_groups,
+    validate_host_groups,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -315,17 +321,7 @@ except ImportError:
 # The search returns nothing, with no error, above 500.
 SEARCH_LIMIT = 500
 
-GLOBAL_GROUP = "all"
-
-EMPTY_GROUPS_MSG = (
-    "Parameter 'host_groups' must name at least one host group; "
-    "use apply_globally to apply the exclusion to all hosts"
-)
-
-GLOBAL_CURRENT_MSG = (
-    "The exclusion is global; set apply_globally: false and "
-    "purge_host_groups: true to apply it to host groups"
-)
+CREATE_GROUPS_MSG = "Creating an ML exclusion needs 'host_groups' or 'apply_globally: true'"
 
 ML_EXCLUSION_ARGS = {
     "state": {"type": "str", "choices": ["present", "absent"], "default": "present"},
@@ -369,37 +365,7 @@ def validate_params(module):
     if params["excluded_from"] is not None and not params["excluded_from"]:
         module.fail_json(msg="Parameter 'excluded_from' must have at least one value")
 
-    host_groups = params["host_groups"]
-    if host_groups is not None:
-        if not host_groups:
-            module.fail_json(msg=EMPTY_GROUPS_MSG)
-        if any(not group_id.strip() for group_id in host_groups):
-            module.fail_json(msg="Parameter 'host_groups' must not contain an empty ID")
-        # The API makes an exclusion global when "all" is in its groups.
-        if any(group_id.strip().lower() == GLOBAL_GROUP for group_id in host_groups):
-            module.fail_json(
-                msg="Parameter 'host_groups' must not contain 'all'; "
-                "use apply_globally to apply the exclusion to all hosts"
-            )
-        if params["apply_globally"]:
-            module.fail_json(
-                msg="Parameters 'apply_globally: true' and 'host_groups' are mutually exclusive"
-            )
-
-
-def wanted_host_groups(module):
-    """Return the stripped, lowercased host group IDs, each once, in order."""
-    host_groups = module.params["host_groups"]
-    if host_groups is None:
-        return None
-    return list(dict.fromkeys(group_id.strip().lower() for group_id in host_groups))
-
-
-def current_host_groups(current):
-    """Return the lowercased host group IDs of the current exclusion."""
-    return [
-        group["id"].lower() for group in current.get("groups") or [] if group.get("id")
-    ]
+    validate_host_groups(module)
 
 
 def get_by_id(falcon, module, object_id):
@@ -461,45 +427,6 @@ def diff_view(item):
     }
 
 
-def groups_body(is_global, group_ids):
-    """Return the groups list that the API takes."""
-    return [GLOBAL_GROUP] if is_global else list(group_ids)
-
-
-def resolve_groups(module, current):
-    """Return (global, group IDs) that the user wants, or None for no change."""
-    params = module.params
-    apply_globally = params["apply_globally"]
-    host_groups = wanted_host_groups(module)
-
-    if apply_globally:
-        return True, []
-
-    if current is None:
-        if host_groups is None:
-            module.fail_json(
-                msg="Creating an ML exclusion needs 'host_groups' or 'apply_globally: true'",
-                changed=False,
-            )
-        return False, host_groups
-
-    current_global = bool(current.get("applied_globally"))
-    if host_groups is None:
-        if apply_globally is False and current_global:
-            module.fail_json(msg=GLOBAL_CURRENT_MSG, changed=False)
-        return None
-
-    # Leaving global needs apply_globally: false and purge (a user decision).
-    if current_global and (apply_globally is not False or not params["purge_host_groups"]):
-        module.fail_json(msg=GLOBAL_CURRENT_MSG, changed=False)
-
-    if params["purge_host_groups"]:
-        return False, host_groups
-
-    current_ids = current_host_groups(current)
-    return False, current_ids + [gid for gid in host_groups if gid not in current_ids]
-
-
 def changed_fields(module, current):
     """Return the update body fields that differ from the current exclusion."""
     params = module.params
@@ -518,7 +445,7 @@ def changed_fields(module, current):
     ):
         changes["excluded_from"] = list(dict.fromkeys(excluded_from))
 
-    groups = resolve_groups(module, current)
+    groups = resolve_groups(module, current, CREATE_GROUPS_MSG)
     if groups is not None:
         is_global, group_ids = groups
         current_global = bool(current.get("applied_globally"))
@@ -561,7 +488,7 @@ def handle_create(falcon, module, result):
     if not params["excluded_from"]:
         module.fail_json(msg="Creating an ML exclusion needs 'excluded_from'", changed=False)
 
-    is_global, group_ids = resolve_groups(module, None)
+    is_global, group_ids = resolve_groups(module, None, CREATE_GROUPS_MSG)
     body = {
         "value": params["value"],
         "excluded_from": list(dict.fromkeys(params["excluded_from"])),
@@ -634,14 +561,6 @@ def handle_absent(falcon, module, result, current):
         result.pop("diff", None)
         return
     check_status(module, result, delete_result, (200,))
-
-
-def gone_before_delete(delete_result):
-    """Return True for a delete 404 where each error is a 404 (no such ID)."""
-    errors = delete_result["body"].get("errors") or []
-    return delete_result["status_code"] == 404 and bool(errors) and all(
-        err.get("code") == 404 for err in errors
-    )
 
 
 def main():
