@@ -1,0 +1,613 @@
+---
+# Integration tests for the sensor_visibility_exclusion module
+#
+# Requirements:
+#   FALCON_CLIENT_ID     - API client ID
+#   FALCON_CLIENT_SECRET - API client secret
+#   FALCON_CLOUD         - Falcon cloud region (optional, defaults to us-1)
+#
+# API scopes: Sensor Visibility Exclusions [READ, WRITE], Host Groups [READ, WRITE]
+#
+# The test creates two static host groups with no hosts (<prefix>-hg1 and
+# <prefix>-hg2) and sensor visibility exclusions whose values are under
+# /tmp/<prefix>/. It creates, updates and deletes the exclusions, runs the
+# module examples, check mode and a second run of each change. Each change is
+# read back with sensor_visibility_exclusion_info. It does not change any
+# other exclusion or host group.
+#
+# Global exclusions apply to every host of the tenant. Only one block makes
+# an exclusion global (the change of the main exclusion to global and back),
+# and that block has its own cleanup.
+#
+# Cleanup: the always section searches with filter "value:*'*<prefix>*'",
+# which matches values that contain the prefix (case-sensitive, so the
+# prefix is lowercase). It keeps only the values under /tmp/<prefix>/ and
+# deletes each exclusion by ID. Deleting a host group also deletes the
+# exclusions that apply only to it, so the exclusions are deleted first. The
+# host groups are found with filter "name:*'<prefix>*'", as in the
+# host_group target, and deleted by ID.
+
+- name: Gather minimal facts for timestamp
+  ansible.builtin.setup:
+    gather_subset:
+      - date_time
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: Set the test prefix
+  ansible.builtin.set_fact:
+    sve_prefix: "ansible-int-sve-{{ ansible_facts.date_time.iso8601_basic_short | lower }}"
+    sve_missing_id: "ffffffffffffffffffffffffffffffff"
+
+- name: Set the test names and values
+  ansible.builtin.set_fact:
+    sve_root: "/tmp/{{ sve_prefix }}/"
+    sve_hg1_name: "{{ sve_prefix }}-hg1"
+    sve_hg2_name: "{{ sve_prefix }}-hg2"
+    sve_value: "/tmp/{{ sve_prefix }}/bin/*"
+    sve_new_value: "/tmp/{{ sve_prefix }}/sbin/*"
+    sve_nogroup_value: "/tmp/{{ sve_prefix }}/nogroup/*"
+
+- name: Run the sensor_visibility_exclusion lifecycle
+  block:
+    # ---- Host groups ----
+    - name: "HOST GROUPS | Create the first static host group"
+      crowdstrike.falcon.host_group:
+        name: "{{ sve_hg1_name }}"
+        description: "Ansible integration test"
+      register: sve_hg1
+
+    - name: "HOST GROUPS | Create the second static host group"
+      crowdstrike.falcon.host_group:
+        name: "{{ sve_hg2_name }}"
+        description: "Ansible integration test"
+      register: sve_hg2
+
+    - name: "HOST GROUPS | Save the host group IDs"
+      ansible.builtin.set_fact:
+        sve_hg1_id: "{{ sve_hg1.host_group.id | lower }}"
+        sve_hg2_id: "{{ sve_hg2.host_group.id | lower }}"
+
+    # ---- Create with no group ----
+    - name: "CREATE | Create an exclusion with no host groups"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        value: "{{ sve_nogroup_value }}"
+      register: sve_nogroup
+      ignore_errors: true
+
+    - name: "CREATE | Search for the exclusion with no host groups"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        value: "{{ sve_nogroup_value }}"
+      register: sve_nogroup_info
+
+    - name: "CREATE | Verify that the module refused the create with no host groups"
+      ansible.builtin.assert:
+        that:
+          - sve_nogroup is failed
+          - sve_nogroup is not changed
+          - "'host_groups' in sve_nogroup.msg"
+          - "'apply_globally' in sve_nogroup.msg"
+          - sve_nogroup_info.sensor_visibility_exclusions | length == 0
+        fail_msg: "A create with no host groups was not refused, or it made an exclusion"
+
+    # ---- Create ----
+    - name: "CREATE | Create the exclusion in check mode"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        value: "{{ sve_value }}"
+        host_groups:
+          - "{{ sve_hg1_id }}"
+        comment: "Managed by Ansible"
+      check_mode: true
+      register: sve_create_check
+
+    - name: "CREATE | Search for the exclusion after check mode"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        value: "{{ sve_value }}"
+      register: sve_create_check_info
+
+    - name: "CREATE | Verify that check mode predicted a change and created nothing"
+      ansible.builtin.assert:
+        that:
+          - sve_create_check is changed
+          - sve_create_check_info.sensor_visibility_exclusions | length == 0
+        fail_msg: "Check mode did not predict the create or created the exclusion"
+
+    # The example values are replaced with the value and the first host group of this run.
+    - name: "EXAMPLE | Create a sensor visibility exclusion on host groups"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        value: "{{ sve_value }}"
+        host_groups:
+          - "{{ sve_hg1_id }}"
+        comment: "Managed by Ansible"
+      diff: true
+      register: sve_create
+
+    - name: "CREATE | Save the exclusion ID"
+      ansible.builtin.set_fact:
+        sve_id: "{{ sve_create.sensor_visibility_exclusion.id }}"
+
+    - name: "CREATE | Read the exclusion"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        ids:
+          - "{{ sve_id }}"
+      register: sve_create_info
+
+    # The API does not return the comment, so the test does not check it.
+    - name: "CREATE | Verify the new exclusion and the diff"
+      ansible.builtin.assert:
+        that:
+          - sve_create is changed
+          - sve_create.diff.before == {}
+          - sve_create.diff.after.value == sve_value
+          - sve_create_info.sensor_visibility_exclusions | length == 1
+          - sve_create_info.sensor_visibility_exclusions[0].value == sve_value
+          - sve_create_info.sensor_visibility_exclusions[0].groups | map(attribute='id') | map('lower') | list == [sve_hg1_id]
+          - not sve_create_info.sensor_visibility_exclusions[0].applied_globally
+          - sve_create_info.sensor_visibility_exclusions[0].is_descendant_process | default(none) is none
+        fail_msg: "The created exclusion does not have the wanted values"
+
+    - name: "CREATE | Create the exclusion again"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        value: "{{ sve_value }}"
+        host_groups:
+          - "{{ sve_hg1_id }}"
+        comment: "Managed by Ansible"
+      register: sve_create_again
+
+    - name: "CREATE | Verify that the second run changed nothing"
+      ansible.builtin.assert:
+        that:
+          - sve_create_again is not changed
+          - sve_create_again.sensor_visibility_exclusion.id == sve_id
+        fail_msg: "The second create was not idempotent"
+
+    # ---- is_descendant_process ----
+    - name: "DESCENDANT | Set is_descendant_process in check mode"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        value: "{{ sve_value }}"
+        is_descendant_process: true
+      check_mode: true
+      register: sve_desc_check
+
+    - name: "DESCENDANT | Read the exclusion after check mode"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        ids:
+          - "{{ sve_id }}"
+      register: sve_desc_check_info
+
+    - name: "DESCENDANT | Verify that check mode predicted a change and changed nothing"
+      ansible.builtin.assert:
+        that:
+          - sve_desc_check is changed
+          - sve_desc_check_info.sensor_visibility_exclusions[0].is_descendant_process | default(none) is none
+        fail_msg: "Check mode did not predict the change or changed the exclusion"
+
+    # The example value is replaced with the value of this run.
+    - name: "EXAMPLE | Also exclude the processes that the matching processes start"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        value: "{{ sve_value }}"
+        is_descendant_process: true
+      diff: true
+      register: sve_desc_on
+
+    - name: "DESCENDANT | Read the exclusion after is_descendant_process true"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        ids:
+          - "{{ sve_id }}"
+      register: sve_desc_on_info
+
+    - name: "DESCENDANT | Verify that is_descendant_process is true"
+      ansible.builtin.assert:
+        that:
+          - sve_desc_on is changed
+          - sve_desc_on.diff.before.is_descendant_process == false
+          - sve_desc_on.diff.after.is_descendant_process == true
+          - sve_desc_on.sensor_visibility_exclusion.is_descendant_process == true
+          - sve_desc_on_info.sensor_visibility_exclusions[0].is_descendant_process == true
+          - sve_desc_on_info.sensor_visibility_exclusions[0].groups | map(attribute='id') | map('lower') | list == [sve_hg1_id]
+        fail_msg: "is_descendant_process true did not apply"
+
+    - name: "DESCENDANT | Set is_descendant_process true again"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        value: "{{ sve_value }}"
+        is_descendant_process: true
+      register: sve_desc_on_again
+
+    - name: "DESCENDANT | Set is_descendant_process false"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        value: "{{ sve_value }}"
+        is_descendant_process: false
+      register: sve_desc_off
+
+    - name: "DESCENDANT | Read the exclusion after is_descendant_process false"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        ids:
+          - "{{ sve_id }}"
+      register: sve_desc_off_info
+
+    - name: "DESCENDANT | Set is_descendant_process false again"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        value: "{{ sve_value }}"
+        is_descendant_process: false
+      register: sve_desc_off_again
+
+    # The API omits the key when the flag is false.
+    - name: "DESCENDANT | Verify the change to false and the second runs"
+      ansible.builtin.assert:
+        that:
+          - sve_desc_on_again is not changed
+          - sve_desc_off is changed
+          - sve_desc_off_info.sensor_visibility_exclusions[0].is_descendant_process | default(none) is none
+          - sve_desc_off_again is not changed
+        fail_msg: "is_descendant_process false did not apply, or a second run was a change"
+
+    # ---- Host groups of the exclusion ----
+    # The example group is replaced with the second host group of this run, in
+    # upper case: the module must send it in lower case.
+    - name: "EXAMPLE | Add a host group to the exclusion"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        value: "{{ sve_value }}"
+        host_groups:
+          - "{{ sve_hg2_id | upper }}"
+      register: sve_add
+
+    - name: "GROUPS | Read the exclusion after the added group"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        ids:
+          - "{{ sve_id }}"
+      register: sve_add_info
+
+    - name: "GROUPS | Verify that the exclusion has both host groups, stored in lower case"
+      ansible.builtin.assert:
+        that:
+          - sve_add is changed
+          - sve_add_info.sensor_visibility_exclusions[0].groups | length == 2
+          - sve_add_info.sensor_visibility_exclusions[0].groups | map(attribute='id') | sort == [sve_hg1_id, sve_hg2_id] | sort
+          - not sve_add_info.sensor_visibility_exclusions[0].applied_globally
+        fail_msg: "The added host group did not apply, was stored with another ID, or the first group was removed"
+
+    - name: "GROUPS | Add the same host group again, in upper case"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        value: "{{ sve_value }}"
+        host_groups:
+          - "{{ sve_hg2_id | upper }}"
+      register: sve_add_again
+
+    - name: "GROUPS | Verify that the second add changed nothing"
+      ansible.builtin.assert:
+        that:
+          - sve_add_again is not changed
+        fail_msg: "The second add of a host group was not idempotent"
+
+    # The example group is replaced with the second host group of this run.
+    - name: "EXAMPLE | Set the host groups of the exclusion exactly"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        value: "{{ sve_value }}"
+        host_groups:
+          - "{{ sve_hg2_id }}"
+        purge_host_groups: true
+      register: sve_purge
+
+    - name: "GROUPS | Read the exclusion after the purge"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        ids:
+          - "{{ sve_id }}"
+      register: sve_purge_info
+
+    - name: "GROUPS | Verify that only the second host group is left"
+      ansible.builtin.assert:
+        that:
+          - sve_purge is changed
+          - sve_purge_info.sensor_visibility_exclusions[0].groups | map(attribute='id') | list == [sve_hg2_id]
+        fail_msg: "The purge did not set the host groups exactly"
+
+    - name: "GROUPS | Set the host groups exactly again"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        value: "{{ sve_value }}"
+        host_groups:
+          - "{{ sve_hg2_id }}"
+        purge_host_groups: true
+      register: sve_purge_again
+
+    - name: "GROUPS | Verify that the second purge changed nothing"
+      ansible.builtin.assert:
+        that:
+          - sve_purge_again is not changed
+        fail_msg: "The second purge was not idempotent"
+
+    # ---- Global and back ----
+    # The exclusion is global only inside this block. The always section
+    # deletes it when it is still global.
+    - name: "GLOBAL | Change the exclusion to global and back"
+      block:
+        # The example value is replaced with the value of this run.
+        - name: "EXAMPLE | Apply the exclusion to all hosts"
+          crowdstrike.falcon.sensor_visibility_exclusion:
+            value: "{{ sve_value }}"
+            apply_globally: true
+          register: sve_global
+
+        - name: "GLOBAL | Read the exclusion after the change to global"
+          crowdstrike.falcon.sensor_visibility_exclusion_info:
+            ids:
+              - "{{ sve_id }}"
+          register: sve_global_info
+
+        - name: "GLOBAL | Apply the exclusion to all hosts again"
+          crowdstrike.falcon.sensor_visibility_exclusion:
+            value: "{{ sve_value }}"
+            apply_globally: true
+          register: sve_global_again
+
+        - name: "GLOBAL | Verify that the exclusion is global"
+          ansible.builtin.assert:
+            that:
+              - sve_global is changed
+              - sve_global_info.sensor_visibility_exclusions[0].applied_globally
+              - sve_global_info.sensor_visibility_exclusions[0].groups | length == 0
+              - sve_global_again is not changed
+            fail_msg: "The exclusion did not become global, or the second run was a change"
+
+        # The refusals need a global exclusion, so they run before the change back.
+        - name: "GLOBAL | Leave global with apply_globally false and no host groups"
+          crowdstrike.falcon.sensor_visibility_exclusion:
+            value: "{{ sve_value }}"
+            apply_globally: false
+          register: sve_leave_nogroups
+          ignore_errors: true
+
+        - name: "GLOBAL | Leave global with host groups and no purge"
+          crowdstrike.falcon.sensor_visibility_exclusion:
+            value: "{{ sve_value }}"
+            apply_globally: false
+            host_groups:
+              - "{{ sve_hg1_id }}"
+          register: sve_leave_nopurge
+          ignore_errors: true
+
+        - name: "GLOBAL | Read the exclusion after the refused changes"
+          crowdstrike.falcon.sensor_visibility_exclusion_info:
+            ids:
+              - "{{ sve_id }}"
+          register: sve_leave_info
+
+        - name: "GLOBAL | Verify that the module refused to leave global without purge"
+          ansible.builtin.assert:
+            that:
+              - sve_leave_nogroups is failed
+              - sve_leave_nogroups is not changed
+              - "'purge_host_groups' in sve_leave_nogroups.msg"
+              - sve_leave_nopurge is failed
+              - sve_leave_nopurge is not changed
+              - "'purge_host_groups' in sve_leave_nopurge.msg"
+              - sve_leave_info.sensor_visibility_exclusions[0].applied_globally
+            fail_msg: "The module did not refuse to leave global without purge, or changed the exclusion"
+
+        - name: "GLOBAL | Change the exclusion back to the first host group"
+          crowdstrike.falcon.sensor_visibility_exclusion:
+            value: "{{ sve_value }}"
+            apply_globally: false
+            host_groups:
+              - "{{ sve_hg1_id }}"
+            purge_host_groups: true
+          register: sve_back
+
+        - name: "GLOBAL | Read the exclusion after the change back"
+          crowdstrike.falcon.sensor_visibility_exclusion_info:
+            ids:
+              - "{{ sve_id }}"
+          register: sve_back_info
+
+        - name: "GLOBAL | Verify that the exclusion is on the first host group again"
+          ansible.builtin.assert:
+            that:
+              - sve_back is changed
+              - not sve_back_info.sensor_visibility_exclusions[0].applied_globally
+              - sve_back_info.sensor_visibility_exclusions[0].groups | map(attribute='id') | list == [sve_hg1_id]
+            fail_msg: "The exclusion did not go back to the first host group"
+
+      always:
+        - name: "GLOBAL CLEANUP | Read the exclusion"
+          crowdstrike.falcon.sensor_visibility_exclusion_info:
+            ids:
+              - "{{ sve_id }}"
+          register: sve_global_cleanup_info
+          failed_when: false
+
+        - name: "GLOBAL CLEANUP | Delete the exclusion by ID when it is still global"
+          crowdstrike.falcon.sensor_visibility_exclusion:
+            sensor_visibility_exclusion_id: "{{ sve_id }}"
+            state: absent
+          when: >-
+            sve_global_cleanup_info.sensor_visibility_exclusions | default([])
+            | selectattr('applied_globally') | list | length > 0
+          failed_when: false
+
+    # ---- Value by ID ----
+    # The example ID and value are replaced with the exclusion and a value of this run.
+    - name: "EXAMPLE | Change the value of an exclusion by ID"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        sensor_visibility_exclusion_id: "{{ sve_id }}"
+        value: "{{ sve_new_value }}"
+      register: sve_rename
+
+    - name: "VALUE | Read the exclusion after the value change"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        ids:
+          - "{{ sve_id }}"
+      register: sve_rename_info
+
+    - name: "VALUE | Change the value by ID again"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        sensor_visibility_exclusion_id: "{{ sve_id }}"
+        value: "{{ sve_new_value }}"
+      register: sve_rename_again
+
+    - name: "VALUE | Verify the value change and the second run"
+      ansible.builtin.assert:
+        that:
+          - sve_rename is changed
+          - sve_rename_info.sensor_visibility_exclusions[0].value == sve_new_value
+          - sve_rename_info.sensor_visibility_exclusions[0].groups | map(attribute='id') | list == [sve_hg1_id]
+          - sve_rename_again is not changed
+        fail_msg: "The value change by ID did not apply, or the second run was a change"
+
+    # ---- Missing ID ----
+    - name: "MISSING | Update a missing ID"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        sensor_visibility_exclusion_id: "{{ sve_missing_id }}"
+        value: "{{ sve_root }}missing/*"
+      register: sve_missing_present
+      ignore_errors: true
+
+    - name: "MISSING | Delete a missing ID"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        sensor_visibility_exclusion_id: "{{ sve_missing_id }}"
+        state: absent
+      register: sve_missing_absent
+
+    - name: "MISSING | Verify that a missing ID fails with present and is no change with absent"
+      ansible.builtin.assert:
+        that:
+          - sve_missing_present is failed
+          - sve_missing_present is not changed
+          - "'not found' in sve_missing_present.msg"
+          - sve_missing_absent is not changed
+        fail_msg: "A missing ID did not fail with present, or was a change with absent"
+
+    # ---- Delete ----
+    - name: "DELETE | Delete the exclusion by value in check mode"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        value: "{{ sve_new_value }}"
+        state: absent
+      check_mode: true
+      register: sve_delete_check
+
+    - name: "DELETE | Search for the exclusion after check mode"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        value: "{{ sve_new_value }}"
+      register: sve_delete_check_info
+
+    - name: "DELETE | Verify that check mode predicted a delete and deleted nothing"
+      ansible.builtin.assert:
+        that:
+          - sve_delete_check is changed
+          - sve_delete_check_info.sensor_visibility_exclusions | length == 1
+        fail_msg: "Check mode did not predict the delete or deleted the exclusion"
+
+    # The example value is replaced with the current value of the exclusion.
+    - name: "EXAMPLE | Delete the exclusion by value"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        value: "{{ sve_new_value }}"
+        state: absent
+      register: sve_delete
+
+    - name: "DELETE | Search for the exclusion after the delete"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        value: "{{ sve_new_value }}"
+      register: sve_delete_info
+
+    - name: "DELETE | Delete the exclusion by value again"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        value: "{{ sve_new_value }}"
+        state: absent
+      register: sve_delete_again
+
+    - name: "DELETE | Verify the delete by value and the second delete"
+      ansible.builtin.assert:
+        that:
+          - sve_delete is changed
+          - sve_delete_info.sensor_visibility_exclusions | length == 0
+          - sve_delete_again is not changed
+        fail_msg: "The delete by value failed, or the second delete was a change"
+
+    # ---- Delete by ID ----
+    - name: "DELETE | Create an exclusion to delete by ID"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        value: "{{ sve_value }}"
+        host_groups:
+          - "{{ sve_hg1_id }}"
+      register: sve_byid
+
+    # The example ID is replaced with the exclusion of this run.
+    - name: "EXAMPLE | Delete an exclusion by ID"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        sensor_visibility_exclusion_id: "{{ sve_byid.sensor_visibility_exclusion.id }}"
+        state: absent
+      register: sve_delete_id
+
+    - name: "DELETE | Search for the exclusion after the delete by ID"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        value: "{{ sve_value }}"
+      register: sve_delete_id_info
+
+    - name: "DELETE | Verify the delete by ID"
+      ansible.builtin.assert:
+        that:
+          - sve_byid is changed
+          - sve_delete_id is changed
+          - sve_delete_id_info.sensor_visibility_exclusions | length == 0
+        fail_msg: "The delete by ID did not delete the exclusion"
+
+  always:
+    # Exclusions first: deleting a host group also deletes its exclusions.
+    - name: "CLEANUP | Find the exclusions of this run"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        filter: "value:*'*{{ sve_prefix }}*'"
+      register: sve_cleanup_info
+      failed_when: false
+
+    - name: "CLEANUP | Delete each exclusion of this run by ID"
+      crowdstrike.falcon.sensor_visibility_exclusion:
+        sensor_visibility_exclusion_id: "{{ item.id }}"
+        state: absent
+      loop: "{{ sve_cleanup_info.sensor_visibility_exclusions | default([]) | selectattr('value', 'match', '^' ~ (sve_root | regex_escape)) | list }}"
+      loop_control:
+        label: "{{ item.id }}"
+      failed_when: false
+
+    - name: "CLEANUP | Find the exclusions of this run again"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        filter: "value:*'*{{ sve_prefix }}*'"
+      register: sve_cleanup_left
+
+    - name: "CLEANUP | Verify that no exclusion of this run is left"
+      vars:
+        sve_left: "{{ sve_cleanup_left.sensor_visibility_exclusions | default([]) | selectattr('value', 'match', '^' ~ (sve_root | regex_escape)) | list }}"
+      ansible.builtin.assert:
+        that:
+          - sve_left | length == 0
+        fail_msg: "Exclusions of this run are left: {{ sve_left | map(attribute='id') | join(', ') }}"
+
+    - name: "CLEANUP | Find the host groups of this run"
+      crowdstrike.falcon.host_group_info:
+        filter: "name:*'{{ sve_prefix }}*'"
+      register: sve_hg_cleanup_info
+      failed_when: false
+
+    - name: "CLEANUP | Delete each host group of this run by ID"
+      crowdstrike.falcon.host_group:
+        host_group: "{{ item.id }}"
+        state: absent
+      loop: "{{ sve_hg_cleanup_info.host_groups | default([]) | selectattr('name', 'match', '^' ~ (sve_prefix | regex_escape)) | list }}"
+      loop_control:
+        label: "{{ item.id }}"
+      failed_when: false
+
+    - name: "CLEANUP | Find the host groups of this run again"
+      crowdstrike.falcon.host_group_info:
+        filter: "name:*'{{ sve_prefix }}*'"
+      register: sve_hg_cleanup_left
+
+    - name: "CLEANUP | Verify that no host group of this run is left"
+      vars:
+        sve_hg_left: "{{ sve_hg_cleanup_left.host_groups | default([]) | selectattr('name', 'match', '^' ~ (sve_prefix | regex_escape)) | list }}"
+      ansible.builtin.assert:
+        that:
+          - sve_hg_left | length == 0
+        fail_msg: "Host groups of this run are left: {{ sve_hg_left | map(attribute='id') | join(', ') }}"
