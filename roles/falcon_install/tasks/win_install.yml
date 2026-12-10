@@ -13,7 +13,7 @@
       no_log: true
       when:
         - not maintenance_token_present
-        - falcon_sensor_installed | default(false)
+        - falcon_sensor_installed | default(false) | bool
 
 - name: CrowdStrike Falcon | Set final Windows install arguments
   ansible.builtin.set_fact:
@@ -36,11 +36,22 @@
 
 # The installer package can stay locked for a short time after the install,
 # so the delete can fail with "Access is denied". Retry, then warn instead
-# of fail.
+# of fail. Remove the whole directory only when this run created it; in a
+# directory that existed before, remove only the downloaded installer.
+- name: CrowdStrike Falcon | Set the path to remove (Windows)
+  ansible.builtin.set_fact:
+    falcon_windows_tmp_cleanup_path: >-
+      {{ falcon_windows_tmp_dir_stat.stat.path
+         if not (falcon_windows_tmp_dir_before.stat.exists | default(false))
+         else falcon_sensor_pkg }}
+
 - name: CrowdStrike Falcon | Remove tmp install directory (Windows)
   ansible.windows.win_file:
-    path: "{{ falcon_windows_tmp_dir_stat.stat.path }}"
+    path: "{{ falcon_windows_tmp_cleanup_path }}"
     state: absent
+  when: >-
+    not (falcon_windows_tmp_dir_before.stat.exists | default(false))
+    or falcon_install_method in ['api', 'url']
   register: falcon_windows_tmp_dir_removed
   until: falcon_windows_tmp_dir_removed is success
   retries: 18
@@ -51,7 +62,7 @@
 - name: CrowdStrike Falcon | Warn if tmp install directory was not removed (Windows)
   ansible.builtin.debug:
     msg: >-
-      Could not remove {{ falcon_windows_tmp_dir_stat.stat.path }}:
+      Could not remove {{ falcon_windows_tmp_cleanup_path }}:
       {{ falcon_windows_tmp_dir_removed.msg | default('unknown error') }}
-      The sensor installer is probably still running. Remove the directory manually later.
+      The sensor installer is probably still running. Remove it manually later.
   when: falcon_windows_tmp_dir_removed is failed

@@ -99,16 +99,62 @@
     falcon_sensor_update_policy_platform: "{{ ansible_facts['os_family'] }}"
   when: ansible_facts['os_family'] == "Windows"
 
-- name: CrowdStrike Falcon | Ensure Temporary Install Directory Exists (non-Windows)
-  ansible.builtin.file:
-    path: "{{ falcon_install_tmp_dir }}"
-    state: directory
-    mode: "0755"
+# The installer runs as root from this directory, so root creates and owns it.
+# With no falcon_install_tmp_dir, the role makes a new private directory and
+# removes it after the install. A directory that the user gives is kept; the
+# role removes only the files that it puts there.
+- name: Temporary Install Directory Block (non-Windows)
+  when: ansible_facts['system'] == "Linux" or ansible_facts['system'] == "Darwin"
+  become: true
+  become_user: root
+  block:
+    - name: CrowdStrike Falcon | Create a private temporary install directory (non-Windows)
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: falcon-sensor.
+      when: falcon_install_tmp_dir | default('', true) | length == 0
+      register: falcon_install_private_tmp_dir
+      changed_when: false
+      # tempfile has no check mode; the remove task below also runs in check mode
+      check_mode: false
+
+    - name: CrowdStrike Falcon | Check the user temporary install directory (non-Windows)
+      ansible.builtin.stat:
+        path: "{{ falcon_install_tmp_dir }}"
+      when: falcon_install_tmp_dir | default('', true) | length > 0
+      register: falcon_install_user_tmp_dir_stat
+
+    - name: CrowdStrike Falcon | Ensure the user temporary install directory exists (non-Windows)
+      ansible.builtin.file:
+        path: "{{ falcon_install_tmp_dir }}"
+        state: directory
+        mode: "0700"
+      when:
+        - falcon_install_tmp_dir | default('', true) | length > 0
+        - not falcon_install_user_tmp_dir_stat.stat.exists
+      changed_when: false
+      # The installer files go here also in check mode; the cleanup removes it
+      check_mode: false
+
+    - name: CrowdStrike Falcon | Set the temporary install directory facts (non-Windows)
+      ansible.builtin.set_fact:
+        falcon_install_temp_directory:
+          path: >-
+            {{ falcon_install_tmp_dir
+               if (falcon_install_tmp_dir | default('', true) | length > 0)
+               else falcon_install_private_tmp_dir.path }}
+        # Remove the whole directory only when this run created it
+        falcon_install_tmp_dir_remove: >-
+          {{ (falcon_install_tmp_dir | default('', true) | length == 0)
+             or not falcon_install_user_tmp_dir_stat.stat.exists }}
+
+- name: CrowdStrike Falcon | Check the temporary install directory (Windows)
+  ansible.windows.win_stat:
+    path: "{{ falcon_windows_tmp_dir }}"
   when:
-    - ansible_facts['system'] == "Linux" or ansible_facts['system'] == "Darwin"
-    - falcon_install_tmp_dir | default('', true) | length > 0
-  register: falcon_install_temp_directory
-  changed_when: false
+    - ansible_facts['os_family'] == "Windows"
+    - falcon_windows_tmp_dir | default('', true) | length > 0
+  register: falcon_windows_tmp_dir_before
 
 - name: CrowdStrike Falcon | Ensure Temporary Install Directory Exists (Windows)
   ansible.windows.win_file:
@@ -138,12 +184,14 @@
 - name: "CrowdStrike Falcon | Override falcon_sensor_version_decrement when falcon_sensor_update_policy_name or falcon_sensor_version set"
   ansible.builtin.set_fact:
     falcon_sensor_version_decrement: 0
-  when: (falcon_sensor_update_policy_name | length > 0) or (falcon_sensor_version | length > 0)
+  when: >-
+    (falcon_sensor_update_policy_name | default('', true) | length > 0)
+    or (falcon_sensor_version | default('', true) | string | length > 0)
 
 - name: CrowdStrike Falcon | Build falcon_sensor_version_filter when falcon_sensor_version is set
   ansible.builtin.set_fact:
     falcon_sensor_version_filter: "+version:'{{ falcon_sensor_version }}'"
-  when: falcon_sensor_version | length > 0
+  when: falcon_sensor_version | default('', true) | string | length > 0
 
 - name: CrowdStrike Falcon | Check if sensor is already installed
   ansible.builtin.include_role:

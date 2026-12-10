@@ -9,16 +9,17 @@
       when:
         - falcon_cid | default('', true) | length > 0
 
-    - name: CrowdStrike Falcon Installer | Remove any AID Key
+    # AG is a value under these keys, not a subkey
+    - name: CrowdStrike Falcon Installer | Remove any AID value
       ansible.windows.win_regedit:
         path: "{{ item }}"
+        name: AG
         state: absent
-        delete_key: true
       loop:
-        - "HKLM:\\SYSTEM\\CrowdStrike\\{9b03c1d9-3138-44ed-9fae-d9f4c034b88d}\\{16e0423f-7058-48c9-a204-725362b67639}\\Default\\AG"
-        - "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\CSAgent\\Sim\\AG"
+        - "HKLM:\\SYSTEM\\CrowdStrike\\{9b03c1d9-3138-44ed-9fae-d9f4c034b88d}\\{16e0423f-7058-48c9-a204-725362b67639}\\Default"
+        - "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\CSAgent\\Sim"
       when:
-        - falcon_remove_aid is defined and falcon_remove_aid | bool
+        - falcon_remove_aid | default(false, true) | bool
 
     # CsSensorSettings support for sensor 6.42+ (grouping tags)
     - name: CrowdStrike Falcon | Check if CsSensorSettings exists (Windows)
@@ -27,6 +28,9 @@
       register: cssensorsettings_stat
 
     - name: CrowdStrike Falcon | Configure Grouping Tags (Windows)
+      vars:
+        falcon_cssensorsettings_argv:
+          - "C:\\Program Files\\CrowdStrike\\CsSensorSettings.exe"
       when:
         - cssensorsettings_stat.stat.exists
         - falcon_tags is defined and falcon_tags != None
@@ -51,13 +55,12 @@
           register: win_current_tags
           changed_when: false
 
+        # Run the tool without a shell: the tags go in as one argument and
+        # the maintenance token goes in on stdin.
         - name: CrowdStrike Falcon | Set Grouping Tags (Windows)
-          ansible.windows.win_shell: |
-            {% if falcon_maintenance_token | default('', true) | length > 0 %}
-            echo "{{ falcon_maintenance_token }}" | & "C:\Program Files\CrowdStrike\CsSensorSettings.exe" set --grouping-tags "{{ falcon_tags }}"
-            {% else %}
-            & "C:\Program Files\CrowdStrike\CsSensorSettings.exe" set --grouping-tags "{{ falcon_tags }}"
-            {% endif %}
+          ansible.windows.win_command:
+            argv: "{{ falcon_cssensorsettings_argv + ['set', '--grouping-tags', falcon_tags | string] }}"
+            stdin: "{{ falcon_maintenance_token if (falcon_maintenance_token | default('', true) | length > 0) else omit }}"
           no_log: "{{ falcon_maintenance_token | default('', true) | length > 0 }}"
           when:
             - falcon_option_set | bool
@@ -66,12 +69,9 @@
           changed_when: win_tags_set.rc == 0
 
         - name: CrowdStrike Falcon | Clear Grouping Tags (Windows)
-          ansible.windows.win_shell: |
-            {% if falcon_maintenance_token | default('', true) | length > 0 %}
-            echo "{{ falcon_maintenance_token }}" | & "C:\Program Files\CrowdStrike\CsSensorSettings.exe" clear --grouping-tags
-            {% else %}
-            & "C:\Program Files\CrowdStrike\CsSensorSettings.exe" clear --grouping-tags
-            {% endif %}
+          ansible.windows.win_command:
+            argv: "{{ falcon_cssensorsettings_argv + ['clear', '--grouping-tags'] }}"
+            stdin: "{{ falcon_maintenance_token if (falcon_maintenance_token | default('', true) | length > 0) else omit }}"
           no_log: "{{ falcon_maintenance_token | default('', true) | length > 0 }}"
           when:
             - not falcon_option_set | bool

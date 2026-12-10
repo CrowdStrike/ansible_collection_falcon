@@ -4,7 +4,7 @@
   when:
     - falcon_client_id | default('', true) | length > 0
     - falcon_client_secret | default('', true) | length > 0
-    - falcon_option_set
+    - falcon_option_set | bool
     - not falcon_cid | default('', true) | length > 0
   block:
     - ansible.builtin.include_role:
@@ -24,7 +24,7 @@
 - name: Linux Configure block
   when:
     - ansible_facts['os_family'] != "Windows"
-    - any_option_set
+    - any_option_set | bool
   become: true
   become_user: root
   block:
@@ -34,7 +34,7 @@
 - name: Remove AID block
   when:
     - falcon_remove_aid is defined and falcon_remove_aid | bool
-    - not any_option_set
+    - not any_option_set | bool
     - ansible_facts['os_family'] != "Windows"
   become: true
   become_user: root

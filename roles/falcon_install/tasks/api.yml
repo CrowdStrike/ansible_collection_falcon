@@ -1,7 +1,7 @@
 ---
 - name: Sensor Update Policy Block
   when:
-    - falcon_sensor_update_policy_name | length > 0
+    - falcon_sensor_update_policy_name | default('', true) | length > 0
   block:
     - name: "CrowdStrike Falcon | Build Sensor Update Policy API Query"
       ansible.builtin.set_fact:
@@ -17,14 +17,14 @@
     - name: "CrowdStrike Falcon | Validate Sensor Update Policy request"
       ansible.builtin.assert:
         that:
-          - falcon_sensor_update_policy_info.policies is defined
+          - falcon_sensor_update_policy_info.policies | default([]) | length > 0
         fail_msg: "No Falcon Sensor Update Policy with name: {{ falcon_sensor_update_policy_name }} was found!"
         success_msg: "Falcon Sensor Update Policy {{ falcon_sensor_update_policy_name }} found successfully."
 
     - name: "CrowdStrike Falcon | Validate Sensor Update Policy request for aarch64 architectures"
       ansible.builtin.assert:
         that:
-          - falcon_sensor_update_policy_info.policies[0].settings.variants[0] is defined
+          - falcon_sensor_update_policy_info.policies[0].settings.variants | default([]) | length > 0
         fail_msg: "No Falcon Sensor Update Policy with name: {{ falcon_sensor_update_policy_name }} and enabled for aarch64 was found!"
         success_msg: "Falcon Sensor Update Policy {{ falcon_sensor_update_policy_name }} found for aarch64 architecture."
       when: ansible_facts['machine'] | default('') == "aarch64"
@@ -62,7 +62,7 @@
 - name: CrowdStrike Falcon | Validate sensor request
   ansible.builtin.assert:
     that:
-      - falcon_api_installer_list.installers[0] is defined
+      - falcon_api_installer_list.installers | default([]) | length > 0
     fail_msg: "No Falcon sensor was found! If passing in falcon_sensor_version, ensure it is correct!"
     success_msg: "Falcon sensor found successfully."
 
@@ -105,8 +105,10 @@
     dest: "{{ falcon_install_temp_directory.path }}"
     mode: "0640"
   changed_when: false
+  become: true
+  become_user: root
   register: falcon_sensor_copied
-  when: ansible_os_family != "Windows"
+  when: ansible_facts['os_family'] != "Windows"
 
 - name: CrowdStrike Falcon | Copy Sensor Installation Package to remote host (windows)
   ansible.windows.win_copy:
@@ -114,14 +116,14 @@
     dest: "{{ falcon_windows_tmp_dir_stat.stat.path }}"
   changed_when: false
   register: win_falcon_sensor_copied
-  when: ansible_os_family == "Windows"
+  when: ansible_facts['os_family'] == "Windows"
 
 - name: CrowdStrike Falcon | Set full file download path (non-windows)
   ansible.builtin.set_fact:
     falcon_sensor_pkg: "{{ falcon_sensor_copied.dest }}"
-  when: ansible_os_family != "Windows"
+  when: ansible_facts['os_family'] != "Windows"
 
 - name: CrowdStrike Falcon | Set full file download path (windows)
   ansible.builtin.set_fact:
     falcon_sensor_pkg: "{{ win_falcon_sensor_copied.dest }}\\{{ win_falcon_sensor_copied.original_basename }}"
-  when: ansible_os_family == "Windows"
+  when: ansible_facts['os_family'] == "Windows"

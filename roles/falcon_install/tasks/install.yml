@@ -11,6 +11,8 @@
     dest: "{{ falcon_install_temp_directory.path }}/{{ item }}"
     mode: "0640"
   changed_when: false
+  # rpm_key reads these files also in check mode; the cleanup removes them
+  check_mode: false
   loop: "{{ falcon_gpg_keys }}"
   when:
     - falcon_gpg_key_check | bool
@@ -32,7 +34,7 @@
     maintenance_token: "{{ falcon_maintenance_token }}"
   when:
     - falcon_maintenance_token | default('', true) | length > 0
-    - falcon_sensor_installed | default(false)
+    - falcon_sensor_installed | default(false) | bool
 
 - name: CrowdStrike Falcon | Install Falcon Sensor Package (Linux)
   ansible.builtin.package:
@@ -49,7 +51,7 @@
 - name: CrowdStrike Falcon | DEB package operation service management
   when:
     - ansible_facts['pkg_mgr'] in dpkg_packagers          # Only Debian-based systems
-    - falcon_sensor_installed | default(false)            # Only if sensor was already installed
+    - falcon_sensor_installed | default(false) | bool     # Only if sensor was already installed
     - falcon_package_install.changed | default(false)     # Only if package actually changed
   block:
     - name: CrowdStrike Falcon | Reload systemd daemon after DEB package operation
@@ -62,23 +64,98 @@
         state: restarted
         enabled: true
 
-- name: CrowdStrike Falcon | Apply maintenance token (if sensor already installed - macOS)
-  ansible.builtin.command: "/Applications/Falcon.app/Contents/Resources/falconctl unload --maintenance-token"
-  args:
-    stdin: "{{ falcon_maintenance_token }}"
-  no_log: true
-  changed_when: false
-  when:
-    - falcon_maintenance_token | default('', true) | length > 0
-    - falcon_sensor_installed | default(false)
-    - ansible_facts['distribution'] == "MacOSX"
+# On macOS, compare the package version with the installed version, so that
+# a newer package upgrades the sensor and an older one needs
+# falcon_allow_downgrade.
+- name: MacOS Install Block
+  when: ansible_facts['distribution'] == "MacOSX"
+  block:
+    - name: CrowdStrike Falcon | Read the installed sensor version (macOS)
+      ansible.builtin.command:
+        argv: [/usr/sbin/pkgutil, --pkg-info, com.crowdstrike.falcon.sensor.sysx]
+      register: falcon_mac_installed_pkg
+      changed_when: false
+      failed_when: false
 
-- name: CrowdStrike Falcon | Install Falcon Sensor .pkg Package (macOS)
-  ansible.builtin.command: "/usr/sbin/installer -pkg {{ falcon_sensor_pkg }} -target /"
-  args:
-    creates: "/Applications/Falcon.app/Contents/Resources/falconctl"
-  when:
-    - ansible_facts['distribution'] == "MacOSX"
+    - name: CrowdStrike Falcon | Extract the package description (macOS)
+      ansible.builtin.command:
+        argv: [/usr/bin/xar, -xf, "{{ falcon_sensor_pkg }}", -C, "{{ falcon_install_temp_directory.path }}", Distribution]
+      register: falcon_mac_pkg_extract
+      changed_when: false
+      failed_when: false
+
+    - name: CrowdStrike Falcon | Read the sensor package version (macOS)
+      ansible.builtin.slurp:
+        src: "{{ falcon_install_temp_directory.path }}/Distribution"
+      register: falcon_mac_pkg_distribution
+      when: falcon_mac_pkg_extract.rc == 0
+
+    # When the sensor is installed but a version cannot be read, keep the
+    # installed sensor, as the role did before it compared the versions.
+    - name: CrowdStrike Falcon | Decide if the sensor package must be installed (macOS)
+      ansible.builtin.set_fact:
+        falcon_mac_install_needed: >-
+          {{ not (falcon_sensor_installed | default(false) | bool)
+             or (falcon_mac_installed_version | length > 0
+                 and falcon_mac_pkg_version | length > 0
+                 and (falcon_mac_pkg_version is version(falcon_mac_installed_version, '>')
+                      or (falcon_allow_downgrade | bool
+                          and falcon_mac_pkg_version is version(falcon_mac_installed_version, '<')))) }}
+        falcon_mac_version_unknown: >-
+          {{ (falcon_sensor_installed | default(false) | bool)
+             and (falcon_mac_installed_version | length == 0 or falcon_mac_pkg_version | length == 0) }}
+        falcon_mac_downgrade_skipped: >-
+          {{ (falcon_sensor_installed | default(false) | bool)
+             and falcon_mac_installed_version | length > 0
+             and falcon_mac_pkg_version | length > 0
+             and falcon_mac_pkg_version is version(falcon_mac_installed_version, '<')
+             and not (falcon_allow_downgrade | bool) }}
+        falcon_mac_installed_version_found: "{{ falcon_mac_installed_version }}"
+        falcon_mac_pkg_version_found: "{{ falcon_mac_pkg_version }}"
+      vars:
+        falcon_mac_installed_version: >-
+          {{ falcon_mac_installed_pkg.stdout | default('')
+             | regex_findall('(?m)^version: (\S+)') | first | default('') }}
+        falcon_mac_pkg_version: >-
+          {{ falcon_mac_pkg_distribution.content | default('') | b64decode
+             | regex_findall('id="com\.crowdstrike\.falcon\.sensor\.sysx" version="([^"]+)"')
+             | first | default('') }}
+
+    - name: CrowdStrike Falcon | Warn that the sensor versions could not be compared (macOS)
+      ansible.builtin.debug:
+        msg: >-
+          The role could not read the version of the installed sensor or of the
+          package, so it keeps the installed sensor.
+      when: falcon_mac_version_unknown | bool
+
+    - name: CrowdStrike Falcon | Warn that the older sensor package was not installed (macOS)
+      ansible.builtin.debug:
+        msg: >-
+          The package version {{ falcon_mac_pkg_version_found }} is older than the
+          installed sensor version {{ falcon_mac_installed_version_found }}, so the
+          role keeps the installed sensor. Set falcon_allow_downgrade to true to
+          install the older version.
+      when: falcon_mac_downgrade_skipped | bool
+
+    - name: CrowdStrike Falcon | Apply maintenance token (if sensor already installed - macOS)
+      ansible.builtin.command:
+        argv:
+          - /Applications/Falcon.app/Contents/Resources/falconctl
+          - unload
+          - --maintenance-token
+        stdin: "{{ falcon_maintenance_token }}"
+      no_log: true
+      changed_when: false
+      when:
+        - falcon_mac_install_needed | bool
+        - falcon_maintenance_token | default('', true) | length > 0
+        - falcon_sensor_installed | default(false) | bool
+
+    - name: CrowdStrike Falcon | Install Falcon Sensor .pkg Package (macOS)
+      ansible.builtin.command:
+        argv: [/usr/sbin/installer, -pkg, "{{ falcon_sensor_pkg }}", -target, /]
+      changed_when: true
+      when: falcon_mac_install_needed | bool
 
 - name: CrowdStrike Falcon | Verify Falcon Package Is Installed
   ansible.builtin.package_facts:
@@ -87,9 +164,26 @@
 
 - name: CrowdStrike Falcon | Remove tmp install directory
   ansible.builtin.file:
-    path: "{{ falcon_install_tmp_dir }}"
+    path: "{{ falcon_install_temp_directory.path }}"
     state: absent
   changed_when: false
+  check_mode: false
+  when: falcon_install_tmp_dir_remove | bool
+
+# The user gave a directory that existed before the run: keep it and remove
+# only the files that the role copied or downloaded there.
+- name: CrowdStrike Falcon | Remove the installer files from the user tmp install directory
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  changed_when: false
+  check_mode: false
+  loop: >-
+    {{ (falcon_gpg_keys | map('regex_replace', '^', falcon_install_temp_directory.path ~ '/') | list
+        if (falcon_gpg_key_check | bool and ansible_facts['pkg_mgr'] in rpm_packagers) else [])
+       + ([falcon_sensor_pkg] if falcon_install_method in ['api', 'url'] else [])
+       + ([falcon_install_temp_directory.path ~ '/Distribution'] if ansible_facts['distribution'] == 'MacOSX' else []) }}
+  when: not falcon_install_tmp_dir_remove | bool
 
 - name: CrowdStrike Falcon | Remove Falcon Sensor Package (local file)
   ansible.builtin.file:

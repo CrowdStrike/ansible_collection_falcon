@@ -7,13 +7,25 @@
     use_regex: true
   register: falcon_win_sensor_cache
 
+# Add falcon_maintenance_token unless the user already put a token in
+# falcon_windows_uninstall_args.
+- name: CrowdStrike Falcon | Set Windows uninstall arguments
+  ansible.builtin.set_fact:
+    falcon_windows_uninstall_args_final: >-
+      {{ falcon_windows_uninstall_args | default('', true) }}{{
+         (' MAINTENANCE_TOKEN=' ~ falcon_maintenance_token)
+         if (falcon_maintenance_token | default('', true) | length > 0
+             and falcon_windows_uninstall_args | default('', true) is not search('MAINTENANCE_TOKEN=', ignorecase=true))
+         else '' }}
+  no_log: true
+
 - name: CrowdStrike Falcon | Remove Falcon Sensor (Windows)
   ansible.windows.win_package:
     path: "{{ falcon_win_sensor_cache.files[0].path }}"
     state: absent
     creates_service: csfalconservice
-    arguments: "/uninstall /quiet {{ falcon_windows_uninstall_args }}"
-  no_log: "{{ falcon_windows_uninstall_args is search('MAINTENANCE_TOKEN=', ignorecase=true) }}"
+    arguments: "/uninstall /quiet {{ falcon_windows_uninstall_args_final }}"
+  no_log: "{{ falcon_windows_uninstall_args_final is search('MAINTENANCE_TOKEN=', ignorecase=true) }}"
   register: falcon_win_sensor_uninstall
   when:
     - falcon_win_sensor_cache.files | default('', true) | length > 0

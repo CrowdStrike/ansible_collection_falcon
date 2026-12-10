@@ -23,7 +23,7 @@
         tags: "{{ options.tags }}"
         backend: "{{ options.backend }}"
         cloud: "{{ options.cloud }}"
-        state: "{{ 'present' if falcon_option_set else 'absent' }}"
+        state: "{{ 'present' if (falcon_option_set | bool) else 'absent' }}"
       register: falconctl_result
 
     - name: CrowdStrike Falcon | Register Falcon Sensor Options
@@ -90,12 +90,16 @@
     - ansible_facts['distribution'] == "MacOSX"
     - falconctl_mac.stat.exists
   become: true
+  vars:
+    falcon_mac_falconctl_argv:
+      - /Applications/Falcon.app/Contents/Resources/falconctl
+    falcon_mac_token_args: "{{ ['--maintenance-token'] if (falcon_maintenance_token | default('', true) | length > 0) else [] }}"
   block:
     - name: CrowdStrike Falcon | Associate Falcon Sensor with your Customer ID (CID) (macOS)
       ansible.builtin.command: "/Applications/Falcon.app/Contents/Resources/falconctl license {{ falcon_cid }}"
       when:
         - falcon_cid != None
-        - not falcon_provisioning_token
+        - falcon_provisioning_token | default('', true) | length == 0
       failed_when: falconctl_license.rc > 1
       register: falconctl_license
       changed_when: falconctl_license.rc == 0
@@ -104,7 +108,7 @@
       ansible.builtin.command: "/Applications/Falcon.app/Contents/Resources/falconctl license {{ falcon_cid }} {{ falcon_provisioning_token }}"
       when:
         - falcon_cid != None
-        - falcon_provisioning_token != None
+        - falcon_provisioning_token | default('', true) | length > 0
       no_log: true
       failed_when: falconctl_license_prov.rc > 1
       register: falconctl_license_prov
@@ -131,38 +135,48 @@
       vars:
         grouping_tags: "Grouping tags: {{ falcon_tags }}"
 
-    - name: CrowdStrike Falcon | Apply maintenance token (macOS)
-      ansible.builtin.command: "/Applications/Falcon.app/Contents/Resources/falconctl unload --maintenance-token"
-      args:
-        stdin: "{{ falcon_maintenance_token }}"
-      no_log: true
-      changed_when: false
-      when:
-        - falcon_maintenance_token | default('', true) | length > 0
-
+    # With uninstall and maintenance protection on, falconctl asks for the
+    # maintenance token on stdin for these commands. load takes no token.
     - name: CrowdStrike Falcon | Set Grouping Tags (macOS)
-      ansible.builtin.command: "/Applications/Falcon.app/Contents/Resources/falconctl grouping-tags set {{ falcon_tags }}"
+      ansible.builtin.command:
+        argv: "{{ falcon_mac_falconctl_argv + ['grouping-tags', 'set', falcon_tags | string] + falcon_mac_token_args }}"
+        stdin: "{{ falcon_maintenance_token if falcon_mac_token_args else omit }}"
+      no_log: "{{ falcon_mac_token_args | length > 0 }}"
       when:
         - falcon_tags != None
         - falconctl_mac_tags_get.changed
-        - falcon_option_set
+        - falcon_option_set | bool
       register: falconctl_mac_tags_set
       changed_when: falconctl_mac_tags_set.stdout == "Grouping tags updated successfully."
       # noqa no-handler
 
     - name: CrowdStrike Falcon | Clear Grouping Tags (macOS)
-      ansible.builtin.command: "/Applications/Falcon.app/Contents/Resources/falconctl grouping-tags clear"
+      ansible.builtin.command:
+        argv: "{{ falcon_mac_falconctl_argv + ['grouping-tags', 'clear'] + falcon_mac_token_args }}"
+        stdin: "{{ falcon_maintenance_token if falcon_mac_token_args else omit }}"
+      no_log: "{{ falcon_mac_token_args | length > 0 }}"
       when:
         - falcon_tags != None
-        - not falcon_option_set
+        - not falcon_option_set | bool
       register: falconctl_mac_tags_clear
       changed_when: falconctl_mac_tags_clear.stdout == "Grouping tags updated successfully."
 
+    # Tag changes apply after a restart. Load the sensor again also when the
+    # unload fails, so that the sensor never stays unloaded.
     - name: CrowdStrike Falcon | Restart Falcon Sensor on Changes (macOS)
-      ansible.builtin.shell: |
-        /Applications/Falcon.app/Contents/Resources/falconctl unload
-        /Applications/Falcon.app/Contents/Resources/falconctl load
       when:
         - falconctl_mac_tags_set.changed or falconctl_mac_tags_clear.changed
-      # noqa no-changed-when
-      # noqa no-handler
+      block:
+        - name: CrowdStrike Falcon | Unload Falcon Sensor (macOS)
+          ansible.builtin.command:
+            argv: "{{ falcon_mac_falconctl_argv + ['unload'] + falcon_mac_token_args }}"
+            stdin: "{{ falcon_maintenance_token if falcon_mac_token_args else omit }}"
+          no_log: "{{ falcon_mac_token_args | length > 0 }}"
+          changed_when: true
+          # noqa no-handler
+      always:
+        - name: CrowdStrike Falcon | Load Falcon Sensor (macOS)
+          ansible.builtin.command:
+            argv: "{{ falcon_mac_falconctl_argv + ['load'] }}"
+          changed_when: true
+          # noqa no-handler

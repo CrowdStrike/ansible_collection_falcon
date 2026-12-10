@@ -30,8 +30,22 @@
       vars:
         expected: "{{ 'active' if falcon_test_pkg_ext == 'deb' else 'inactive' }}"
 
-    - name: Check that the role removed its temporary directory
-      ansible.builtin.stat:
-        path: /tmp/falcon-sensor
+    - name: Find the private temporary directories of the role
+      ansible.builtin.find:
+        paths: /tmp
+        patterns: falcon-sensor*
+        file_type: any
       register: falcon_test_tmp
-      failed_when: falcon_test_tmp.stat.exists
+
+    - name: Find the files in the user temporary install directory
+      ansible.builtin.find:
+        paths: /var/tmp/falcon-test-user-dir
+        file_type: any
+        hidden: true
+      register: falcon_test_user_dir
+
+    - name: Check that the role removed only what it created
+      ansible.builtin.assert:
+        that:
+          - falcon_test_tmp.matched == 0
+          - falcon_test_user_dir.files | map(attribute='path') | list == ['/var/tmp/falcon-test-user-dir/user-file.txt']

@@ -16,8 +16,67 @@
           - ansible_facts.packages['falcon-sensor'][0].version == '7.0.0'
           - falcon_test_info.falconctl_info.version == '7.0.0'
 
-    - name: Check that the role removed the downloaded package
-      ansible.builtin.stat:
-        path: /tmp/falcon-sensor
+    - name: Find the private temporary directories of the role
+      ansible.builtin.find:
+        paths: /tmp
+        patterns: falcon-sensor*
+        file_type: any
       register: falcon_test_tmp
-      failed_when: falcon_test_tmp.stat.exists
+
+    - name: Find the files in the user temporary install directory
+      ansible.builtin.find:
+        paths: /var/tmp/falcon-test-user-dir
+        file_type: any
+        hidden: true
+      register: falcon_test_user_dir
+
+    - name: Check that the role removed only the downloaded package
+      ansible.builtin.assert:
+        that:
+          - falcon_test_tmp.matched == 0
+          - falcon_test_user_dir.files | map(attribute='path') | list == ['/var/tmp/falcon-test-user-dir/user-file.txt']
+
+    # ansible.builtin.tempfile has no check mode. The role must still run.
+    # The file method needs no download, which check mode skips.
+    - name: Run the role in check mode with the default temporary directory
+      ansible.builtin.include_role:
+        name: crowdstrike.falcon.falcon_install
+      vars:
+        falcon_install_method: file
+        falcon_localfile_path: "{{ falcon_test_pkg_dir }}/falcon-sensor-7.0.0.{{ falcon_test_pkg_ext }}"
+      args:
+        apply:
+          check_mode: true
+
+    - name: Find the private temporary directories after the check mode run
+      ansible.builtin.find:
+        paths: /tmp
+        patterns: falcon-sensor*
+        file_type: any
+      register: falcon_test_tmp_check
+
+    - name: Check that the check mode run left no directory
+      ansible.builtin.assert:
+        that:
+          - falcon_test_tmp_check.matched == 0
+
+    - name: Run the role in check mode with a user directory that does not exist
+      ansible.builtin.include_role:
+        name: crowdstrike.falcon.falcon_install
+      vars:
+        falcon_install_method: file
+        falcon_localfile_path: "{{ falcon_test_pkg_dir }}/falcon-sensor-7.0.0.{{ falcon_test_pkg_ext }}"
+        falcon_install_tmp_dir: /var/tmp/falcon-test-new-dir
+      args:
+        apply:
+          check_mode: true
+
+    - name: Read the new user directory after the check mode run
+      ansible.builtin.stat:
+        path: /var/tmp/falcon-test-new-dir
+      register: falcon_test_new_dir
+
+    - name: Check that the role removed the directory that it created
+      ansible.builtin.assert:
+        that:
+          - not falcon_test_new_dir.stat.exists

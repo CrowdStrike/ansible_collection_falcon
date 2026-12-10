@@ -137,9 +137,15 @@ falcon_sensor_version_decrement: 0
 falcon_sensor_update_policy_name: ""
 
 # Where should the sensor file be copied to on Linux and MacOS systems?
-# By default, this will be the temp OS filesystem
 #
-falcon_install_tmp_dir: "/tmp/falcon-sensor"
+# By default (empty), the role creates a new private directory with a random
+# name in the system temporary directory, and removes it after the install.
+#
+# If you set a directory, the role uses it. When the directory does not exist,
+# the role creates it and removes it after the install. When it exists, the
+# role keeps it and removes only the files that it copied there.
+#
+falcon_install_tmp_dir: ""
 
 # If the installation method is 'url', provide the url for the sensor to
 # be downloaded from.
@@ -170,7 +176,9 @@ falcon_windows_install_delay: 120
 # Where should the sensor file be downloaded to on Windows systems?
 # By default, this will be the temp OS filesystem
 #
-# For Windows, this can be "%SYSTEMROOT%\\Temp"
+# When the directory does not exist, the role creates it and removes it after
+# the install. When it exists, the role keeps it and removes only the
+# installer that it downloaded there.
 #
 falcon_windows_tmp_dir: "%SYSTEMROOT%\\Temp\\falcon-sensor"
 

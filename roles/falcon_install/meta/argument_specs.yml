@@ -1,0 +1,171 @@
+---
+argument_specs:
+  main:
+    short_description: Install the CrowdStrike Falcon sensor
+    description:
+      - Install the CrowdStrike Falcon sensor on Linux, macOS and Windows.
+      - Get the installer from the CrowdStrike API, a URL or a local file.
+      - On Linux and macOS, run the P(crowdstrike.falcon.falcon_configure#role) role after this role to set the CID and start the sensor.
+    author:
+      - CrowdStrike Solution Architects
+    # The options have no default here: defaults/main.yml sets them, and a
+    # spec default makes a null value from a playbook fail the validation.
+    options:
+      falcon_api_enable_no_log:
+        description:
+          - Hide sensitive data, such as the API credentials and token, in the API task output.
+          - The default is V(true).
+        type: bool
+      falcon_allow_downgrade:
+        description:
+          - Allow a downgrade of the installed sensor.
+          - The default is V(false).
+        type: bool
+      falcon_install_method:
+        description:
+          - How to get the sensor installer.
+          - The default is V(api).
+        type: str
+        choices:
+          - api
+          - url
+          - file
+      falcon_api_sensor_download_path:
+        description:
+          - Directory on the control node to download the sensor to (O(falcon_install_method=api)).
+          - The default is V(/tmp/falcon-sensor).
+        type: path
+      falcon_api_sensor_download_filename:
+        description: File name for the downloaded sensor. The default is the name from the API.
+        type: str
+      falcon_api_sensor_download_mode:
+        description: File permissions of the downloaded sensor, for example V(0644).
+        type: str
+      falcon_api_sensor_download_owner:
+        description: Owner of the downloaded sensor.
+        type: str
+      falcon_api_sensor_download_group:
+        description: Group of the downloaded sensor.
+        type: str
+      falcon_api_sensor_download_cleanup:
+        description:
+          - Delete the downloaded sensor on the control node after it is copied to the host.
+          - The default is V(true).
+        type: bool
+      falcon_localfile_path:
+        description: Absolute path to the sensor package (O(falcon_install_method=file)).
+        type: str
+      falcon_localfile_cleanup:
+        description:
+          - Remove the local package file after the install (O(falcon_install_method=file)).
+          - The default is V(false).
+        type: bool
+      falcon_gpg_key_check:
+        description:
+          - Import the CrowdStrike GPG keys and verify the package signature on RPM based systems.
+          - The default is V(true).
+        type: bool
+      falcon_cloud:
+        description:
+          - CrowdStrike API cloud region.
+          - One of V(us-1), V(us-2), V(us-3), V(eu-1), V(us-gov-1), V(us-gov-2).
+          - All regions are automatically discovered, except for V(us-gov-1).
+          - The default is V(us-1).
+        type: str
+      falcon_cid:
+        description:
+          - Falcon Customer ID (CID) with checksum.
+          - Used only on Windows. With O(falcon_install_method=api), the role gets it from the API when it is not set.
+        type: str
+      falcon_client_id:
+        description: CrowdStrike API client ID.
+        type: str
+      falcon_client_secret:
+        description: CrowdStrike API client secret.
+        type: str
+        no_log: true
+      falcon_maintenance_token:
+        description:
+          - Maintenance token to change an installed sensor when uninstall and maintenance protection is on.
+          - Required for sensor versions 7.20 and later to upgrade or downgrade a protected sensor.
+        type: str
+        no_log: true
+      falcon_sensor_version:
+        description:
+          - Sensor version to install (O(falcon_install_method=api)).
+          - O(falcon_sensor_update_policy_name) overrides this value.
+        type: str
+      falcon_sensor_version_decrement:
+        description:
+          - Install the sensor at version N-x (O(falcon_install_method=api)). V(0) is the latest version.
+          - O(falcon_sensor_update_policy_name) and O(falcon_sensor_version) override this value.
+          - The default is V(0).
+        type: int
+      falcon_sensor_update_policy_name:
+        description:
+          - Install the sensor version of this sensor update policy (O(falcon_install_method=api)).
+          - Use V(platform_default) for the default policy.
+        type: str
+      falcon_install_tmp_dir:
+        description:
+          - Directory on Linux and macOS hosts for the installer files.
+          - When empty, the role creates a new private directory and removes it after the install.
+          - When set, the role uses this directory. If it exists, the role keeps it and removes only the files that it copied there.
+        type: str
+      falcon_download_url:
+        description: URL to download the sensor from (O(falcon_install_method=url)).
+        type: str
+      falcon_download_url_username:
+        description: User name for the download URL.
+        type: str
+      falcon_download_url_password:
+        description: Password for the download URL.
+        type: str
+        no_log: true
+      falcon_retries:
+        description:
+          - Number of download attempts (O(falcon_install_method=api) or O(falcon_install_method=url)).
+          - The default is V(3).
+        type: int
+      falcon_delay:
+        description:
+          - Seconds between download attempts.
+          - The default is V(3).
+        type: int
+      falcon_windows_install_retries:
+        description:
+          - Number of install attempts on Windows.
+          - The default is V(10).
+        type: int
+      falcon_windows_install_delay:
+        description:
+          - Seconds between install attempts on Windows.
+          - The default is V(120).
+        type: int
+      falcon_windows_tmp_dir:
+        description:
+          - Directory on Windows hosts for the installer.
+          - If it exists, the role keeps it and removes only the installer that it downloaded there.
+          - The default is V(%SYSTEMROOT%\Temp\falcon-sensor).
+        type: str
+      falcon_windows_install_args:
+        description:
+          - More arguments for the Windows installer. The role always adds C(/install /quiet CID=<falcon_cid>).
+          - For example C(GROUPING_TAGS=tag1,tag2).
+          - The default is V(/norestart).
+        type: str
+      falcon_windows_become:
+        description:
+          - Use privilege escalation on Windows.
+          - The default is V(true).
+        type: bool
+      falcon_windows_become_method:
+        description:
+          - Privilege escalation method on Windows.
+          - The default is V(runas).
+        type: str
+      falcon_windows_become_user:
+        description:
+          - Privileged user on Windows.
+          - The default is V(SYSTEM).
+        type: str
