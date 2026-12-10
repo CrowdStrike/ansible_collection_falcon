@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "exact pattern /tmp/ansible-unit-fixture-sve/crud/* or another equivalent pattern already exists"
+      }
+    ],
+    "meta": {
+      "query_time": 0.107897495
+    },
+    "resources": null
+  },
+  "method": "create_exclusions",
+  "status_code": 400
+}
