@@ -11,6 +11,7 @@ import copy
 import types
 
 import pytest
+from falconpy import Hosts, RealTimeResponseAdmin
 
 from ansible.errors import AnsibleConnectionFailure, AnsibleError, AnsibleFileNotFound
 from ansible.playbook.play_context import PlayContext
@@ -132,8 +133,8 @@ def services(falcon_api, fixture, monkeypatch):
             responses["delete_session"] = [fixture("rtr/" + delete)]
         rtr = falcon_api(rtr_connection, responses)
         holder = types.SimpleNamespace()
-        admin = falcon_api(holder, {}, attr="admin")
-        host_api = falcon_api(holder, {k: [fixture("rtr/" + v)] for k, v in (hosts or {}).items()}, attr="hosts")
+        admin = falcon_api(holder, {}, attr="admin", spec=RealTimeResponseAdmin)
+        host_api = falcon_api(holder, {k: [fixture("rtr/" + v)] for k, v in (hosts or {}).items()}, attr="hosts", spec=Hosts)
         built = {"admin": [], "hosts": []}
         monkeypatch.setattr(rtr_connection, "check_falconpy", lambda name: built.setdefault("check", name))
         monkeypatch.setattr(

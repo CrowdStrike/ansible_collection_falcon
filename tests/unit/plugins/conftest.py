@@ -15,6 +15,7 @@ from __future__ import absolute_import, division, print_function
 __metaclass__ = type
 
 import copy
+import inspect
 import json
 import os
 
@@ -50,6 +51,14 @@ class FakeService(object):
 
     override() is keyed as "override:<METHOD> <route>" and command() as
     "command:<operation_id>".
+
+    The FakeService is strict: a call to a method that the real FalconPy
+    class does not have raises AssertionError and is kept in unexpected, so a
+    misspelled method or a method from a newer FalconPy fails the test. The
+    class comes from spec, or from the authenticate() call that returns the
+    FakeService (see falcon_api). A plugin that builds more than one class
+    through the same patched authenticate() gets one FakeService for all of
+    them, so a method of any of those classes is accepted.
     """
 
     token_value = "fake-token"
@@ -58,16 +67,41 @@ class FakeService(object):
     # _no_unexpected_api_calls fixture sets a new list for each test.
     instances = []
 
-    def __init__(self, responses, allow_unexpected=False):
+    def __init__(self, responses, allow_unexpected=False, spec=None):
         self._responses = {k: list(v) for k, v in responses.items()}
         self.calls = []
         self.unexpected = []
         self.allow_unexpected = allow_unexpected
         self.auth_object = FakeAuthObject()
+        self.specs = []
+        for cls in spec if isinstance(spec, (list, tuple)) else [spec] if spec else []:
+            self.bind(cls)
         FakeService.instances.append(self)
 
-    def _respond(self, name, kwargs):
+    def bind(self, spec):
+        """Add a FalconPy class whose methods this FakeService accepts."""
+        if not is_falconpy_class(spec):
+            raise TypeError("spec must be a FalconPy service class, not %r" % (spec,))
+        if spec not in self.specs:
+            self.specs.append(spec)
+
+    def _check_method(self, name):
+        """Return an error if no bound FalconPy class has the method name."""
+        if not self.specs:
+            return "FakeService has no FalconPy class for %s: pass spec= to falcon_api()" % name
+        if any(callable(getattr(spec, name, None)) for spec in self.specs):
+            return None
+        return "%s is not a method of %s in the installed FalconPy" % (
+            name,
+            "/".join(spec.__name__ for spec in self.specs),
+        )
+
+    def _respond(self, name, kwargs, method=None):
         self.calls.append((name, kwargs))
+        error = self._check_method(method or name)
+        if error:
+            self.unexpected.append((name, kwargs))
+            raise AssertionError(error)
         if name not in self._responses:
             self.unexpected.append((name, kwargs))
             raise AssertionError("unexpected API call: %s" % name)
@@ -91,10 +125,10 @@ class FakeService(object):
         return result
 
     def override(self, method, route, **kwargs):
-        return self._respond("override:%s %s" % (method, route), kwargs)
+        return self._respond("override:%s %s" % (method, route), kwargs, method="override")
 
     def command(self, operation_id, **kwargs):
-        return self._respond("command:%s" % operation_id, kwargs)
+        return self._respond("command:%s" % operation_id, kwargs, method="command")
 
     def __getattr__(self, name):
         if name.startswith("_"):
@@ -104,6 +138,11 @@ class FakeService(object):
     def called(self, name):
         """Return the kwargs of every call to the named method."""
         return [kwargs for method, kwargs in self.calls if method == name]
+
+
+def is_falconpy_class(obj):
+    """Return True for a class from the falconpy package."""
+    return inspect.isclass(obj) and (obj.__module__ or "").split(".")[0] == "falconpy"
 
 
 class FakeClock(object):
@@ -166,18 +205,34 @@ def falcon_api(monkeypatch):
     """Return a function that makes a FakeService and puts it in a plugin.
 
     falcon_api(plugin, responses) patches plugin.authenticate, which every
-    module uses to build its FalconPy client. Pass attr to patch a different
-    name, for example a service class that a plugin builds itself.
+    module uses to build its FalconPy client. The patched authenticate()
+    gives the FalconPy class of its call to the FakeService, so the
+    FakeService accepts only the methods of that class. Pass attr to patch a
+    different name, for example a service class that a plugin builds itself.
+    When attr names a FalconPy class in the plugin, the FakeService uses that
+    class. For any other attr, pass the FalconPy class, or a list of
+    classes, as spec.
 
     Pass allow_unexpected=True only for a test that checks what a plugin
     does when a call raises, and say why in a comment.
     """
 
-    def make(plugin, responses, attr="authenticate", allow_unexpected=False):
-        service = FakeService(responses, allow_unexpected=allow_unexpected)
+    def make(plugin, responses, attr="authenticate", allow_unexpected=False, spec=None):
+        service = FakeService(responses, allow_unexpected=allow_unexpected, spec=spec)
         if attr == "authenticate":
-            monkeypatch.setattr(plugin, attr, lambda *args, **kwargs: service)
+
+            def authenticate(*args, **kwargs):
+                # module_utils: authenticate(module, cls); plugin_utils: authenticate(cls, get_option)
+                for arg in list(args) + list(kwargs.values()):
+                    if is_falconpy_class(arg):
+                        service.bind(arg)
+                return service
+
+            monkeypatch.setattr(plugin, attr, authenticate)
         else:
+            current = getattr(plugin, attr, None)
+            if spec is None and is_falconpy_class(current):
+                service.bind(current)
             monkeypatch.setattr(
                 plugin, attr, lambda *args, **kwargs: service, raising=False
             )

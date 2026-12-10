@@ -11,6 +11,7 @@ import copy
 import types
 
 import pytest
+from falconpy import PreventionPolicy, SensorDownload
 
 from ansible_collections.crowdstrike.falcon.plugins.module_utils import policy_precedence
 
@@ -73,6 +74,9 @@ def api(falcon_api, fixture):
                 ]
                 for method, cases in responses.items()
             },
+            # run() gets the search and set methods of a policy class and
+            # the CCID method of SensorDownload.
+            spec=[PreventionPolicy, SensorDownload],
         )
 
     return make

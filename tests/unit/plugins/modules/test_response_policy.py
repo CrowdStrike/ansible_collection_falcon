@@ -70,7 +70,10 @@ def api(monkeypatch, falcon_api, fixture):
 
         def authenticate(module, service_class):
             built.append(service_class.__name__)
-            return groups if service_class.__name__ == "HostGroup" else policy
+            service = groups if service_class.__name__ == "HostGroup" else policy
+            # The strict FakeService accepts only the methods of this class.
+            service.bind(service_class)
+            return service
 
         monkeypatch.setattr(response_policy, "authenticate", authenticate)
         return policy, groups, built

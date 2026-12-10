@@ -65,13 +65,19 @@ EOF
 
     # dnf checks the signature of local packages too, so sign the package
     # with a throwaway key and trust that key in the rpm database.
-    export GNUPGHOME="$src/gnupg"
     key="falcon-molecule-test@example.com"
-    if [ ! -d "$GNUPGHOME" ]; then
+    if [ ! -d "$src/gnupg" ]; then
+        # Make the key in a new folder and move it in place only when all
+        # steps worked, so that a failed run does not leave a folder with
+        # no key for the next run.
+        export GNUPGHOME="$work/gnupg"
         mkdir -m 0700 "$GNUPGHOME"
         gpg --batch --pinentry-mode loopback --passphrase '' --quick-gen-key "$key" rsa3072 sign never
         gpg --armor --export "$key" > "$GNUPGHOME/public.asc"
         rpm --import "$GNUPGHOME/public.asc"
+        gpgconf --kill gpg-agent
+        mv "$GNUPGHOME" "$src/gnupg"
     fi
+    export GNUPGHOME="$src/gnupg"
     rpmsign --define "_gpg_name $key" --addsign "$rpm" >/dev/null
 fi

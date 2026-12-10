@@ -22,6 +22,8 @@ jobs:
       ansible-test: ${{ steps.filter.outputs.ansible-test }}
       pylint: ${{ steps.filter.outputs.pylint }}
       py27: ${{ steps.filter.outputs.py27 }}
+      molecule: ${{ steps.filter.outputs.molecule }}
+      falconpy-floor: ${{ steps.filter.outputs.falconpy-floor }}
     steps:
       - name: Check out code
         uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
@@ -41,6 +43,8 @@ jobs:
             [ansible-test]='^(galaxy\.yml$|meta/|plugins/|extensions/eda/plugins/|tests/unit/|tests/sanity/|tests/config\.yml$|\.github/workflows/ansible-test\.yml$)'
             [pylint]='^(plugins/|\.github/workflows/linting\.yml$)'
             [py27]='^(plugins/modules/falconctl\.py|plugins/modules/falconctl_info\.py|plugins/module_utils/falconctl_utils\.py|\.github/workflows/py27-target-compat\.yml)$'
+            [molecule]='^(roles/|extensions/molecule/|plugins/modules/falconctl\.py$|plugins/modules/falconctl_info\.py$|plugins/module_utils/falconctl_utils\.py$|tests/requirements\.yml$|\.github/workflows/molecule\.yml$)'
+            [falconpy-floor]='^(plugins/|tests/unit/|\.github/workflows/falconpy-floor\.yml$)'
           )
           if [ "${EVENT}" = pull_request ]; then
             changed=$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")
@@ -101,6 +105,16 @@ jobs:
     if: needs.changes.outputs.py27 == 'true'
     uses: ./.github/workflows/py27-target-compat.yml
 
+  molecule:
+    needs: changes
+    if: needs.changes.outputs.molecule == 'true'
+    uses: ./.github/workflows/molecule.yml
+
+  falconpy-floor:
+    needs: changes
+    if: needs.changes.outputs.falconpy-floor == 'true'
+    uses: ./.github/workflows/falconpy-floor.yml
+
   ci-gate:
     name: ci-gate
     if: always()
@@ -115,6 +129,8 @@ jobs:
       - ansible-test
       - pylint
       - py27
+      - molecule
+      - falconpy-floor
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

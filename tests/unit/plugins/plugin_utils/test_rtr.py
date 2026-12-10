@@ -12,6 +12,7 @@ import copy
 import types
 
 import pytest
+from falconpy import Hosts, RealTimeResponse, RealTimeResponseAdmin
 
 from ansible_collections.crowdstrike.falcon.plugins.plugin_utils import rtr as rtr_utils
 
@@ -119,8 +120,8 @@ def make(falcon_api, fixture, fake_clock):
 
     def build(admin=None, rtr=None):
         holder = types.SimpleNamespace()
-        rtr_api = falcon_api(holder, load(rtr or {}), attr="rtr")
-        admin_api = falcon_api(holder, load(admin or {}), attr="admin")
+        rtr_api = falcon_api(holder, load(rtr or {}), attr="rtr", spec=RealTimeResponse)
+        admin_api = falcon_api(holder, load(admin or {}), attr="admin", spec=RealTimeResponseAdmin)
         logs = []
         warns = []
         session = rtr_utils.RTRSession(rtr_api, admin_api, poll_interval=0.5, log=logs.append, warn=warns.append)
@@ -194,7 +195,7 @@ def hosts(falcon_api, fixture):
         if details is not None:
             items = details if isinstance(details, list) else [details]
             responses["get_device_details"] = [one(d) for d in items]
-        return falcon_api(types.SimpleNamespace(), responses, attr="hosts")
+        return falcon_api(types.SimpleNamespace(), responses, attr="hosts", spec=Hosts)
 
     return build
 
@@ -1092,8 +1093,8 @@ def wmake(falcon_api, fixture, fake_clock):
 
     def build(admin=None, rtr=None):
         holder = types.SimpleNamespace()
-        rtr_api = falcon_api(holder, load(rtr or {}), attr="rtr")
-        admin_api = falcon_api(holder, load(admin or {}), attr="admin")
+        rtr_api = falcon_api(holder, load(rtr or {}), attr="rtr", spec=RealTimeResponse)
+        admin_api = falcon_api(holder, load(admin or {}), attr="admin", spec=RealTimeResponseAdmin)
         logs = []
         session = rtr_utils.RTRSession(rtr_api, admin_api, log=logs.append, warn=logs.append, shell="powershell")
         clock = fake_clock(rtr_utils)

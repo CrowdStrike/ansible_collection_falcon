@@ -1,0 +1,115 @@
+name: FalconPy floor
+
+# Each plugin declares the oldest FalconPy that it supports. This workflow
+# installs each declared floor and checks that the plugins with that floor
+# call only methods that exist in it: a static scan of the plugin code, and
+# the unit tests of those plugins, whose FakeService rejects a method that the
+# installed FalconPy class does not have. It needs no credentials.
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'plugins/**'
+      - 'tests/unit/**'
+      - '.github/workflows/falconpy-floor.yml'
+
+  # ci.yml calls this workflow on pull requests, with the same path filter.
+  workflow_call:
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A fixed name, not github.workflow: in a workflow_call run, github.workflow
+# is the name of the caller, so two called workflows would share a group.
+# Only a new pull request run (through ci.yml) cancels the old one, so
+# each push to main and each scheduled run gets a result.
+concurrency:
+  group: falconpy-floor-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PY_COLORS: 1
+  ANSIBLE_FORCE_COLOR: 1
+  COLLECTION_PATH: ansible_collections/crowdstrike/falcon
+
+jobs:
+  floors:
+    name: find the floors
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      floors: ${{ steps.floors.outputs.floors }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          path: ${{ env.COLLECTION_PATH }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+
+      - name: List the declared floors
+        id: floors
+        working-directory: ${{ env.COLLECTION_PATH }}
+        run: echo "floors=$(python tests/unit/falconpy_floor.py floors)" >> "$GITHUB_OUTPUT"
+
+  floor:
+    name: falconpy ${{ matrix.falconpy }}
+    needs: floors
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        falconpy: ${{ fromJSON(needs.floors.outputs.floors) }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          path: ${{ env.COLLECTION_PATH }}
+          persist-credentials: false
+
+      # The oldest supported ansible-core and its Python.
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+
+      - name: Install FalconPy ${{ matrix.falconpy }} and the test tools
+        env:
+          FALCONPY: ${{ matrix.falconpy }}
+        run: >-
+          pip install "crowdstrike-falconpy==$FALCONPY" "ansible-core~=2.16.0"
+          pytest pytest-xdist pytest-mock pytest-forked pyyaml aiohttp
+
+      - name: Clean non-collection files
+        working-directory: ${{ env.COLLECTION_PATH }}
+        run: rm -rf .devcontainer/ .git* .pre-commit-config.yaml
+
+      - name: Check the FalconPy calls of the plugins
+        working-directory: ${{ env.COLLECTION_PATH }}
+        env:
+          FALCONPY: ${{ matrix.falconpy }}
+        run: python tests/unit/falconpy_floor.py check "$FALCONPY"
+
+      - name: Run the unit tests of the plugins
+        # Run also when the scan fails, to show the failing tests too.
+        if: ${{ !cancelled() }}
+        working-directory: ${{ env.COLLECTION_PATH }}
+        env:
+          FALCONPY: ${{ matrix.falconpy }}
+        run: |
+          # With an empty list, ansible-test would run every unit test.
+          out=$(python tests/unit/falconpy_floor.py tests "$FALCONPY")
+          if [ -z "$out" ]; then
+            echo "::error::No unit tests for the plugins with FalconPy floor $FALCONPY"
+            exit 1
+          fi
+          read -r -a tests <<< "$out"
+          ansible-test units -v --local --python 3.12 "${tests[@]}"

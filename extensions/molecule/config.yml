@@ -1,8 +1,9 @@
 ---
 # Shared settings for every scenario. Each scenario runs in its own
 # systemd container, built from shared/images/<distro>. Set
-# FALCON_TEST_DISTRO to ubuntu2404 (default) or rocky9.
-# Install the collections in tests/requirements.yml first.
+# FALCON_TEST_DISTRO to the name of a folder in shared/images:
+# ubuntu2404 (default), ubuntu2204, debian12, rocky9, rocky10 or
+# amazonlinux2023. Install the collections in tests/requirements.yml first.
 shared_state: false
 prerun: false
 

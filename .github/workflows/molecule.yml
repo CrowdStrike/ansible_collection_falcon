@@ -9,35 +9,51 @@ on:
       - 'plugins/modules/falconctl.py'
       - 'plugins/modules/falconctl_info.py'
       - 'plugins/module_utils/falconctl_utils.py'
+      - 'tests/requirements.yml'
       - '.github/workflows/molecule.yml'
 
-  pull_request:
-    paths:
-      - 'roles/**'
-      - 'extensions/molecule/**'
-      - 'plugins/modules/falconctl.py'
-      - 'plugins/modules/falconctl_info.py'
-      - 'plugins/module_utils/falconctl_utils.py'
-      - '.github/workflows/molecule.yml'
+  # Every week, to find breaks from new distribution images and new
+  # releases of the test collections.
+  schedule:
+    - cron: '17 5 * * 1'
+
+  # ci.yml calls this workflow on pull requests, with the same path filter.
+  workflow_call:
+
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# A fixed name, not github.workflow: in a workflow_call run, github.workflow
+# is the name of the caller, so two called workflows would share a group.
+# Only a new pull request run (through ci.yml) cancels the old one, so
+# each push to main and each scheduled run gets a result.
+concurrency:
+  group: molecule-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   molecule:
-    name: ${{ matrix.scenario }} (${{ matrix.distro }})
+    name: ${{ matrix.distro }} (ansible-core ${{ matrix.ansible.core }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        scenario:
-          - install_file
-          - install_url
-          - configure
-          - uninstall
         distro:
           - ubuntu2404
+          - ubuntu2204
+          - debian12
           - rocky9
+          - rocky10
+          - amazonlinux2023
+        # The oldest supported ansible-core (meta/runtime.yml) and the newest.
+        ansible:
+          - core: '2.16'
+            python: '3.12'
+          - core: '2.22'
+            python: '3.13'
     env:
       PY_COLORS: 1
       ANSIBLE_FORCE_COLOR: 1
@@ -52,19 +68,48 @@ jobs:
         uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           path: ${{ env.COLLECTION_PATH }}
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
-          python-version: '3.13'
+          python-version: ${{ matrix.ansible.python }}
 
       - name: Install molecule
-        run: pip install "ansible-core~=2.20.0" molecule docker
+        env:
+          CORE: ${{ matrix.ansible.core }}
+        run: pip install "ansible-core~=$CORE.0" "molecule==26.4.0" "docker==7.2.0"
 
+      # Galaxy can return a short 5xx error, so try three times.
       - name: Install the test collections
-        run: ansible-galaxy collection install -r tests/requirements.yml -p "${{ github.workspace }}"
+        id: collections
+        run: |
+          for attempt in 1 2 3; do
+            ansible-galaxy collection install -r tests/requirements.yml -p "${GITHUB_WORKSPACE}" && exit 0
+            echo "::warning::Collection install failed (attempt ${attempt} of 3)"
+            sleep $((attempt * 15))
+          done
+          exit 1
         working-directory: ${{ env.COLLECTION_PATH }}
 
-      - name: Run molecule
-        run: molecule test -s ${{ matrix.scenario }}
+      # One step for each scenario, so that a failure shows its scenario.
+      # Each step runs also after a failed scenario, but not after a failed
+      # setup step.
+      - name: Run molecule (install_file)
+        run: molecule test -s install_file
+        working-directory: ${{ env.COLLECTION_PATH }}
+
+      - name: Run molecule (install_url)
+        if: ${{ !cancelled() && steps.collections.outcome == 'success' }}
+        run: molecule test -s install_url
+        working-directory: ${{ env.COLLECTION_PATH }}
+
+      - name: Run molecule (configure)
+        if: ${{ !cancelled() && steps.collections.outcome == 'success' }}
+        run: molecule test -s configure
+        working-directory: ${{ env.COLLECTION_PATH }}
+
+      - name: Run molecule (uninstall)
+        if: ${{ !cancelled() && steps.collections.outcome == 'success' }}
+        run: molecule test -s uninstall
         working-directory: ${{ env.COLLECTION_PATH }}
