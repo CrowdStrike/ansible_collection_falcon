@@ -5,18 +5,15 @@ on:
     branches: [ main ]
     paths:
       - 'galaxy.yml'
+      - 'meta/**'
       - 'plugins/**'
       - 'extensions/eda/plugins/**'
       - 'tests/unit/**'
+      - 'tests/sanity/**'
+      - 'tests/config.yml'
       - '.github/workflows/ansible-test.yml'
 
-  pull_request:
-    paths:
-      - 'galaxy.yml'
-      - 'plugins/**'
-      - 'extensions/eda/plugins/**'
-      - 'tests/unit/**'
-      - '.github/workflows/ansible-test.yml'
+  workflow_call:
 
 permissions:
   contents: read

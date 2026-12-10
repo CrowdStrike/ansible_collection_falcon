@@ -19,12 +19,7 @@ on:
       - 'plugins/module_utils/falconctl_utils.py'
       - '.github/workflows/py27-target-compat.yml'
 
-  pull_request:
-    paths:
-      - 'plugins/modules/falconctl.py'
-      - 'plugins/modules/falconctl_info.py'
-      - 'plugins/module_utils/falconctl_utils.py'
-      - '.github/workflows/py27-target-compat.yml'
+  workflow_call:
 
 permissions:
   contents: read
