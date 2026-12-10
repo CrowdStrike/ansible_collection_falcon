@@ -6,7 +6,7 @@ minor_changes:
 bugfixes:
   - falcon_install, falcon_configure, falcon_uninstall - accept string values such as ``"false"`` for the bool variables, for example from ``-e`` or an AAP survey. Before this fix, ansible-core 2.19 and later failed with ``Conditionals must have a boolean result``, and the string ``"false"`` in ``falcon_option_set`` set the options instead of deleting them.
   - falcon_install - when ``falcon_install_tmp_dir`` or ``falcon_windows_tmp_dir`` is a directory that existed before the run, keep it and remove only the files that the role put there. Before this fix, the role removed the whole directory and all its content.
-  - falcon_install - do not import the RPM GPG keys in check mode. Check mode does not copy the key files, so the import failed with ``Not a valid key``.
+  - falcon_install - copy the RPM GPG key files also in check mode. Before this fix, check mode did not copy them, so the key import failed with ``Not a valid key``. The role removes the files after the run, as in a normal run.
   - falcon_install - fail with a clear message when no sensor update policy has the name in ``falcon_sensor_update_policy_name``, or when the API returns no sensor installer. Before this fix, the role failed later with ``list object has no element 0``.
   - falcon_install - use ``ansible_facts['os_family']`` instead of the ``ansible_os_family`` top-level fact, which shows a deprecation warning on ansible-core 2.22.
   - falcon_install - upgrade the macOS sensor when the package is newer than the installed sensor, and downgrade it only with ``falcon_allow_downgrade``. Before this fix, the role did not install a package on a macOS host that had the sensor.

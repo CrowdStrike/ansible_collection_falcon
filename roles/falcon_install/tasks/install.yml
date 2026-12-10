@@ -11,6 +11,8 @@
     dest: "{{ falcon_install_temp_directory.path }}/{{ item }}"
     mode: "0640"
   changed_when: false
+  # rpm_key reads these files also in check mode; the cleanup removes them
+  check_mode: false
   loop: "{{ falcon_gpg_keys }}"
   when:
     - falcon_gpg_key_check | bool
@@ -22,11 +24,9 @@
     key: "{{ falcon_install_temp_directory.path }}/{{ item }}"
   changed_when: false
   loop: "{{ falcon_gpg_keys }}"
-  # Check mode does not copy the key files, so there is nothing to import
   when:
     - falcon_gpg_key_check | bool
     - ansible_facts['pkg_mgr'] in rpm_packagers
-    - not ansible_check_mode
 
 - name: CrowdStrike Falcon | Apply maintenance token (if sensor already installed - Linux)
   crowdstrike.falcon.falconctl:
@@ -177,6 +177,7 @@
     path: "{{ item }}"
     state: absent
   changed_when: false
+  check_mode: false
   loop: >-
     {{ (falcon_gpg_keys | map('regex_replace', '^', falcon_install_temp_directory.path ~ '/') | list
         if (falcon_gpg_key_check | bool and ansible_facts['pkg_mgr'] in rpm_packagers) else [])
