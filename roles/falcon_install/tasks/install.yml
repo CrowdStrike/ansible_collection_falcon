@@ -102,6 +102,14 @@
         falcon_mac_version_unknown: >-
           {{ (falcon_sensor_installed | default(false) | bool)
              and (falcon_mac_installed_version | length == 0 or falcon_mac_pkg_version | length == 0) }}
+        falcon_mac_downgrade_skipped: >-
+          {{ (falcon_sensor_installed | default(false) | bool)
+             and falcon_mac_installed_version | length > 0
+             and falcon_mac_pkg_version | length > 0
+             and falcon_mac_pkg_version is version(falcon_mac_installed_version, '<')
+             and not (falcon_allow_downgrade | bool) }}
+        falcon_mac_installed_version_found: "{{ falcon_mac_installed_version }}"
+        falcon_mac_pkg_version_found: "{{ falcon_mac_pkg_version }}"
       vars:
         falcon_mac_installed_version: >-
           {{ falcon_mac_installed_pkg.stdout | default('')
@@ -117,6 +125,15 @@
           The role could not read the version of the installed sensor or of the
           package, so it keeps the installed sensor.
       when: falcon_mac_version_unknown | bool
+
+    - name: CrowdStrike Falcon | Warn that the older sensor package was not installed (macOS)
+      ansible.builtin.debug:
+        msg: >-
+          The package version {{ falcon_mac_pkg_version_found }} is older than the
+          installed sensor version {{ falcon_mac_installed_version_found }}, so the
+          role keeps the installed sensor. Set falcon_allow_downgrade to true to
+          install the older version.
+      when: falcon_mac_downgrade_skipped | bool
 
     - name: CrowdStrike Falcon | Apply maintenance token (if sensor already installed - macOS)
       ansible.builtin.command:
