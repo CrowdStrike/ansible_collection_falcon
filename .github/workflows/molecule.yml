@@ -80,27 +80,36 @@ jobs:
           CORE: ${{ matrix.ansible.core }}
         run: pip install "ansible-core~=$CORE.0" "molecule==26.4.0" "docker==7.2.0"
 
+      # Galaxy can return a short 5xx error, so try three times.
       - name: Install the test collections
-        run: ansible-galaxy collection install -r tests/requirements.yml -p "${{ github.workspace }}"
+        id: collections
+        run: |
+          for attempt in 1 2 3; do
+            ansible-galaxy collection install -r tests/requirements.yml -p "${GITHUB_WORKSPACE}" && exit 0
+            echo "::warning::Collection install failed (attempt ${attempt} of 3)"
+            sleep $((attempt * 15))
+          done
+          exit 1
         working-directory: ${{ env.COLLECTION_PATH }}
 
       # One step for each scenario, so that a failure shows its scenario.
-      # Each step runs also after a failed step.
+      # Each step runs also after a failed scenario, but not after a failed
+      # setup step.
       - name: Run molecule (install_file)
         run: molecule test -s install_file
         working-directory: ${{ env.COLLECTION_PATH }}
 
       - name: Run molecule (install_url)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.collections.outcome == 'success' }}
         run: molecule test -s install_url
         working-directory: ${{ env.COLLECTION_PATH }}
 
       - name: Run molecule (configure)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.collections.outcome == 'success' }}
         run: molecule test -s configure
         working-directory: ${{ env.COLLECTION_PATH }}
 
       - name: Run molecule (uninstall)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.collections.outcome == 'success' }}
         run: molecule test -s uninstall
         working-directory: ${{ env.COLLECTION_PATH }}
