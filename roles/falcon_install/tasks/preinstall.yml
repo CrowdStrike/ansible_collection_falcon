@@ -133,6 +133,8 @@
         - falcon_install_tmp_dir | default('', true) | length > 0
         - not falcon_install_user_tmp_dir_stat.stat.exists
       changed_when: false
+      # The installer files go here also in check mode; the cleanup removes it
+      check_mode: false
 
     - name: CrowdStrike Falcon | Set the temporary install directory facts (non-Windows)
       ansible.builtin.set_fact:

@@ -59,3 +59,24 @@
       ansible.builtin.assert:
         that:
           - falcon_test_tmp_check.matched == 0
+
+    - name: Run the role in check mode with a user directory that does not exist
+      ansible.builtin.include_role:
+        name: crowdstrike.falcon.falcon_install
+      vars:
+        falcon_install_method: file
+        falcon_localfile_path: "{{ falcon_test_pkg_dir }}/falcon-sensor-7.0.0.{{ falcon_test_pkg_ext }}"
+        falcon_install_tmp_dir: /var/tmp/falcon-test-new-dir
+      args:
+        apply:
+          check_mode: true
+
+    - name: Read the new user directory after the check mode run
+      ansible.builtin.stat:
+        path: /var/tmp/falcon-test-new-dir
+      register: falcon_test_new_dir
+
+    - name: Check that the role removed the directory that it created
+      ansible.builtin.assert:
+        that:
+          - not falcon_test_new_dir.stat.exists
