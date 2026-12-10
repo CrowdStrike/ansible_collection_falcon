@@ -2179,6 +2179,93 @@ def record_ml_exclusion(rec, creds):
         cleanup()
 
 
+def record_sensor_visibility_exclusion(rec, creds):
+    """Record the SensorVisibilityExclusions calls used by sensor_visibility_exclusion_info.
+
+    The exclusions apply only to one static host group with no hosts, and
+    their values are under a test-only folder. The searches use the kwargs of
+    the module: filter and sort only when set, offset=None and limit=500.
+    """
+    from falconpy import HostGroup, SensorVisibilityExclusions
+
+    falcon = SensorVisibilityExclusions(**creds)
+    groups = HostGroup(**creds)
+    folder = "/tmp/%s-sve" % PREFIX
+    created = ["%s/a/*" % folder, "%s/B/*" % folder, "%s/c/**" % folder]
+    missing_id = "f" * 32
+    match_all = "value:*'*%s-sve*'" % PREFIX
+
+    def fixture_ids():
+        return (falcon.query_exclusions(filter=match_all, offset=None, limit=500).get("body") or {}).get(
+            "resources"
+        ) or []
+
+    def cleanup():
+        if rec.dry_run:
+            return
+        ids = fixture_ids()
+        if ids:
+            falcon.delete_exclusions(ids=ids, comment="Fixture cleanup")
+        left = fixture_ids()
+        if left:
+            sys.stderr.write("warning: %d sensor visibility exclusion fixture(s) were not deleted\n" % len(left))
+        group_ids = [g["id"] for g in resources(groups.query_combined_host_groups(filter="name:*'%s-sve-*'" % PREFIX))]
+        if group_ids:
+            groups.delete_host_groups(ids=group_ids)
+
+    def search(case, **kwargs):
+        return rec.call(case, "query_exclusions", falcon.query_exclusions, offset=None, limit=500, **kwargs)
+
+    def create(value, group_id):
+        return resources(falcon.create_exclusions(body={
+            "value": value, "groups": [group_id], "comment": "Fixture exclusion",
+        }))[0]["id"]
+
+    if rec.cleanup_only:
+        cleanup()
+        return
+
+    cleanup()
+    try:
+        group_id = "1" * 32
+        if not rec.dry_run:
+            group_id = resources(groups.create_host_groups(name="%s-sve-hg" % PREFIX, group_type="static"))[0]["id"]
+        ids = []
+        for value in created:
+            ids.append("0" * 32 if rec.dry_run else create(value, group_id))
+
+        rec.call("get_one", "get_exclusions", falcon.get_exclusions, ids=[ids[0]])
+        rec.call("get_several", "get_exclusions", falcon.get_exclusions, ids=list(ids))
+        rec.call("get_missing", "get_exclusions", falcon.get_exclusions, ids=[missing_id])
+        rec.call("get_one_missing", "get_exclusions", falcon.get_exclusions, ids=[ids[0], missing_id])
+
+        # value: the a/* exclusion.
+        search("query_by_value", filter="value:'%s'" % created[0])
+        # value: a/*, filter: applied_globally:false, in the form of the module.
+        search("query_by_value_filter", filter="value:'%s'+(applied_globally:false)" % created[0])
+        # value: a folder with no fixture exclusion.
+        search("query_by_value_missing", filter="value:'%s/none/*'" % folder)
+        # filter and sort.
+        sorted_ids = resources(search("query_filter_sorted", filter=match_all, sort="value.asc"))
+        if rec.dry_run:
+            sorted_ids = list(ids)
+        rec.call("get_sorted", "get_exclusions", falcon.get_exclusions, ids=sorted_ids)
+        search("query_bad_filter", filter="value:'")
+
+        # A Windows value with a backslash and a quote, made after the other
+        # cases so that their fake IDs do not move. The cleanup filter finds it:
+        # the prefix text has no backslash.
+        windows = "C:\\%s-sve\\it's\\*" % PREFIX
+        windows_id = "2" * 32 if rec.dry_run else create(windows, group_id)
+        # value: the Windows value, escaped as the module does.
+        search("query_by_value_windows", filter="value:'%s'" % windows.replace("\\", "\\\\").replace("'", "\\'"))
+        rec.call("get_windows", "get_exclusions", falcon.get_exclusions, ids=[windows_id])
+        # An exclusion deleted between the search and the get.
+        rec.call("get_windows_deleted", "get_exclusions", falcon.get_exclusions, ids=[windows_id, missing_id])
+    finally:
+        cleanup()
+
+
 RTR_SESSION_FIELDS = ("session_id", "created_at", "pwd", "offline_queued", "existing_aid_sessions")
 # A fixed rc marker, so that the tests can parse the recorded stdout.
 RTR_MARKER = "__ANSIBLE_RTR_RC_0123456789abcdef__="
@@ -2777,6 +2864,7 @@ SCENARIOS = {
     "rtr_windows": record_rtr_windows,
     "sensor_download": record_sensor_download,
     "sensor_update_policy": record_sensor_update_policy,
+    "sensor_visibility_exclusion": record_sensor_visibility_exclusion,
 }
 
 
