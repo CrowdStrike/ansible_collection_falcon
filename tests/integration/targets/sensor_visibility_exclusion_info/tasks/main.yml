@@ -1,0 +1,444 @@
+---
+# Integration tests for the sensor_visibility_exclusion_info module
+#
+# Requirements:
+#   FALCON_CLIENT_ID     - API client ID
+#   FALCON_CLIENT_SECRET - API client secret
+#   FALCON_CLOUD         - Falcon cloud region (optional, defaults to us-1)
+#
+# API scopes: Sensor Visibility Exclusions [READ]
+#
+# The test only reads. It changes nothing in the tenant and makes no objects,
+# so it has no cleanup. Other runs can make and delete sensor visibility exclusions while this
+# test runs, so the checks never compare a search with an earlier read of all
+# exclusions. Each check uses one exclusion of the first read that no test run
+# made (its value has no "ansible-"), and the values that the same search
+# returned. When the tenant has no such exclusion, the checks that need it are
+# skipped. Exclusion data is tenant data, so the tasks that return it use
+# no_log and the asserts use quiet. The prefix is only used for values that
+# must not exist.
+
+- name: Gather minimal facts for timestamp
+  ansible.builtin.setup:
+    gather_subset:
+      - date_time
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: Set test variables
+  ansible.builtin.set_fact:
+    sve_prefix: "ansible-int-sve-{{ ansible_facts.date_time.iso8601_basic_short | lower }}"
+    sve_missing_id: "ffffffffffffffffffffffffffffffff"
+    sve_keys:
+      - id
+      - value
+      - groups
+      - applied_globally
+    sve_sorts:
+      - value.asc
+      - value.desc
+      - created_on.asc
+      - created_on.desc
+      - last_modified.asc
+      - last_modified.desc
+
+- name: Run read-only sensor visibility exclusion tests
+  block:
+    # =====================================================================
+    # Phase 1: all exclusions
+    # =====================================================================
+
+    - name: "EXAMPLE | Get all sensor visibility exclusions"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+      register: sve_all_info
+      no_log: true
+
+    - name: "READ | Keep the exclusions that no test run made"
+      ansible.builtin.set_fact:
+        sve_all: "{{ sve_all_info.sensor_visibility_exclusions }}"
+        # Other runs delete their exclusions, and a quote or a backslash
+        # needs an FQL escape in the filters below.
+        sve_candidates: "{{ sve_all_info.sensor_visibility_exclusions | rejectattr('value', 'search', sve_skip_regex) | list }}"
+      vars:
+        sve_skip_regex: "ansible-|'|\\\\"
+      no_log: true
+
+    - name: "READ | Keep one exclusion for the later checks"
+      ansible.builtin.set_fact:
+        sve_has_item: "{{ sve_candidates | length > 0 }}"
+        sve_item: "{{ sve_candidates | first | default({}) }}"
+      no_log: true
+
+    - name: "READ | Verify that the result is a list of exclusions with unique IDs"
+      ansible.builtin.assert:
+        that:
+          - sve_all_info is not changed
+          - sve_all_info.sensor_visibility_exclusions | type_debug == 'list'
+          - sve_all | map(attribute='id') | unique | length == sve_all | length
+        fail_msg: "Get all did not return a list of exclusions with unique IDs"
+        quiet: true
+
+    - name: "READ | Verify that each exclusion has every documented key"
+      ansible.builtin.assert:
+        that:
+          - sve_all | selectattr(item, 'defined') | list | length == sve_all | length
+        fail_msg: "An exclusion has no '{{ item }}' key"
+        quiet: true
+      loop: "{{ sve_keys }}"
+
+    - name: "READ | Verify the types of the main keys"
+      ansible.builtin.assert:
+        that:
+          - sve_all | map(attribute='applied_globally') | map('type_debug') | reject('equalto', 'bool') | list == []
+          # The API returns is_descendant_process only when it is set.
+          - >-
+            sve_all | selectattr('is_descendant_process', 'defined') | map(attribute='is_descendant_process')
+            | map('type_debug') | reject('equalto', 'bool') | list == []
+          - sve_all | selectattr('excluded_from', 'defined') | list == []
+          - sve_all | map(attribute='groups') | map('type_debug') | reject('equalto', 'list') | list == []
+          - sve_all | map(attribute='value') | select('string') | list | length == sve_all | length
+        fail_msg: "An exclusion has a key of an unexpected type"
+        quiet: true
+
+    # =====================================================================
+    # Phase 2: checks that need no tenant data
+    # =====================================================================
+
+    - name: "BY ID | Get exclusions with an empty ID list"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        ids: []
+      register: sve_by_no_ids
+
+    - name: "BY ID | Verify that an empty ID list gives no exclusions"
+      ansible.builtin.assert:
+        that:
+          - sve_by_no_ids is not changed
+          - sve_by_no_ids.sensor_visibility_exclusions == []
+        fail_msg: "An empty ID list returned exclusions"
+
+    - name: "BY ID | Get an exclusion that does not exist"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        ids:
+          - "{{ sve_missing_id }}"
+      register: sve_by_missing_id
+      ignore_errors: true
+
+    - name: "BY ID | Verify that a missing ID fails"
+      ansible.builtin.assert:
+        that:
+          - sve_by_missing_id is failed
+          - >-
+            sve_by_missing_id.msg == 'Sensor visibility exclusion not found: ' ~ sve_missing_id
+          - sve_by_missing_id.sensor_visibility_exclusions == []
+        fail_msg: "A missing ID did not fail with the expected message"
+
+    - name: "BY VALUE | Get a value that does not exist"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        value: "{{ sve_prefix }}-missing"
+      register: sve_by_missing_value
+
+    - name: "BY VALUE | Verify that a missing value gives no exclusions"
+      ansible.builtin.assert:
+        that:
+          - sve_by_missing_value is not failed
+          - sve_by_missing_value.sensor_visibility_exclusions == []
+        fail_msg: "A value that does not exist returned exclusions or failed"
+
+    # The example values are not tenant objects, so these only check that
+    # each result matches the example.
+    - name: "EXAMPLE | Get the sensor visibility exclusions with a value"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        value: "/opt/example/bin/*"
+      register: sve_example_value
+      no_log: true
+
+    - name: "EXAMPLE | Get the host group exclusions, sorted by value"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        filter: "applied_globally:false"
+        sort: value.asc
+      register: sve_example_groups
+      no_log: true
+
+    - name: "EXAMPLE | Get the exclusions whose value contains a path"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        filter: "value:*'*/opt/example/*'"
+      register: sve_example_contains
+      no_log: true
+
+    - name: "EXAMPLE | Verify the results of the examples"
+      ansible.builtin.assert:
+        that:
+          - sve_example_value is not changed
+          - sve_example_value.sensor_visibility_exclusions | rejectattr('value', 'equalto', '/opt/example/bin/*') | list == []
+          - sve_example_groups.sensor_visibility_exclusions | selectattr('applied_globally') | list == []
+          - >-
+            sve_example_groups.sensor_visibility_exclusions | map(attribute='value') | list
+            == sve_example_groups.sensor_visibility_exclusions | map(attribute='value') | sort(case_sensitive=true)
+          - sve_example_contains.sensor_visibility_exclusions | rejectattr('value', 'search', '/opt/example/') | list == []
+        fail_msg: "An example returned exclusions that do not match it"
+        quiet: true
+
+    - name: "FILTER | Get exclusions with a bad filter"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        filter: "value:'"
+      register: sve_bad_filter
+      ignore_errors: true
+
+    - name: "FILTER | Verify that a bad filter fails with the API message"
+      ansible.builtin.assert:
+        that:
+          - sve_bad_filter is failed
+          - "'Invalid filter expression supplied' in sve_bad_filter.msg"
+        fail_msg: "A bad filter did not fail with the API message"
+
+    # =====================================================================
+    # Phase 3: the sort values
+    # =====================================================================
+
+    - name: "SORT | Get all exclusions with each sort value"
+      crowdstrike.falcon.sensor_visibility_exclusion_info:
+        sort: "{{ item }}"
+      loop: "{{ sve_sorts }}"
+      register: sve_sorted
+      no_log: true
+
+    - name: "SORT | Verify the order of each sort value"
+      ansible.builtin.assert:
+        that:
+          - not sve_has_item or sve_values | length > 0
+          - not sve_has_item or sve_item.id in (item.sensor_visibility_exclusions | map(attribute='id') | list)
+          # Byte order for value. The API drops trailing zeros of the fraction of
+          # a timestamp, so compare the timestamps to the second.
+          - sve_values == sve_values | sort(reverse=item.item.endswith('.desc'), case_sensitive=true)
+        fail_msg: "The sort {{ item.item }} returned another order"
+        quiet: true
+      vars:
+        sve_raw: "{{ item.sensor_visibility_exclusions | map(attribute=item.item.split('.')[0]) | list }}"
+        sve_values: >-
+          {{ sve_raw if item.item.startswith('value.')
+             else sve_raw | map('regex_replace', '[.Z].*$', '') | list }}
+      loop: "{{ sve_sorted.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: "SKIP | Skip the checks that need an exclusion"
+      ansible.builtin.debug:
+        msg: >-
+          The tenant has no exclusion that a test run did not make (or each value has a quote or a backslash),
+          so the ID, value, filter and check mode checks are skipped
+      when: not sve_has_item
+
+    # =====================================================================
+    # Phase 4: by ID, by value, the filters and check mode
+    # =====================================================================
+
+    - name: Run the checks that need an exclusion
+      when: sve_has_item
+      block:
+        - name: "READ | Keep the value, a part of it, another case and its applied_globally value"
+          ansible.builtin.set_fact:
+            sve_v: "{{ sve_item.value }}"
+            # The longest text between the wildcards of the value.
+            sve_part: "{{ sve_item.value.split('*') | map('length') | zip(sve_item.value.split('*')) | sort | last | last }}"
+            # Keep the boolean: ansible-core 2.16 turns a "true" string from set_fact
+            # back into a boolean. The tasks write the FQL word with ternary.
+            sve_global: "{{ sve_item.applied_globally | bool }}"
+            # The text before the first wildcard, for the starts-with filter.
+            sve_start: "{{ sve_item.value.split('*') | first }}"
+            sve_v_case: "{{ sve_item.value | upper if (sve_item.value | upper) != sve_item.value else sve_item.value | lower }}"
+          no_log: true
+
+        # The example ID is not a real exclusion, so use the ID of the first read.
+        - name: "EXAMPLE | Get sensor visibility exclusions by ID"
+          crowdstrike.falcon.sensor_visibility_exclusion_info:
+            ids:
+              - "{{ sve_item.id }}"
+          register: sve_by_id
+          no_log: true
+
+        - name: "BY ID | Verify that one ID gives the exclusion of the first read"
+          ansible.builtin.assert:
+            that:
+              - sve_by_id is not changed
+              - sve_by_id.sensor_visibility_exclusions | length == 1
+              - sve_by_id.sensor_visibility_exclusions[0].id == sve_item.id
+              - sve_by_id.sensor_visibility_exclusions[0].value == sve_item.value
+            fail_msg: "The exclusion by ID is not the exclusion of the first read"
+            quiet: true
+
+        - name: "BY ID | Get the exclusion by its ID in upper case and repeated"
+          crowdstrike.falcon.sensor_visibility_exclusion_info:
+            ids:
+              - "{{ sve_item.id | upper }}"
+              - "{{ sve_item.id }}"
+              - "{{ sve_item.id | upper }}"
+          register: sve_by_upper_id
+          no_log: true
+
+        - name: "BY ID | Verify that the ID ignores case and a repeated ID gives one result"
+          ansible.builtin.assert:
+            that:
+              - sve_by_upper_id is not changed
+              - sve_by_upper_id.sensor_visibility_exclusions | map(attribute='id') | list == [sve_item.id]
+            fail_msg: "The ID in upper case or repeated did not return the exclusion once"
+            quiet: true
+
+        - name: "BY ID | Get a real and a missing exclusion"
+          crowdstrike.falcon.sensor_visibility_exclusion_info:
+            ids:
+              - "{{ sve_item.id }}"
+              - "{{ sve_missing_id }}"
+          register: sve_by_real_and_missing_id
+          ignore_errors: true
+          no_log: true
+
+        - name: "BY ID | Verify that the failed result has the found exclusion and the API error"
+          ansible.builtin.assert:
+            that:
+              - sve_by_real_and_missing_id is failed
+              - >-
+                sve_by_real_and_missing_id.msg == 'Sensor visibility exclusion not found: ' ~ sve_missing_id
+              - sve_by_real_and_missing_id.sensor_visibility_exclusions | map(attribute='id') | list == [sve_item.id]
+              - sve_by_real_and_missing_id.errors | selectattr('id', 'equalto', sve_missing_id) | list | length == 1
+            fail_msg: "A real and a missing ID did not fail with the found exclusion and the API error"
+            quiet: true
+
+        - name: "CHECK | Get the exclusion by ID in check mode"
+          crowdstrike.falcon.sensor_visibility_exclusion_info:
+            ids:
+              - "{{ sve_item.id }}"
+          check_mode: true
+          register: sve_check
+          no_log: true
+
+        - name: "CHECK | Verify that check mode gives the same result"
+          ansible.builtin.assert:
+            that:
+              - sve_check is not changed
+              - sve_check.sensor_visibility_exclusions == sve_by_id.sensor_visibility_exclusions
+            fail_msg: "Check mode did not return the same exclusion"
+            quiet: true
+
+        - name: "BY VALUE | Get the exclusions with the value of the first read"
+          crowdstrike.falcon.sensor_visibility_exclusion_info:
+            value: "{{ sve_v }}"
+          register: sve_by_value
+          no_log: true
+
+        - name: "BY VALUE | Verify that the value is an exact match"
+          ansible.builtin.assert:
+            that:
+              - sve_by_value is not changed
+              - sve_item.id in sve_by_value.sensor_visibility_exclusions | map(attribute='id')
+              - sve_by_value.sensor_visibility_exclusions | rejectattr('value', 'equalto', sve_v) | list == []
+            fail_msg: "The value search did not return the exclusion, or returned another value"
+            quiet: true
+
+        - name: "SKIP | Skip the value case check"
+          ansible.builtin.debug:
+            msg: "The value has no letters, so the value case check is skipped"
+          when: sve_v_case == sve_v
+
+        - name: "BY VALUE | Get the value with another case"
+          crowdstrike.falcon.sensor_visibility_exclusion_info:
+            value: "{{ sve_v_case }}"
+          register: sve_by_value_case
+          no_log: true
+          when: sve_v_case != sve_v
+
+        - name: "BY VALUE | Verify that the value is case-sensitive"
+          ansible.builtin.assert:
+            that:
+              - sve_by_value_case.sensor_visibility_exclusions == []
+            fail_msg: "The value with another case returned exclusions"
+            quiet: true
+          when: sve_v_case != sve_v
+
+        # The value option keeps only exact values, so ask the API itself with a
+        # filter, which the module does not change.
+        - name: "FILTER | Get the value with another case through the filter"
+          crowdstrike.falcon.sensor_visibility_exclusion_info:
+            filter: "value:'{{ sve_v_case }}'"
+          register: sve_filter_case
+          no_log: true
+          when: sve_v_case != sve_v
+
+        - name: "FILTER | Verify that the API matches the value case-sensitively"
+          ansible.builtin.assert:
+            that:
+              - sve_filter_case.sensor_visibility_exclusions == []
+            fail_msg: "The filter with another case returned exclusions"
+            quiet: true
+          when: sve_v_case != sve_v
+
+        - name: "FILTER | Get the exclusions by the documented filters"
+          crowdstrike.falcon.sensor_visibility_exclusion_info:
+            filter: "{{ item.filter }}"
+          loop:
+            - { name: exact, filter: "value:'{{ sve_v }}'" }
+            - { name: contains, filter: "value:*'*{{ sve_part }}*'" }
+            - { name: global, filter: "applied_globally:{{ sve_global | ternary('true', 'false') }}" }
+            - { name: starts, filter: "value:*'{{ sve_start }}*'" }
+            - { name: created, filter: "created_on:>'2000-01-01T00:00:00Z'" }
+            - { name: modified, filter: "last_modified:>'2000-01-01T00:00:00Z'" }
+            - { name: and, filter: "value:*'*{{ sve_part }}*'+applied_globally:{{ sve_global | ternary('true', 'false') }}" }
+          loop_control:
+            label: "{{ item.name }}"
+          register: sve_filters
+          no_log: true
+
+        - name: "FILTER | Verify that each filter finds the exclusion and only matching ones"
+          ansible.builtin.assert:
+            that:
+              - item.sensor_visibility_exclusions | length > 0
+              - sve_item.id in item.sensor_visibility_exclusions | map(attribute='id')
+              - item.item.name != 'exact' or item.sensor_visibility_exclusions | rejectattr('value', 'equalto', sve_v) | list == []
+              - >-
+                item.item.name not in ['contains', 'and']
+                or item.sensor_visibility_exclusions | rejectattr('value', 'search', sve_part_regex) | list == []
+              - >-
+                item.item.name not in ['global', 'and']
+                or item.sensor_visibility_exclusions | rejectattr('applied_globally', 'equalto', sve_item.applied_globally) | list == []
+              - >-
+                item.item.name != 'starts'
+                or item.sensor_visibility_exclusions | rejectattr('value', 'search', sve_start_regex) | list == []
+              - >-
+                item.item.name != 'created'
+                or item.sensor_visibility_exclusions | rejectattr('created_on', '>', '2000-01-01T00:00:00Z') | list == []
+              - >-
+                item.item.name != 'modified'
+                or item.sensor_visibility_exclusions | rejectattr('last_modified', '>', '2000-01-01T00:00:00Z') | list == []
+            fail_msg: "The filter {{ item.item.name }} returned unexpected exclusions"
+            quiet: true
+          vars:
+            sve_part_regex: "{{ sve_part | regex_escape }}"
+            sve_start_regex: "^{{ sve_start | regex_escape }}"
+          loop: "{{ sve_filters.results }}"
+          loop_control:
+            label: "{{ item.item.name }}"
+
+        - name: "FILTER | Get the exclusions with the value and an applied_globally filter"
+          crowdstrike.falcon.sensor_visibility_exclusion_info:
+            value: "{{ sve_v }}"
+            filter: "applied_globally:{{ item }}"
+          loop:
+            - "{{ sve_global | ternary('true', 'false') }}"
+            - "{{ sve_global | ternary('false', 'true') }}"
+          loop_control:
+            label: "applied_globally:{{ item }}"
+          register: sve_value_filter
+          no_log: true
+
+        - name: "FILTER | Verify the value with a filter (AND)"
+          ansible.builtin.assert:
+            that:
+              - sve_item.id in sve_value_filter.results[0].sensor_visibility_exclusions | map(attribute='id')
+              - sve_value_filter.results[0].sensor_visibility_exclusions | rejectattr('value', 'equalto', sve_v) | list == []
+              - sve_item.id not in sve_value_filter.results[1].sensor_visibility_exclusions | map(attribute='id')
+            fail_msg: "The value with an applied_globally filter returned unexpected exclusions"
+            quiet: true
