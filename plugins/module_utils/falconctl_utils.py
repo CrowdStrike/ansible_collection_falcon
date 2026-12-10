@@ -35,6 +35,15 @@ FALCONCTL_GET_OPTIONS = [
 ]
 
 
+def first_output_line(stdout, stderr):
+    """Return the first line of stderr, else of stdout, for an error message."""
+    for text in (stderr, stdout):
+        lines = text.strip().splitlines()
+        if lines:
+            return lines[0].strip()
+    return "no output"
+
+
 def __get(module, falconctl, opt):
     if opt not in FALCONCTL_GET_OPTIONS:
         raise ValueError("Invalid falconctl get option: %s" % opt)
@@ -42,6 +51,17 @@ def __get(module, falconctl, opt):
     cmd = [falconctl, "-g", "--%s" % opt.replace("_", "-")]
     rc, stdout, stderr = module.run_command(cmd)
     if rc != 0:
+        # An unset option prints "<option> is not set." and an option that
+        # this sensor version does not have prints "unrecognized option". Both
+        # are expected and give None. Any other failure also gives None, so
+        # that falconctl_info keeps working, but the reason is shown as a
+        # warning instead of being dropped.
+        output = stderr + stdout
+        if "not set" not in output and "unrecognized option" not in output:
+            module.warn(
+                "falconctl -g --%s failed with exit code %s: %s"
+                % (opt.replace("_", "-"), rc, first_output_line(stdout, stderr))
+            )
         return None
 
     # falconctl can print notices on stderr. Put them before stdout so that

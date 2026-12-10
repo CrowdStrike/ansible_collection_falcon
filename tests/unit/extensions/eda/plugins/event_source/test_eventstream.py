@@ -101,13 +101,14 @@ class FakeContent(object):
 
 
 class FakeResponse(object):
-    def __init__(self, status=200, body=None, lines=()):
+    def __init__(self, status=200, body=None, lines=(), headers=None):
         self.status = status
+        self.headers = headers or {}
         self._body = body
         self.content = FakeContent(lines)
         self.closed = False
 
-    async def json(self):
+    async def json(self, **kwargs):
         return self._body
 
     def close(self):
@@ -194,6 +195,8 @@ def fake_session(monkeypatch):
     monkeypatch.setattr(es.aiohttp, "ClientSession", factory)
     monkeypatch.setattr(es, "_STREAM_POLL_INTERVAL", 0.01)
     monkeypatch.setattr(es, "_SESSION_CLOSE_DELAY", 0)
+    monkeypatch.setattr(es, "_BACKOFF_INITIAL", 0.01)
+    monkeypatch.setattr(es, "_BACKOFF_MAX", 0.02)
 
     def configure(new_routes):
         routes.clear()
@@ -228,13 +231,13 @@ async def _drain(queue):
     return items
 
 
-async def _run_until(args, count, timeout=5):
-    """Run main() until the queue has count events, then cancel it."""
+async def _run_until(args, count, until, timeout=5):
+    """Run main() until the queue has count events and until() is true, then cancel it."""
     queue = asyncio.Queue()
     task = asyncio.create_task(es.main(queue, args))
 
     async def wait():
-        while queue.qsize() < count and not task.done():
+        while (queue.qsize() < count or not until()) and not task.done():
             await asyncio.sleep(0.01)
 
     await asyncio.wait_for(wait(), timeout)
@@ -247,10 +250,29 @@ async def _run_until(args, count, timeout=5):
     return await _drain(queue)
 
 
-def run(args, count=0):
-    """Run main() until the stream ends, or until the queue has count events."""
-    if count:
-        return asyncio.run(_run_until(args, count))
+def feed_requests():
+    """Return how many feed connections the fake sessions opened."""
+    return sum(
+        1
+        for session in FakeSession.instances
+        for method, url, dummy in session.calls
+        if method == "GET" and "/datafeed/v1/" in url
+    )
+
+
+def run(args, count=0, opened=0, until=None):
+    """Run main().
+
+    A stream does not end any more, so the run stops in one of three ways.
+    With count, opened or until it stops when the queue has count events,
+    the plugin opened that many feed connections, and until() is true. With
+    none of them it runs until main() returns or raises.
+    """
+    if count or opened or until:
+        def ready():
+            return feed_requests() >= opened and (until is None or until())
+
+        return asyncio.run(_run_until(args, count, ready))
 
     async def to_end():
         queue = asyncio.Queue()
@@ -261,42 +283,42 @@ def run(args, count=0):
 
 
 def test_user_agent_has_collection_version(fake_session):
-    sessions = fake_session(routes([feed()]))
-    run(ARGS)
+    sessions = fake_session(routes([feed(OPEN)]))
+    run(ARGS, opened=1)
     assert sessions[0].headers == {"User-Agent": "crowdstrike-ansible/eda/" + es.VERSION}
 
 
 def test_event_is_wrapped_in_falcon_key(fake_session):
     raw = event(7, Severity=70, ComputerName="host-1")
-    sessions = fake_session(routes([feed(raw, b"\r\n")]))
+    sessions = fake_session(routes([feed(raw, b"\r\n", OPEN)]))
 
-    events = run(ARGS)
+    events = run(ARGS, count=1)
 
     assert events == [{"falcon": raw}]
     assert sessions[0].closed
 
 
 def test_include_event_types_is_a_server_side_filter(fake_session):
-    sessions = fake_session(routes([feed()]))
+    sessions = fake_session(routes([feed(OPEN)]))
 
-    run(dict(ARGS, include_event_types=["DetectionSummaryEvent", "AuthActivityAuditEvent"]))
+    run(dict(ARGS, include_event_types=["DetectionSummaryEvent", "AuthActivityAuditEvent"]), opened=1)
 
     (url,) = sessions[0].urls("GET", FEED.format(partition=0))
     assert query(url)["eventType"] == "DetectionSummaryEvent,AuthActivityAuditEvent"
 
 
 def test_no_event_type_filter_by_default(fake_session):
-    sessions = fake_session(routes([feed()]))
-    run(ARGS)
+    sessions = fake_session(routes([feed(OPEN)]))
+    run(ARGS, opened=1)
     (url,) = sessions[0].urls("GET", FEED.format(partition=0))
     assert "eventType" not in query(url)
 
 
 def test_exclude_event_types_is_a_client_side_filter(fake_session):
     kept = event(2, "DetectionSummaryEvent")
-    sessions = fake_session(routes([feed(event(1, "AuthActivityAuditEvent"), kept)]))
+    sessions = fake_session(routes([feed(event(1, "AuthActivityAuditEvent"), kept, OPEN)]))
 
-    events = run(dict(ARGS, exclude_event_types=["AuthActivityAuditEvent"]))
+    events = run(dict(ARGS, exclude_event_types=["AuthActivityAuditEvent"]), count=1)
 
     assert events == [{"falcon": kept}]
     (url,) = sessions[0].urls("GET", FEED.format(partition=0))
@@ -304,22 +326,22 @@ def test_exclude_event_types_is_a_client_side_filter(fake_session):
 
 
 def test_offset_starts_the_stream_at_the_offset(fake_session):
-    sessions = fake_session(routes([feed()]))
-    run(dict(ARGS, offset=100))
+    sessions = fake_session(routes([feed(OPEN)]))
+    run(dict(ARGS, offset=100), opened=1)
     (url,) = sessions[0].urls("GET", FEED.format(partition=0))
     assert query(url) == {"appId": "eda", "offset": "100"}
 
 
 def test_latest_starts_the_stream_at_the_newest_event(fake_session):
-    sessions = fake_session(routes([feed()]))
-    run(dict(ARGS, latest=True))
+    sessions = fake_session(routes([feed(OPEN)]))
+    run(dict(ARGS, latest=True), opened=1)
     (url,) = sessions[0].urls("GET", FEED.format(partition=0))
     assert query(url) == {"appId": "eda", "whence": "2"}
 
 
 def test_default_starts_the_stream_at_offset_zero(fake_session):
-    sessions = fake_session(routes([feed()]))
-    run(ARGS)
+    sessions = fake_session(routes([feed(OPEN)]))
+    run(ARGS, opened=1)
     (url,) = sessions[0].urls("GET", FEED.format(partition=0))
     assert query(url) == {"appId": "eda", "offset": "0"}
 
@@ -367,11 +389,22 @@ def test_failed_authentication_closes_the_session(fake_session):
     assert sessions[0].closed
 
 
+def test_stream_list_without_resources_closes_the_session(fake_session, caplog):
+    sessions = fake_session({("POST", TOKEN_PATH): [token_ok()], ("GET", LIST_PATH): [FakeResponse(body={"errors": [{"message": "no scope"}]})]})
+
+    assert run(ARGS) == []
+
+    assert "no scope" in caplog.text
+    assert sessions[0].closed
+
+
 def test_failed_stream_list_closes_the_session(fake_session):
     failed = FakeResponse(status=403, body={"errors": [{"code": 403, "message": "access denied"}]})
     sessions = fake_session({("POST", TOKEN_PATH): [token_ok()], ("GET", LIST_PATH): [failed]})
 
-    assert run(ARGS) == []
+    with pytest.raises(ValueError, match=r"Failed to list streams.*\(HTTP 403\): access denied"):
+        run(ARGS)
+
     assert sessions[0].closed
     assert not sessions[0].urls("GET", FEED.format(partition=0))
 
@@ -450,13 +483,14 @@ def test_each_partition_keeps_its_own_offset(fake_session):
     assert asyncio.run(scenario()) == {"0": 11, "1": 22}
 
 
-def test_error_in_one_partition_stops_all_partitions(fake_session, caplog):
+def test_fatal_error_in_one_partition_stops_all_partitions(fake_session, caplog):
     p0 = feed(event(10), OPEN)
-    sessions = fake_session(routes([p0], [FakeResponse(status=500)]))
+    sessions = fake_session(routes([p0], [FakeResponse(status=403)]))
 
-    run(ARGS)
+    with pytest.raises(es.FatalAPIError, match=r"Failed to open stream eda:1 \(HTTP 403\)"):
+        run(ARGS)
 
-    assert "Client error occurred while streaming events." in caplog.text
+    assert "Stopping the event source" in caplog.text
     assert p0.closed
     assert sessions[0].closed
 
@@ -464,15 +498,16 @@ def test_error_in_one_partition_stops_all_partitions(fake_session, caplog):
 def test_token_refresh_before_the_session_expires(fake_session):
     # An interval of 0 makes the session expire at once.
     sessions = fake_session(routes(
-        [feed(event(1))],
+        [feed(event(1), OPEN)],
         resources=[resource(0, interval=0)],
         refresh=[FakeResponse(status=200)],
     ))
 
-    events = run(ARGS)
+    events = run(ARGS, count=1, until=lambda: sessions[0].urls("POST", REFRESH.format(partition=0)))
 
     assert [e["falcon"]["metadata"]["offset"] for e in events] == [1]
-    (refresh_url,) = sessions[0].urls("POST", REFRESH.format(partition=0))
+    # The session stays expired, so the poll refreshes it again.
+    refresh_url = sessions[0].urls("POST", REFRESH.format(partition=0))[0]
     kwargs = [c for c in sessions[0].calls if c[1] == refresh_url][0][2]
     assert kwargs["params"] == {"action_name": "refresh_active_stream_session", "appId": "eda"}
     assert kwargs["headers"]["Authorization"] == "Bearer api-token"
@@ -505,7 +540,7 @@ def test_token_refresh_on_poll_timeout(fake_session):
 @pytest.mark.parametrize("latest", [False, True])
 def test_reconnect_after_404_continues_after_the_last_event(fake_session, latest):
     first = feed(event(5), OPEN)
-    second = feed(event(6))
+    second = feed(event(6), OPEN)
     resources = [resource(0, interval=0)]
     renewed = resource(0, token="session-token-2", interval=0)
     sessions = fake_session({
@@ -516,7 +551,7 @@ def test_reconnect_after_404_continues_after_the_last_event(fake_session, latest
         ("POST", REFRESH.format(partition=0)): [FakeResponse(status=404), FakeResponse(status=200)],
     })
 
-    events = run(dict(ARGS, latest=latest))
+    events = run(dict(ARGS, latest=latest), count=2)
 
     # No event is sent twice, and no event is lost.
     assert [e["falcon"]["metadata"]["offset"] for e in events] == [5, 6]
@@ -534,7 +569,7 @@ def test_reconnect_after_404_continues_after_the_last_event(fake_session, latest
 def test_reconnect_finds_the_partition_by_its_number(fake_session):
     # A stream list can return the partitions in another order.
     p1_first = feed(event(20), OPEN)
-    p1_second = feed(event(21))
+    p1_second = feed(event(21), OPEN)
     resources = [resource(0), resource(1, interval=0)]
     sessions = fake_session({
         ("POST", TOKEN_PATH): [token_ok()],
@@ -551,16 +586,18 @@ def test_reconnect_finds_the_partition_by_its_number(fake_session):
     assert query(feed_urls[1])["offset"] == "21"
 
 
-def test_reconnect_fails_when_the_partition_is_missing(fake_session, caplog):
+def test_reconnect_tries_again_when_the_partition_is_missing(fake_session, caplog):
+    # The API can leave a partition out of the list for a moment.
     sessions = fake_session({
         ("POST", TOKEN_PATH): [token_ok()],
-        ("GET", LIST_PATH): [stream_list(resource(0, interval=0)), stream_list()],
-        ("GET", FEED.format(partition=0)): [feed(event(1), OPEN)],
+        ("GET", LIST_PATH): [stream_list(resource(0, interval=0)), stream_list(), stream_list(resource(0))],
+        ("GET", FEED.format(partition=0)): [feed(event(1), OPEN), feed(event(2), OPEN)],
         ("POST", REFRESH.format(partition=0)): [FakeResponse(status=404)],
     })
 
-    events = run(ARGS)
+    events = run(ARGS, count=2)
 
-    assert len(events) == 1
+    assert [e["falcon"]["metadata"]["offset"] for e in events] == [1, 2]
     assert "Partition 0 not found in stream resources (got 0 partitions)" in caplog.text
+    assert len(sessions[0].urls("GET", LIST_PATH)) == 3
     assert sessions[0].closed

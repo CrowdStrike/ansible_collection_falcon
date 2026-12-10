@@ -351,6 +351,9 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args imp
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
     check_falconpy_version,
+    escape_fql_value,
+    find_by_exact_name,
+    get_one_by_id,
     handle_return_errors,
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.diff_utils import (
@@ -443,30 +446,28 @@ def validate_params(module):
         )
 
 
-def get_existing_group(falcon, host_group_id):
-    """Get an existing host group by ID."""
-    result = falcon.get_host_groups(ids=[host_group_id])
-    if result["status_code"] == 200 and result["body"]["resources"]:
-        return result["body"]["resources"][0]
-    return None
+def get_existing_group(falcon, module, result, host_group_id):
+    """Get an existing host group by ID, or None when it does not exist."""
+    return get_one_by_id(module, result, falcon.get_host_groups, "host group", ids=[host_group_id])
 
 
-def find_group_by_name(falcon, name):
+def find_group_by_name(falcon, module, result, name):
     """Find a host group by name.
 
     The API name filter only matches the lowercase form of a name, so the
     search uses the lowercase name. The API does not allow two groups whose
     names differ only in case, so the match is not case-sensitive.
     """
-    value = name.lower().replace("\\", "\\\\").replace("'", "\\'")
-    result = falcon.query_combined_host_groups(
-        filter=f"name:'{value}'", limit=NAME_SEARCH_LIMIT
+    return find_by_exact_name(
+        module,
+        result,
+        falcon.query_combined_host_groups,
+        f"name:'{escape_fql_value(name.lower())}'",
+        name,
+        label="host group",
+        page_size=NAME_SEARCH_LIMIT,
+        casefold=True,
     )
-    if result["status_code"] == 200:
-        for group in result["body"]["resources"] or []:
-            if (group.get("name") or "").lower() == name.lower():
-                return group
-    return None
 
 
 def create_host_group(falcon, module):
@@ -625,11 +626,11 @@ def main():
 
             # Find existing group
             if host_group:
-                current_group = get_existing_group(falcon, host_group)
+                current_group = get_existing_group(falcon, module, result, host_group)
                 if not current_group:
                     module.fail_json(msg=f"Host group with ID '{host_group}' not found")
             elif name:
-                current_group = find_group_by_name(falcon, name)
+                current_group = find_group_by_name(falcon, module, result, name)
 
             if current_group:
                 # Update existing group if needed
@@ -656,7 +657,7 @@ def main():
                     result["changed"] = True
 
                     # Get updated group info
-                    updated_group = get_existing_group(falcon, current_group["id"])
+                    updated_group = get_existing_group(falcon, module, result, current_group["id"])
                     result["host_group"] = (
                         updated_group if updated_group else current_group
                     )
@@ -717,11 +718,11 @@ def main():
 
             # Find existing group by ID or name
             if host_group:
-                current_group = get_existing_group(falcon, host_group)
+                current_group = get_existing_group(falcon, module, result, host_group)
                 if not current_group:
                     module.fail_json(msg=f"Host group with ID '{host_group}' not found")
             elif name:
-                current_group = find_group_by_name(falcon, name)
+                current_group = find_group_by_name(falcon, module, result, name)
 
             if current_group:
                 set_diff(module, result, diff_view(current_group, DIFF_FIELDS), {})

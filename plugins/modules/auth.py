@@ -51,9 +51,10 @@ extends_documentation_fragment:
 
 attributes:
   check_mode:
-    support: partial
+    support: full
     details:
-      - The module ignores check mode. It gets or revokes a token in check mode too.
+      - With I(action=generate), check mode gets a token, because the next tasks need it.
+      - With I(action=revoke), check mode does not revoke the token.
   diff_mode:
     support: none
 
@@ -201,10 +202,13 @@ def main():
                     cloud=get_cloud_from_url(module, falcon.base_url),
                 )
             )
+    elif module.check_mode:
+        # Revoking a token cannot be undone, so check mode does not call the API.
+        module.exit_json(**result)
     else:
         query_result = revoke(falcon, module.params["access_token"])
 
-    handle_return_errors(module, result, query_result)
+    handle_return_errors(module, result, query_result, f"trying to {module.params['action']} the token")
 
     module.exit_json(**result)
 

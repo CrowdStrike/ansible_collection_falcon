@@ -1,0 +1,4 @@
+---
+bugfixes:
+  - falcon_hosts inventory - raise an error with the status code and the first API error message when the host details call fails, and when the host query fails with no error message. Before this fix, a failed details call stopped with a ``TypeError`` or left hosts out of the inventory.
+  - falcon_discover inventory - raise an error with the status code and the first API error message when the asset details call fails, and when the asset query fails with no error message. Before this fix, a failed details call stopped with a ``TypeError`` or left hosts out of the inventory.

@@ -291,6 +291,19 @@
           - hg_info_page.meta.pagination.total == 3
         fail_msg: "Pagination returned unexpected data"
 
+    - name: "READ | Get all groups with no limit and no offset"
+      crowdstrike.falcon.host_group_info:
+      register: hg_info_all
+
+    - name: "READ | Verify that every page was read"
+      ansible.builtin.assert:
+        that:
+          - hg_info_all.host_groups | length == hg_info_all.meta.pagination.total
+          - hg_info_all.meta.pagination.offset == 0
+          - >-
+            hg_info_all.host_groups | map(attribute='name') | select('match', hg_prefix) | list | length == 3
+        fail_msg: "host_group_info without limit or offset did not return every group"
+
     - name: "READ | Get the dynamic group with its members"
       crowdstrike.falcon.host_group_info:
         host_groups:

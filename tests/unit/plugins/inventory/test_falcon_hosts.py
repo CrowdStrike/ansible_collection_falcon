@@ -7,6 +7,7 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import copy
 import json
 
 import pytest
@@ -195,6 +196,121 @@ def test_api_error_raises_ansible_error(api, parse):
 
     with pytest.raises(AnsibleError, match="Unable to query hosts: .*Invalid filter expression"):
         parse({"filter": "hostname:'"})
+
+
+def without_method(response):
+    response = copy.deepcopy(response)
+    del response["method"]
+    return response
+
+
+def test_list_error_message_has_the_status_code(api, parse):
+    api(scroll=("scroll_bad_filter",), details=())
+
+    with pytest.raises(AnsibleError) as error:
+        parse({"filter": "hostname:'"})
+
+    assert str(error.value) == "Unable to query hosts: Invalid filter expression supplied (status code 400)"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [None, {}, {"errors": None}, {"errors": []}],
+    ids=["no-body", "no-errors-key", "errors-null", "errors-empty"],
+)
+def test_list_error_without_messages_raises_with_the_status_code(falcon_api, fixture, parse, body):
+    # The API always sends an errors list for a failed list call, so the
+    # recorder cannot record a body without one. Change a copy of the
+    # recorded error response to check that the plugin does not need it.
+    response = without_method(fixture("hosts/scroll_bad_filter"))
+    response["status_code"] = 500
+    response["body"] = body
+    falcon_api(falcon_hosts, {"query_devices_by_filter_scroll": [response]}, attr="Hosts")
+
+    with pytest.raises(AnsibleError) as error:
+        parse()
+
+    assert str(error.value) == "Unable to query hosts (status code 500)"
+
+
+def test_details_error_raises_with_status_code_and_message(api, parse):
+    service = api(scroll=("scroll_page1",), details=("details_missing",))
+
+    with pytest.raises(AnsibleError) as error:
+        parse()
+
+    assert str(error.value) == (
+        "Unable to get host details: invalid device id [00000000000000000000000000000033] (status code 400)"
+    )
+    assert [m for m, _kwargs in service.calls] == ["query_devices_by_filter_scroll", "get_device_details"]
+
+
+def test_details_with_null_resources_raises_the_error_not_a_type_error(falcon_api, fixture, parse):
+    # The recorder cannot make the API return null resources with an error
+    # status, so change a copy of the recorded details error.
+    response = without_method(fixture("hosts/details_missing"))
+    response["status_code"] = 500
+    response["body"]["errors"] = None
+    response["body"]["resources"] = None
+    falcon_api(
+        falcon_hosts,
+        {
+            "query_devices_by_filter_scroll": [fixture("hosts/scroll_page1")],
+            "get_device_details": [response],
+        },
+        attr="Hosts",
+    )
+
+    with pytest.raises(AnsibleError) as error:
+        parse()
+
+    assert str(error.value) == "Unable to get host details (status code 500)"
+
+
+def test_details_with_null_resources_and_ok_status_adds_no_hosts(falcon_api, fixture, parse):
+    # No recorded fixture has a 200 details response with null resources:
+    # change a copy of a recorded details response.
+    response = without_method(fixture("hosts/details_page1"))
+    response["body"]["resources"] = None
+    falcon_api(
+        falcon_hosts,
+        {
+            "query_devices_by_filter_scroll": [fixture("hosts/scroll_page1"), fixture("hosts/scroll_empty")],
+            "get_device_details": [response],
+        },
+        attr="Hosts",
+    )
+
+    result = parse()
+
+    assert result[0].hosts == {}
+
+
+def test_pagination_ends_when_details_return_fewer_hosts_than_ids(falcon_api, fixture, parse):
+    # The details call can return fewer hosts than ids. The scroll then never
+    # reaches the total, so the loop must end on the empty page.
+    one_host = without_method(fixture("hosts/details_page1"))
+    one_host["body"]["resources"] = one_host["body"]["resources"][:1]
+    service = falcon_api(
+        falcon_hosts,
+        {
+            "query_devices_by_filter_scroll": [
+                fixture("hosts/scroll_page1"),
+                fixture("hosts/scroll_page2"),
+                fixture("hosts/scroll_empty"),
+            ],
+            "get_device_details": [one_host],
+        },
+        attr="Hosts",
+    )
+
+    inventory, _plugin = parse()
+
+    assert sorted(inventory.hosts) == ["host1"]
+    assert [c["offset"] for c in service.called("query_devices_by_filter_scroll")] == [
+        None, "opaque-token-1", "opaque-token-2",
+    ]
+    assert len(service.called("get_device_details")) == 2
 
 
 @pytest.mark.parametrize("version, supported", [("1.10.0", True), ("1.4.9", False)])

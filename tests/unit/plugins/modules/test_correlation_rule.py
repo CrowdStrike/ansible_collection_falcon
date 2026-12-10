@@ -72,7 +72,7 @@ def test_present_creates_missing_rule(api, run_module):
 
     assert result["changed"] is True
     assert result["correlation_rule"]["rule_id"] == RULE_ID
-    assert service.called("get_rules_combined") == [{"filter": "name:'%s'" % NAME, "limit": 1}]
+    assert service.called("get_rules_combined") == [{"filter": "name:'%s'" % NAME, "limit": 500, "offset": 0}]
     # The customer ID is the CCID without its checksum, in lowercase.
     assert service.called("create_rule") == [dict(MATCHING, customer_id=CUSTOMER_ID)]
 

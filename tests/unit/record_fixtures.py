@@ -370,6 +370,10 @@ def record_host_group(rec, creds):
             id=group_id, limit=5000,
         )
         rec.call(
+            "members_missing_group", "query_combined_group_members", falcon.query_combined_group_members,
+            id="f" * 32, limit=5000,
+        )
+        rec.call(
             "add_hosts_missing_host", "perform_group_action", falcon.perform_group_action,
             action_name="add-hosts", ids=[group_id], filter='device_id:["%s"]' % ("f" * 32),
         )
@@ -1337,6 +1341,15 @@ def record_sensor_download(rec, creds):
     installers = rec.call(
         "installers_linux", "override:GET " + route, functools.partial(falcon.override, "GET", route),
         parameters={"filter": "platform:'linux'+os:'Ubuntu'", "sort": "version|desc", "limit": 2},
+    )
+    # sensor_download_info reads every page: the next page and the last one.
+    rec.call(
+        "installers_linux_page2", "override:GET " + route, functools.partial(falcon.override, "GET", route),
+        parameters={"filter": "platform:'linux'+os:'Ubuntu'", "sort": "version|desc", "limit": 2, "offset": 2},
+    )
+    rec.call(
+        "installers_linux_last", "override:GET " + route, functools.partial(falcon.override, "GET", route),
+        parameters={"filter": "platform:'linux'+os:'Ubuntu'", "sort": "version|desc", "limit": 2, "offset": 100000},
     )
     rec.call(
         "installers_bad_filter", "override:GET " + route, functools.partial(falcon.override, "GET", route),

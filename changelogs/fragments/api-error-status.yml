@@ -1,0 +1,4 @@
+---
+bugfixes:
+  - API modules - fail when the Falcon API returns a status that is not ``2xx``, also when the response has no error message. Before this fix, some modules reported success for such a response. An error entry with no ``message`` key no longer stops the module with a ``KeyError``.
+  - API modules - retry a read call after the API answers with ``429`` (rate limit, with the wait from the ``X-Ratelimit-RetryAfter`` header, at most 30 seconds) or with ``500``, ``502``, ``503`` or ``504``. Each call is retried a few times only.

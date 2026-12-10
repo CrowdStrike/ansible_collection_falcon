@@ -361,7 +361,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args imp
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
     check_falconpy_version,
-    handle_return_errors,
+    check_status,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -421,16 +421,6 @@ def validate_params(module):
         values = module.params[key]
         if values is not None and any(not value for value in values):
             module.fail_json(msg=f"Parameter '{key}' must not contain an empty value")
-
-
-def check_status(module, result, api_result, action):
-    """Fail on an API error, also when the API returns no error message."""
-    status_code = api_result["status_code"]
-    if status_code in (200, 201):
-        return
-    handle_return_errors(module, result, api_result)
-    # handle_return_errors does not fail when errors is empty or null.
-    module.fail_json(msg=f"Unexpected status {status_code} while {action}", **result)
 
 
 def get_cases(falcon, module, ids, result=None):

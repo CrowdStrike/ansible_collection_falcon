@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "pagination": {
+        "limit": 2,
+        "offset": 100000,
+        "total": 81
+      },
+      "query_time": 1.8e-07
+    },
+    "resources": []
+  },
+  "method": "override:GET /sensors/combined/installers/v2",
+  "status_code": 200
+}

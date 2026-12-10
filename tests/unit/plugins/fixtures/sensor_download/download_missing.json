@@ -7,7 +7,7 @@
       }
     ],
     "meta": {
-      "query_time": 2.29e-07
+      "query_time": 1.1e-07
     }
   },
   "method": "download_sensor_installer",

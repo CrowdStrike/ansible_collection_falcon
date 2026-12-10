@@ -10,11 +10,6 @@ from __future__ import absolute_import, division, print_function
 __metaclass__ = type
 
 
-def escape_fql_value(value):
-    """Escape a value for a single-quoted FQL string."""
-    return value.replace("\\", "\\\\").replace("'", "\\'")
-
-
 def deleted_after_search(query_result):
     """Return True for a get_exclusions 404 where each error names a missing ID.
 

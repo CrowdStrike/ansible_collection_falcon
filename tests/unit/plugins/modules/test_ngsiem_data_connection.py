@@ -477,3 +477,28 @@ def test_create_diff_shows_the_stored_values(api, run_module):
 
     # The HEC connector stores its own vendor_product_name.
     assert result["diff"] == {"before": {}, "after": DIFF_CURRENT}
+
+
+@pytest.mark.parametrize("name, sent", [
+    ("ansible-unit-fixture O'Brien", "name:'ansible-unit-fixture O'"),
+    ("ansible-unit-fixture \\x", "name:'ansible-unit-fixture '"),
+])
+def test_name_with_quote_or_backslash_searches_the_part_before_it(api, run_module, name, sent):
+    # The API filter finds no name with a quote or a backslash, also when
+    # they are escaped, so the search uses the part of the name before them.
+    service = api(list_data_connections=["connection_list_missing"])
+
+    run_module(ngsiem_data_connection, {"name": name, "state": "absent"})
+
+    assert service.called("list_data_connections")[0]["filter"] == sent
+
+
+@pytest.mark.parametrize("name", ["'ansible-unit-fixture", "\\ansible-unit-fixture"])
+def test_name_that_starts_with_a_quote_fails_before_any_call(api, run_module, name):
+    service = api()
+
+    result = run_module(ngsiem_data_connection, {"name": name, "state": "absent"})
+
+    assert result["failed"] is True
+    assert "cannot search for a name that starts with" in result["msg"]
+    assert service.calls == []

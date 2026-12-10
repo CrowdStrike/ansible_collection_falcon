@@ -62,6 +62,7 @@ options:
   ext_headers:
     description:
       - Extended headers that are prepended to the default headers dictionary.
+      - The module hides this value in its output and logs, because a header can hold a token.
     type: dict
 requirements:
   - python >= 3.12

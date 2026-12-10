@@ -69,6 +69,27 @@
     # Phase 2: REVOKE
     # =====================================================================
 
+    - name: "REVOKE | Revoke the token in check mode"
+      crowdstrike.falcon.auth:
+        action: revoke
+        access_token: "{{ auth_token.auth.access_token }}"
+      check_mode: true
+      register: auth_revoke_check
+      no_log: true
+
+    - name: "REVOKE | Use the token after the check mode revoke"
+      crowdstrike.falcon.cid_info:
+        auth: "{{ auth_token.auth }}"
+      register: auth_after_check
+      no_log: true
+
+    - name: "REVOKE | Verify check mode did not revoke the token"
+      ansible.builtin.assert:
+        that:
+          - auth_revoke_check is not changed
+          - auth_after_check is not failed
+        fail_msg: "Check mode must not revoke the token"
+
     - name: "REVOKE | Revoke the token"
       crowdstrike.falcon.auth:
         action: revoke

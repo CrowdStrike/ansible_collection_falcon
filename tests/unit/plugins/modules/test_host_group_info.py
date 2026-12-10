@@ -77,10 +77,47 @@ def test_descending_sort_with_largest_page(api, run_module):
 def test_every_sort_choice_is_passed_to_the_api(api, run_module, sort):
     service = api(query_combined_host_groups=["query_page1"])
 
-    result = run_module(host_group_info, {"sort": sort})
+    result = run_module(host_group_info, {"sort": sort, "limit": 100})
 
     assert not result.get("failed"), result.get("msg")
     assert service.called("query_combined_host_groups") == [{"sort": sort, "limit": 100, "offset": 0}]
+
+
+def test_reads_all_pages_when_limit_and_offset_are_not_set(api, run_module):
+    service = api(query_combined_host_groups=["query_page1", "query_page2"])
+
+    result = run_module(host_group_info, {"sort": "name.asc"})
+
+    assert not result.get("failed"), result.get("msg")
+    assert len(result["host_groups"]) == 3
+    assert result["meta"]["pagination"] == {"offset": 0, "limit": host_group_info.MAX_LIMIT, "total": 3}
+    assert service.called("query_combined_host_groups") == [
+        {"sort": "name.asc", "limit": host_group_info.MAX_LIMIT, "offset": 0},
+        {"sort": "name.asc", "limit": host_group_info.MAX_LIMIT, "offset": 2},
+    ]
+
+
+def test_offset_alone_reads_one_page_of_100(api, run_module):
+    service = api(query_combined_host_groups=["query_page2"])
+
+    result = run_module(host_group_info, {"offset": 2})
+
+    assert len(result["host_groups"]) == 1
+    assert service.called("query_combined_host_groups") == [{"limit": 100, "offset": 2}]
+
+
+def test_include_members_fails_on_a_member_error(api, run_module):
+    # A recorded 404 for a group that does not exist. Before, the group got
+    # an empty member list and the task passed.
+    api(
+        query_combined_host_groups=["query_page1"],
+        query_combined_group_members=["members_missing_group"],
+    )
+
+    result = run_module(host_group_info, {"limit": 2, "include_members": True})
+
+    assert result["failed"] is True
+    assert result["msg"] == "Group not found"
 
 
 def test_empty_result(api, run_module):
@@ -104,7 +141,7 @@ def test_include_members_queries_each_group(api, run_module):
 
     group_ids = [g["id"] for g in result["host_groups"]]
     assert service.called("query_combined_group_members") == [
-        {"id": group_id, "limit": 5000} for group_id in group_ids
+        {"id": group_id, "limit": 5000, "offset": 0} for group_id in group_ids
     ]
     # An empty group has resources: null, which is returned as an empty list.
     assert [g["members"] for g in result["host_groups"]] == [[], []]

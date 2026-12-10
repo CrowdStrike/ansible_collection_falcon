@@ -352,6 +352,9 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args imp
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
     check_falconpy_version,
+    escape_fql_value,
+    find_by_exact_name,
+    get_one_by_id,
     handle_return_errors,
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.diff_utils import (
@@ -479,24 +482,31 @@ def validate_parameters(module):
         )
 
 
-def get_existing_policy(falcon, policy_id):
-    """Get an existing sensor update policy by ID."""
-    result = falcon.get_policies_v2(ids=[policy_id])
-    if result["status_code"] == 200 and result["body"]["resources"]:
-        return result["body"]["resources"][0]
-    return None
+def get_existing_policy(falcon, module, result, policy_id):
+    """Get an existing sensor update policy by ID, or None when it does not exist."""
+    return get_one_by_id(module, result, falcon.get_policies_v2, "sensor update policy", ids=[policy_id])
 
 
-def find_policy_by_name(falcon, name, platform_name=None):
-    """Find a sensor update policy by name and optionally platform."""
-    filter_expr = f"name.raw:'{name}'"
+def find_policy_by_name(falcon, module, result, name, platform_name=None):
+    """Find a sensor update policy by name and optionally platform.
+
+    The API filter name.raw:'x' is an exact, case-sensitive match. A policy
+    name cannot hold a quote or a backslash (the API rejects it), but the
+    escape keeps the filter valid for such a name.
+    """
+    filter_expr = f"name.raw:'{escape_fql_value(name)}'"
     if platform_name:
         filter_expr += f"+platform_name:'{platform_name}'"
 
-    result = falcon.query_combined_policies_v2(filter=filter_expr, limit=1)
-    if result["status_code"] == 200 and result["body"]["resources"]:
-        return result["body"]["resources"][0]
-    return None
+    return find_by_exact_name(
+        module,
+        result,
+        falcon.query_combined_policies_v2,
+        filter_expr,
+        name,
+        label="sensor update policy",
+        match=lambda policy: not platform_name or policy.get("platform_name") == platform_name,
+    )
 
 
 def create_sensor_update_policy(falcon, module):
@@ -714,14 +724,14 @@ def main():
 
             # If sensor_update_policy ID provided, get existing policy
             if policy_id:
-                current_policy = get_existing_policy(falcon, policy_id)
+                current_policy = get_existing_policy(falcon, module, result, policy_id)
                 if not current_policy:
                     module.fail_json(
                         msg=f"Sensor update policy with ID '{policy_id}' not found"
                     )
             # If name provided, check if policy exists
             elif name:
-                current_policy = find_policy_by_name(falcon, name, platform_name)
+                current_policy = find_policy_by_name(falcon, module, result, name, platform_name)
                 if current_policy:
                     policy_id = current_policy["id"]
 
@@ -750,8 +760,9 @@ def main():
 
                     if create_result["body"]["resources"]:
                         policy_id = create_result["body"]["resources"][0]["id"]
-                        current_policy = get_existing_policy(falcon, policy_id)
+                        # Set changed before the read: a failed read must still report the write.
                         result["changed"] = True
+                        current_policy = get_existing_policy(falcon, module, result, policy_id)
             else:
                 # Update existing policy if needed
                 if policy_needs_update(current_policy, module):
@@ -765,8 +776,8 @@ def main():
                         )
                         if update_result["status_code"] != 200:
                             handle_return_errors(module, result, update_result)
-                        current_policy = get_existing_policy(falcon, policy_id)
                         result["changed"] = True
+                        current_policy = get_existing_policy(falcon, module, result, policy_id)
 
             # Handle enable/disable if needed
             needs_enable_disable, should_enable = policy_needs_enable_disable(
@@ -782,8 +793,8 @@ def main():
                     )
                     if enable_result["status_code"] != 200:
                         handle_return_errors(module, result, enable_result)
-                    current_policy = get_existing_policy(falcon, policy_id)
                     result["changed"] = True
+                    current_policy = get_existing_policy(falcon, module, result, policy_id)
 
             # Handle host group actions if specified
             if host_groups and host_group_action:
@@ -805,7 +816,7 @@ def main():
 
             # Get final policy state
             if not module.check_mode and current_policy:
-                current_policy = get_existing_policy(falcon, policy_id)
+                current_policy = get_existing_policy(falcon, module, result, policy_id)
 
             if current_policy:
                 result["sensor_update_policy"] = current_policy
@@ -817,14 +828,14 @@ def main():
 
             # If sensor_update_policy ID provided, get existing policy
             if policy_id:
-                current_policy = get_existing_policy(falcon, policy_id)
+                current_policy = get_existing_policy(falcon, module, result, policy_id)
                 if not current_policy:
                     module.fail_json(
                         msg=f"Sensor update policy with ID '{policy_id}' not found"
                     )
             # If name provided, check if policy exists
             elif name:
-                current_policy = find_policy_by_name(falcon, name, platform_name)
+                current_policy = find_policy_by_name(falcon, module, result, name, platform_name)
                 if current_policy:
                     policy_id = current_policy["id"]
 
@@ -849,6 +860,7 @@ def main():
         module.fail_json(
             msg=f"Unexpected error: {str(e)}",
             exception=traceback.format_exc(),
+            **result,
         )
 
     module.exit_json(**result)

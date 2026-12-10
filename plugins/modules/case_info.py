@@ -390,12 +390,7 @@ def get_by_ids(falcon, module, ids):
         query_result = falcon.get_cases(body={"ids": ids[start:start + PAGE_SIZE]})
         status_code = query_result["status_code"]
         if status_code != 200:
-            handle_return_errors(module, result, query_result)
-            # handle_return_errors does not fail when errors is empty or null.
-            module.fail_json(
-                msg=f"Unexpected status {status_code} while getting cases",
-                **result,
-            )
+            handle_return_errors(module, result, query_result, "getting cases")
         result["cases"].extend(query_result["body"].get("resources") or [])
 
     # get_cases does not keep the order of the IDs, which is the search order.
@@ -421,11 +416,7 @@ def search_ids(falcon, module):
         query_result = falcon.query_case_ids(limit=page_size, offset=offset, **params)
         status_code = query_result["status_code"]
         if status_code != 200:
-            handle_return_errors(module, result, query_result)
-            module.fail_json(
-                msg=f"Unexpected status {status_code} while searching for cases",
-                **result,
-            )
+            handle_return_errors(module, result, query_result, "searching for cases")
 
         body = query_result["body"]
         page = body.get("resources") or []

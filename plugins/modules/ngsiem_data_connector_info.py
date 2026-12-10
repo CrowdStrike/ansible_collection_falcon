@@ -37,14 +37,16 @@ options:
     description:
       - Maximum number of data connectors to return.
       - Must be between 1 and 500.
+      - When neither I(limit) nor I(offset) is set, the module returns all the
+        data connectors that match. When one of them is set, the module returns
+        only that page, with C(100) as the default limit and C(0) as the default
+        offset.
     type: int
-    default: 100
   offset:
     description:
       - Starting index for pagination.
       - Use with I(limit) to paginate through large result sets.
     type: int
-    default: 0
   sort:
     description:
       - Property to sort results by.
@@ -66,7 +68,7 @@ seealso:
 
 requirements:
   - NGSIEM Data Connections [B(READ)] API scope
-  - CrowdStrike FalconPy >= 1.5.0
+  - CrowdStrike FalconPy >= 1.6.1
 
 author:
   - Carlos Matos (@carlosmmatos)
@@ -177,7 +179,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args imp
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
     check_falconpy_version,
-    handle_return_errors,
+    search_info,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -189,10 +191,13 @@ except ImportError:
     HAS_FALCONPY = False
     FALCONPY_IMPORT_ERROR = traceback.format_exc()
 
+# The NGSIEM data connection methods first appear in FalconPy 1.6.1.
+MINIMUM_FALCONPY_VERSION = "1.6.1"
+
 NGSIEM_DATA_CONNECTOR_INFO_ARGS = {
     "filter": {"type": "str", "required": False},
-    "limit": {"type": "int", "default": 100},
-    "offset": {"type": "int", "default": 0},
+    "limit": {"type": "int", "required": False},
+    "offset": {"type": "int", "required": False},
     "sort": {"type": "str", "required": False},
 }
 
@@ -208,20 +213,21 @@ def argspec():
 def validate_params(module):
     """Validate module parameters."""
     limit = module.params["limit"]
-    if limit < 1 or limit > 500:
+    if limit is not None and (limit < 1 or limit > 500):
         module.fail_json(msg="Parameter 'limit' must be between 1 and 500")
 
     offset = module.params["offset"]
-    if offset < 0:
+    if offset is not None and offset < 0:
         module.fail_json(msg="Parameter 'offset' must be 0 or greater")
 
 
-def search_connectors(falcon, module):
-    """Search for data connectors using filters and pagination."""
-    params = {
-        "limit": module.params["limit"],
-        "offset": module.params["offset"],
-    }
+def search_connectors(falcon, module, result):
+    """Search for data connectors, all pages unless limit or offset is set.
+
+    The API can return the same connector on two pages, so search_info
+    keeps each ID once.
+    """
+    params = {}
 
     if module.params.get("filter"):
         params["filter"] = module.params["filter"]
@@ -229,7 +235,10 @@ def search_connectors(falcon, module):
     if module.params.get("sort"):
         params["sort"] = module.params["sort"]
 
-    return falcon.list_data_connectors(**params)
+    return search_info(
+        module, result, falcon.list_data_connectors, params, 500,
+        action="searching for data connectors",
+    )
 
 
 def main():
@@ -244,7 +253,7 @@ def main():
             msg=missing_required_lib("falconpy"), exception=FALCONPY_IMPORT_ERROR
         )
 
-    check_falconpy_version(module)
+    check_falconpy_version(module, minimum_version=MINIMUM_FALCONPY_VERSION)
     validate_params(module)
 
     start_time = time.time()
@@ -258,27 +267,13 @@ def main():
     )
 
     try:
-        query_result = search_connectors(falcon, module)
-
-        if query_result["status_code"] == 200:
-            data_connectors = query_result["body"]["resources"] or []
-
-            meta = query_result["body"].get("meta", {})
-            total = meta.get("pagination", {}).get("total")
-            if total is None:
-                total = len(data_connectors)
-            result["meta"] = {
-                "query_time": time.time() - start_time,
-                "pagination": {
-                    "offset": module.params["offset"],
-                    "limit": module.params["limit"],
-                    "total": total,
-                },
-            }
+        data_connectors, pagination = search_connectors(falcon, module, result)
+        result["meta"] = {
+            "query_time": time.time() - start_time,
+            "pagination": pagination,
+        }
 
         result["data_connectors"] = data_connectors
-
-        handle_return_errors(module, result, query_result)
 
     except Exception as e:
         module.fail_json(

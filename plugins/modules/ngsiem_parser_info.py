@@ -72,16 +72,17 @@ options:
     default: true
   limit:
     description:
-      - Maximum number of parsers to return.
+      - Maximum number of parsers to return in one page.
       - Must be between 1 and 500.
+      - When neither I(limit) nor I(offset) is set, the module returns all the
+        parsers that match. When one of them is set, the module returns only that
+        page, with C(100) as the default limit and C(0) as the default offset.
     type: int
-    default: 100
   offset:
     description:
       - Starting index for pagination.
       - Use with I(limit) to paginate through large result sets.
     type: int
-    default: 0
   repository:
     description:
       - The name of the repository to query.
@@ -249,7 +250,8 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args imp
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
     check_falconpy_version,
-    handle_return_errors,
+    get_one_by_id,
+    search_info,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -274,8 +276,8 @@ NGSIEM_PARSER_INFO_ARGS = {
     },
     "update_available": {"type": "bool", "required": False},
     "definitions": {"type": "bool", "default": True},
-    "limit": {"type": "int", "default": 100},
-    "offset": {"type": "int", "default": 0},
+    "limit": {"type": "int", "required": False},
+    "offset": {"type": "int", "required": False},
     "repository": {"type": "str", "default": "parsers-repository"},
 }
 
@@ -291,20 +293,18 @@ def argspec():
 def validate_params(module):
     """Validate module parameters."""
     limit = module.params["limit"]
-    if limit < 1 or limit > 500:
+    if limit is not None and (limit < 1 or limit > 500):
         module.fail_json(msg="Parameter 'limit' must be between 1 and 500")
 
     offset = module.params["offset"]
-    if offset < 0:
+    if offset is not None and offset < 0:
         module.fail_json(msg="Parameter 'offset' must be 0 or greater")
 
 
-def list_parsers(falcon, module):
-    """List parsers using filters and pagination."""
+def list_parsers(falcon, module, result):
+    """List parsers, all pages unless limit or offset is set."""
     params = {
         "repository": module.params["repository"],
-        "limit": module.params["limit"],
-        "offset": module.params["offset"],
     }
 
     if module.params.get("name"):
@@ -316,7 +316,11 @@ def list_parsers(falcon, module):
     if module.params.get("update_available") is not None:
         params["update_available"] = str(module.params["update_available"]).lower()
 
-    return falcon.list_parsers(**params)
+    # The list returns the ID in an "ID" key.
+    return search_info(
+        module, result, falcon.list_parsers, params, 500,
+        action="searching for parsers", id_key="ID",
+    )
 
 
 def normalize_summary(item):
@@ -334,12 +338,11 @@ def normalize_summary(item):
     return summary
 
 
-def get_parser_definition(falcon, repository, parser_id):
-    """Fetch the full definition for a single parser ID."""
-    result = falcon.get_parser(ids=parser_id, repository=repository)
-    if result["status_code"] == 200 and result["body"].get("resources"):
-        return result["body"]["resources"][0]
-    return None
+def get_parser_definition(falcon, module, result, repository, parser_id):
+    """Fetch the full definition for a single parser ID, or None when it is missing."""
+    return get_one_by_id(
+        module, result, falcon.get_parser, "parser", ids=parser_id, repository=repository
+    )
 
 
 def main():
@@ -360,7 +363,6 @@ def main():
     start_time = time.time()
     repository = module.params["repository"]
     parsers = []
-    total = 0
     falcon = authenticate(module, NGSIEM)
 
     result = dict(
@@ -369,8 +371,6 @@ def main():
         meta={},
     )
 
-    query_result = None
-
     try:
         parser_ids = module.params.get("parser_ids")
 
@@ -378,21 +378,17 @@ def main():
             # Build lightweight summaries from the explicit IDs; definitions are
             # fetched below when requested.
             parsers = [{"id": pid} for pid in parser_ids]
-            total = len(parsers)
+            pagination = {"offset": 0, "limit": len(parsers), "total": len(parsers)}
         else:
-            query_result = list_parsers(falcon, module)
-            if query_result["status_code"] == 200:
-                summaries = query_result["body"].get("resources") or []
-                parsers = [normalize_summary(item) for item in summaries]
-                meta = query_result["body"].get("meta", {})
-                total = meta.get("pagination", {}).get("total", len(parsers))
-            else:
-                handle_return_errors(module, result, query_result)
+            summaries, pagination = list_parsers(falcon, module, result)
+            parsers = [normalize_summary(item) for item in summaries]
 
         if module.params["definitions"]:
             enriched = []
             for parser in parsers:
-                definition = get_parser_definition(falcon, repository, parser["id"])
+                definition = get_parser_definition(
+                    falcon, module, result, repository, parser["id"]
+                )
                 if definition:
                     # Definition fields take precedence but retain summary-only
                     # metadata (parser_type, versions, update_available).
@@ -406,15 +402,8 @@ def main():
         result["parsers"] = parsers
         result["meta"] = {
             "query_time": time.time() - start_time,
-            "pagination": {
-                "offset": module.params["offset"],
-                "limit": module.params["limit"],
-                "total": total,
-            },
+            "pagination": pagination,
         }
-
-        if query_result is not None:
-            handle_return_errors(module, result, query_result)
 
     except Exception as e:
         module.fail_json(
