@@ -99,7 +99,11 @@
       ansible.builtin.assert:
         that:
           - falcon_uninstall_mac_aid | default('', true) | length > 0
-        fail_msg: "AID was not found!"
+          # A sensor that is not registered with the cloud reports an all-zero agentID
+          - falcon_uninstall_mac_aid != '0' * 32
+        fail_msg: >-
+          AID was not found! The sensor reports no AID or an all-zero AID, so it
+          is not registered with the CrowdStrike cloud.
         success_msg: "Found AID."
 
 - name: "CrowdStrike Falcon | Set AID for Uninstall"
