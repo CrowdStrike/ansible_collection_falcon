@@ -104,6 +104,8 @@ seealso:
     description: Manage Falcon host groups.
   - module: crowdstrike.falcon.host_group_info
     description: Get information about Falcon host groups.
+  - module: crowdstrike.falcon.prevention_policy_precedence
+    description: Set the precedence of Falcon prevention policies.
   - name: Prevention Policy API reference
     description: The CrowdStrike API operations that this module uses.
     link: https://developer.crowdstrike.com/api-reference/collections/prevention-policy
