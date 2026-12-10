@@ -22,9 +22,11 @@
     key: "{{ falcon_install_temp_directory.path }}/{{ item }}"
   changed_when: false
   loop: "{{ falcon_gpg_keys }}"
+  # Check mode does not copy the key files, so there is nothing to import
   when:
     - falcon_gpg_key_check | bool
     - ansible_facts['pkg_mgr'] in rpm_packagers
+    - not ansible_check_mode
 
 - name: CrowdStrike Falcon | Apply maintenance token (if sensor already installed - Linux)
   crowdstrike.falcon.falconctl:
