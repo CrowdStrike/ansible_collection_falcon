@@ -295,11 +295,12 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args imp
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
     check_falconpy_version,
+    check_status as shared_check_status,
+    escape_fql_value,
     handle_return_errors,
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.ml_exclusion_utils import (
     deleted_after_search,
-    escape_fql_value,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -442,14 +443,10 @@ def find_by_value(falcon, module, value):
 
 
 def check_status(module, result, query_result, ok_codes):
-    """Fail on API errors, and on an unexpected status with no errors."""
-    handle_return_errors(module, result, query_result)
-    status_code = query_result["status_code"]
-    if status_code not in ok_codes:
-        module.fail_json(
-            msg=f"Unexpected status {status_code} while managing the ML exclusion",
-            **result,
-        )
+    """Fail on an unexpected status, and on API errors in a success."""
+    action = "managing the ML exclusion"
+    shared_check_status(module, result, query_result, action, ok_statuses=ok_codes)
+    handle_return_errors(module, result, query_result, action)
 
 
 def diff_view(item):

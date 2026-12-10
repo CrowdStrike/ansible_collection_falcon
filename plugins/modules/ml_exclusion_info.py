@@ -241,12 +241,12 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args imp
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
     check_falconpy_version,
-    get_paginated_results_info,
-    handle_return_errors,
+    check_status,
+    escape_fql_value,
+    fetch_all_pages,
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.ml_exclusion_utils import (
     deleted_after_search,
-    escape_fql_value,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -315,14 +315,7 @@ def build_filter(module):
 
 def fail_unexpected_status(module, query_result, result):
     """Fail on a non-200 status, also when the API gives no errors."""
-    status_code = query_result["status_code"]
-    if status_code != 200:
-        handle_return_errors(module, result, query_result)
-        # handle_return_errors does not fail when errors is empty or null.
-        module.fail_json(
-            msg=f"Unexpected status {status_code} while getting ML exclusions",
-            **result,
-        )
+    check_status(module, result, query_result, "getting ML exclusions", ok_statuses=(200,))
 
 
 def get_by_ids(falcon, module, ids, result):
@@ -364,14 +357,11 @@ def search(falcon, module, result):
     if module.params["sort"]:
         args["sort"] = module.params["sort"]
 
-    def query(**kwargs):
-        query_result = falcon.query_exclusions(**kwargs)
-        # The helper fails only when errors is not empty.
-        fail_unexpected_status(module, query_result, dict(changed=False, ml_exclusions=[]))
-        return query_result
-
-    id_result = get_paginated_results_info(module, args, MAX_LIMIT, query, "ids")
-    ids = id_result["ids"]
+    # A 429 or a 5xx on a page is retried first, then the module fails.
+    ids, dummy = fetch_all_pages(
+        module, result, falcon.query_exclusions, args, MAX_LIMIT,
+        action="getting ML exclusions", id_key=None, first_offset=None,
+    )
 
     # The get call keeps the order of the IDs, so the sort of the search stays.
     for start in range(0, len(ids), MAX_LIMIT):

@@ -12,6 +12,7 @@ import copy
 import pytest
 from ansible.module_utils.basic import missing_required_lib
 
+from ansible_collections.crowdstrike.falcon.plugins.module_utils import falconpy_utils
 from ansible_collections.crowdstrike.falcon.plugins.modules import ml_exclusion_info
 
 # The values that record_ml_exclusion() used for its throwaway exclusions.
@@ -53,6 +54,12 @@ def api(falcon_api, fixture):
         )
 
     return make
+
+
+@pytest.fixture
+def clock(fake_clock):
+    """The retries sleep in falconpy_utils; a FakeClock makes them instant."""
+    return fake_clock(falconpy_utils)
 
 
 def search_kwargs(**kwargs):
@@ -490,8 +497,9 @@ def test_search_bad_filter_fails_with_api_message(api, run_module):
     assert service.calls == [("query_exclusions", search_kwargs(filter="value:'"))]
 
 
-def test_search_error_status_with_no_errors_fails(api, fixture, run_module):
-    service = api(query_exclusions=[status_without_errors(fixture, "query_by_value")])
+def test_search_error_status_with_no_errors_fails(api, fixture, run_module, clock):
+    response = status_without_errors(fixture, "query_by_value")
+    service = api(query_exclusions=[response] * (1 + falconpy_utils.SERVER_ERROR_RETRIES))
 
     result = run_module(ml_exclusion_info, {"value": VALUE_A})
 
@@ -499,7 +507,25 @@ def test_search_error_status_with_no_errors_fails(api, fixture, run_module):
     assert result["msg"] == "Unexpected status 500 while getting ML exclusions"
     assert result["errors"] == []
     assert result["ml_exclusions"] == []
-    assert service.calls == [("query_exclusions", search_kwargs(filter="value:'%s'" % VALUE_A))]
+    # The search is retried after a 5xx, then the module fails.
+    assert service.calls == [
+        ("query_exclusions", search_kwargs(filter="value:'%s'" % VALUE_A))
+    ] * (1 + falconpy_utils.SERVER_ERROR_RETRIES)
+    assert not service.called("get_exclusions")
+
+
+def test_search_429_is_retried(api, fixture, run_module, clock):
+    response = status_without_errors(fixture, "query_by_value", status=429)
+    response["body"]["errors"] = [{"code": 429, "message": "API rate limit exceeded."}]
+    response["headers"] = {}
+    service = api(query_exclusions=[response, "query_by_value"], get_exclusions=["get_one"])
+
+    result = run_module(ml_exclusion_info, {"value": VALUE_A})
+
+    assert not result.get("failed"), result.get("msg")
+    assert ids_of(result) == [A_ID]
+    assert len(service.called("query_exclusions")) == 2
+    assert clock.sleeps == [falconpy_utils.RATE_LIMIT_DEFAULT_WAIT]
 
 
 def test_search_get_error_status_with_no_errors_fails(api, fixture, run_module):
