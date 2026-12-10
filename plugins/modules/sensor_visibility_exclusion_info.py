@@ -238,18 +238,10 @@ sensor_visibility_exclusions:
 import traceback
 
 from ansible.module_utils.basic import AnsibleModule, missing_required_lib
-from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args import (
-    falconpy_arg_spec,
-)
-from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
-    authenticate,
-    check_falconpy_version,
-    get_paginated_results_info,
-    handle_return_errors,
-)
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.exclusion_utils import (
-    deleted_after_search,
-    escape_fql_value,
+    INFO_MUTUALLY_EXCLUSIVE,
+    execute_info,
+    info_argspec,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -261,149 +253,13 @@ except ImportError:
     HAS_FALCONPY = False
     FALCONPY_IMPORT_ERROR = traceback.format_exc()
 
-# The search returns nothing, with no error, above 500. Also used as the
-# number of IDs in each get call.
-MAX_LIMIT = 500
-
-SORT_CHOICES = [
-    "value.asc",
-    "value.desc",
-    "created_on.asc",
-    "created_on.desc",
-    "last_modified.asc",
-    "last_modified.desc",
-]
-
-SENSOR_VISIBILITY_EXCLUSION_INFO_ARGS = {
-    "ids": {"type": "list", "elements": "str", "required": False},
-    "value": {"type": "str", "required": False},
-    "filter": {"type": "str", "required": False},
-    "sort": {"type": "str", "choices": SORT_CHOICES, "required": False},
-}
-
-
-def argspec():
-    """Define the module's argument spec."""
-    args = falconpy_arg_spec()
-    args.update(SENSOR_VISIBILITY_EXCLUSION_INFO_ARGS)
-
-    return args
-
-
-def validate_params(module):
-    """Validate module parameters before any API call."""
-    ids = module.params["ids"]
-    if ids is not None and any(not object_id.strip() for object_id in ids):
-        module.fail_json(msg="Parameter 'ids' must not contain an empty ID")
-
-    if module.params["value"] is not None and not module.params["value"]:
-        module.fail_json(msg="Parameter 'value' must not be empty")
-
-
-def build_filter(module):
-    """Build the FQL filter from the value and filter options."""
-    value = module.params["value"]
-    user_filter = module.params["filter"]
-
-    if value is None:
-        return user_filter
-
-    value_filter = f"value:'{escape_fql_value(value)}'"
-    if user_filter:
-        # The parentheses keep a "," (OR) in the user filter under the "+" (AND).
-        return f"{value_filter}+({user_filter})"
-
-    return value_filter
-
-
-def fail_unexpected_status(module, query_result, result):
-    """Fail on a non-200 status, also when the API gives no errors."""
-    status_code = query_result["status_code"]
-    if status_code != 200:
-        handle_return_errors(module, result, query_result)
-        # handle_return_errors does not fail when errors is empty or null.
-        module.fail_json(
-            msg=f"Unexpected status {status_code} while getting sensor visibility exclusions",
-            **result,
-        )
-
-
-def get_by_ids(falcon, module, ids, result):
-    """Get sensor visibility exclusions by ID into result, and fail when an ID does not exist."""
-    errors = []
-    missing = []
-
-    for start in range(0, len(ids), MAX_LIMIT):
-        query_result = falcon.get_exclusions(ids=ids[start:start + MAX_LIMIT])
-        body = query_result["body"]
-        # A missing ID gives 404, and the exclusions that exist are in resources.
-        result["sensor_visibility_exclusions"].extend(body.get("resources") or [])
-
-        chunk_errors = body.get("errors") or []
-        chunk_missing = [
-            err.get("id") for err in chunk_errors if err.get("code") == 404 and err.get("id")
-        ]
-        if chunk_missing:
-            errors.extend(chunk_errors)
-            missing.extend(chunk_missing)
-            continue
-
-        fail_unexpected_status(module, query_result, result)
-
-    if missing:
-        result["errors"] = errors
-        module.fail_json(
-            msg=f"Sensor visibility exclusion not found: {', '.join(missing)}",
-            **result,
-        )
-
-
-def search(falcon, module, result):
-    """Search for sensor visibility exclusions, read every page, then get the objects into result."""
-    args = {}
-    fql = build_filter(module)
-    if fql:
-        args["filter"] = fql
-    if module.params["sort"]:
-        args["sort"] = module.params["sort"]
-
-    def query(**kwargs):
-        query_result = falcon.query_exclusions(**kwargs)
-        # The helper fails only when errors is not empty.
-        fail_unexpected_status(module, query_result, dict(changed=False, sensor_visibility_exclusions=[]))
-        return query_result
-
-    id_result = get_paginated_results_info(module, args, MAX_LIMIT, query, "ids")
-    ids = id_result["ids"]
-
-    # The get call keeps the order of the IDs, so the sort of the search stays.
-    for start in range(0, len(ids), MAX_LIMIT):
-        query_result = falcon.get_exclusions(ids=ids[start:start + MAX_LIMIT])
-        body = query_result["body"]
-        # An exclusion deleted after the search gives 404 with its ID, and
-        # the others in resources. Keep the others.
-        if not deleted_after_search(query_result):
-            fail_unexpected_status(module, query_result, result)
-        result["sensor_visibility_exclusions"].extend(body.get("resources") or [])
-
-    value = module.params["value"]
-    if value is not None:
-        # The value filter is exact already; keep only exact values as a guard.
-        result["sensor_visibility_exclusions"] = [
-            item for item in result["sensor_visibility_exclusions"] if item.get("value") == value
-        ]
-
 
 def main():
     """Entry point for module execution."""
     module = AnsibleModule(
-        argument_spec=argspec(),
+        argument_spec=info_argspec(),
         supports_check_mode=True,
-        mutually_exclusive=[
-            ("ids", "value"),
-            ("ids", "filter"),
-            ("ids", "sort"),
-        ],
+        mutually_exclusive=INFO_MUTUALLY_EXCLUSIVE,
     )
 
     if not HAS_FALCONPY:
@@ -411,38 +267,7 @@ def main():
             msg=missing_required_lib("falconpy"), exception=FALCONPY_IMPORT_ERROR
         )
 
-    check_falconpy_version(module)
-    validate_params(module)
-
-    result = dict(
-        changed=False,
-        sensor_visibility_exclusions=[],
-    )
-
-    ids = module.params["ids"]
-    # An empty list from a playbook means "no IDs", not "all exclusions".
-    # Exit before authenticate(), so that it makes no token request.
-    if ids is not None and not ids:
-        module.exit_json(**result)
-
-    falcon = authenticate(module, SensorVisibilityExclusions)
-
-    try:
-        if ids is not None:
-            # The API IDs are lower case, and repeated IDs come back repeated,
-            # so send each ID once, stripped, in lower case and in order.
-            get_by_ids(falcon, module, list(dict.fromkeys(i.strip().lower() for i in ids)), result)
-        else:
-            search(falcon, module, result)
-
-    except Exception as e:
-        # result has the exclusions that were found before the error.
-        module.fail_json(
-            msg=f"An error occurred while getting sensor visibility exclusions: {str(e)}",
-            **result,
-        )
-
-    module.exit_json(**result)
+    execute_info(module, "sensor visibility exclusion", "sensor visibility exclusions", SensorVisibilityExclusions)
 
 
 if __name__ == "__main__":

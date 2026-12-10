@@ -289,23 +289,10 @@ sensor_visibility_exclusion:
 import traceback
 
 from ansible.module_utils.basic import AnsibleModule, missing_required_lib
-from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args import (
-    falconpy_arg_spec,
-)
-from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
-    authenticate,
-    check_falconpy_version,
-    handle_return_errors,
-)
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.exclusion_utils import (
-    GLOBAL_GROUP,
-    current_host_groups,
-    deleted_after_search,
-    escape_fql_value,
-    gone_before_delete,
-    groups_body,
-    resolve_groups,
-    validate_host_groups,
+    ExclusionKind,
+    argspec,
+    execute,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -317,254 +304,52 @@ except ImportError:
     HAS_FALCONPY = False
     FALCONPY_IMPORT_ERROR = traceback.format_exc()
 
-# The search returns nothing, with no error, above 500.
-SEARCH_LIMIT = 500
-
-CREATE_GROUPS_MSG = "Creating a sensor visibility exclusion needs 'host_groups' or 'apply_globally: true'"
-
 SV_EXCLUSION_ARGS = {
-    "state": {"type": "str", "choices": ["present", "absent"], "default": "present"},
-    "value": {"type": "str", "required": False},
-    "sensor_visibility_exclusion_id": {"type": "str", "required": False},
-    "host_groups": {"type": "list", "elements": "str", "required": False},
-    "purge_host_groups": {"type": "bool", "default": False},
-    "apply_globally": {"type": "bool", "required": False},
     "is_descendant_process": {"type": "bool", "required": False},
-    "comment": {"type": "str", "required": False},
 }
 
 
-def argspec():
-    """Define the module's argument spec."""
-    args = falconpy_arg_spec()
-    args.update(SV_EXCLUSION_ARGS)
-
-    return args
+def validate(module):  # pylint: disable=unused-argument
+    """Accept every is_descendant_process value: it is a bool."""
 
 
-def validate_params(module):
-    """Validate the arguments that need no API call."""
-    params = module.params
-
-    if params["value"] is not None and not params["value"].strip():
-        module.fail_json(msg="Parameter 'value' must not be empty")
-
-    object_id = params["sensor_visibility_exclusion_id"]
-    if object_id is not None and not object_id.strip():
-        module.fail_json(msg="Parameter 'sensor_visibility_exclusion_id' must not be empty")
-
-    # A delete does not use the other options, so do not refuse their values.
-    if params["state"] == "absent":
-        return
-
-    validate_host_groups(module)
-
-
-def get_by_id(falcon, module, object_id):
-    """Return the exclusion with this ID, or None when the API returns 404."""
-    query_result = falcon.get_exclusions(ids=[object_id])
-    if query_result["status_code"] == 404:
-        return None
-    check_status(module, {"changed": False}, query_result, (200,))
-    # Use only the exclusion with this ID; a delete must not get another one.
-    for item in query_result["body"].get("resources") or []:
-        if (item.get("id") or "").lower() == object_id:
-            return item
-    return None
-
-
-def find_by_value(falcon, module, value):
-    """Return the exclusion with exactly this value, or None."""
-    query_result = falcon.query_exclusions(
-        filter=f"value:'{escape_fql_value(value)}'", limit=SEARCH_LIMIT
-    )
-    check_status(module, {"changed": False}, query_result, (200,))
-    ids = query_result["body"].get("resources") or []
-    if not ids:
-        return None
-
-    get_result = falcon.get_exclusions(ids=ids)
-    # An exclusion deleted after the search gives 404 with its ID, and the
-    # others in resources. Keep the others.
-    if not deleted_after_search(get_result):
-        check_status(module, {"changed": False}, get_result, (200,))
-    # The value filter is exact already; keep only exact values as a guard.
-    matches = [
-        item
-        for item in get_result["body"].get("resources") or []
-        if item.get("value") == value
-    ]
-    if len(matches) > 1:
-        module.fail_json(
-            msg=f"More than one sensor visibility exclusion has the value {value}",
-            changed=False,
-        )
-
-    return matches[0] if matches else None
-
-
-def check_status(module, result, query_result, ok_codes):
-    """Fail on API errors, and on an unexpected status with no errors."""
-    handle_return_errors(module, result, query_result)
-    status_code = query_result["status_code"]
-    if status_code not in ok_codes:
-        module.fail_json(
-            msg=f"Unexpected status {status_code} while managing the sensor visibility exclusion",
-            **result,
-        )
-
-
-def diff_view(item):
-    """Return the compared fields of an exclusion for the diff."""
-    if not item:
-        return {}
-    return {
-        "value": item.get("value"),
-        "host_groups": sorted(current_host_groups(item)),
-        "applied_globally": bool(item.get("applied_globally")),
-        # The API omits the key when it is false or was never set.
-        "is_descendant_process": bool(item.get("is_descendant_process")),
-    }
+def create_fields(module):
+    """Return the is_descendant_process field of the create body."""
+    # The API stores false and not set the same way, so send only true.
+    if module.params["is_descendant_process"]:
+        return {"is_descendant_process": True}
+    return {}
 
 
 def changed_fields(module, current):
-    """Return the update body fields that differ from the current exclusion."""
-    params = module.params
-    changes = {}
-
-    if (
-        params["sensor_visibility_exclusion_id"]
-        and params["value"] is not None
-        and params["value"] != current.get("value")
-    ):
-        changes["value"] = params["value"]
-
-    descendant = params["is_descendant_process"]
+    """Return is_descendant_process when it differs from the current exclusion."""
+    descendant = module.params["is_descendant_process"]
     if descendant is not None and descendant != bool(current.get("is_descendant_process")):
-        changes["is_descendant_process"] = descendant
-
-    groups = resolve_groups(module, current, CREATE_GROUPS_MSG)
-    if groups is not None:
-        is_global, group_ids = groups
-        current_global = bool(current.get("applied_globally"))
-        if is_global != current_global or (
-            not is_global and set(group_ids) != set(current_host_groups(current))
-        ):
-            # The API replaces the whole list, so send the full wanted list.
-            changes["groups"] = groups_body(is_global, group_ids)
-
-    return changes
+        return {"is_descendant_process": descendant}
+    return {}
 
 
-def predicted_view(current, changes):
-    """Return the diff view of the exclusion after the changes."""
-    after = diff_view(current)
-    if "value" in changes:
-        after["value"] = changes["value"]
-    if "is_descendant_process" in changes:
-        after["is_descendant_process"] = changes["is_descendant_process"]
-    if "groups" in changes:
-        is_global = changes["groups"] == [GLOBAL_GROUP]
-        after["applied_globally"] = is_global
-        after["host_groups"] = [] if is_global else sorted(changes["groups"])
-    return after
+def diff_fields(item):
+    """Return is_descendant_process for the diff."""
+    # The API omits the key when it is false or was never set.
+    return {"is_descendant_process": bool(item.get("is_descendant_process"))}
 
 
-def write(module, result, method, ok_codes, **kwargs):
-    """Send a write call; every failure from here on reports changed=true."""
-    # main() reads result["changed"] on an exception: a write that raised can
-    # still have reached the API.
-    result["changed"] = True
-    write_result = method(**kwargs)
-    check_status(module, result, write_result, ok_codes)
-    return write_result
-
-
-def handle_create(falcon, module, result):
-    """Create the exclusion."""
-    params = module.params
-    is_global, group_ids = resolve_groups(module, None, CREATE_GROUPS_MSG)
-    body = {
-        "value": params["value"],
-        "groups": groups_body(is_global, group_ids),
-    }
-    # The API stores false and not set the same way, so send only true.
-    if params["is_descendant_process"]:
-        body["is_descendant_process"] = True
-    if params["comment"] is not None:
-        body["comment"] = params["comment"]
-
-    after = {
-        "value": body["value"],
-        "applied_globally": is_global,
-        "groups": [{"id": group_id} for group_id in group_ids],
-    }
-    if params["is_descendant_process"]:
-        after["is_descendant_process"] = True
-    result["changed"] = True
-    result["diff"] = {"before": {}, "after": diff_view(after)}
-    if module.check_mode:
-        result["sensor_visibility_exclusion"] = after
-        return
-
-    create_result = write(module, result, falcon.create_exclusions, (200, 201), body=body)
-    result["sensor_visibility_exclusion"] = (create_result["body"].get("resources") or [None])[0]
-
-
-def handle_present(falcon, module, result, current):
-    """Create the exclusion, or update the values that differ."""
-    if current is None:
-        handle_create(falcon, module, result)
-        return
-
-    changes = changed_fields(module, current)
-    result["sensor_visibility_exclusion"] = current
-    if not changes:
-        return
-
-    result["changed"] = True
-    result["diff"] = {
-        "before": diff_view(current),
-        "after": predicted_view(current, changes),
-    }
-    if module.check_mode:
-        return
-
-    body = dict(id=current["id"], **changes)
-    if module.params["comment"] is not None:
-        body["comment"] = module.params["comment"]
-    update_result = write(module, result, falcon.update_exclusions, (200,), body=body)
-    result["sensor_visibility_exclusion"] = (update_result["body"].get("resources") or [None])[0]
-
-
-def handle_absent(falcon, module, result, current):
-    """Delete the exclusion when it exists."""
-    if current is None:
-        return
-
-    result["changed"] = True
-    result["diff"] = {"before": diff_view(current), "after": {}}
-    if module.check_mode:
-        return
-
-    kwargs = {"ids": [current["id"]]}
-    if module.params["comment"] is not None:
-        kwargs["comment"] = module.params["comment"]
-    result["changed"] = True
-    delete_result = falcon.delete_exclusions(**kwargs)
-    if gone_before_delete(delete_result):
-        # Another run, or the deletion of its last host group, deleted the
-        # exclusion after the read. It is absent, so this run changed nothing.
-        result["changed"] = False
-        result.pop("diff", None)
-        return
-    check_status(module, result, delete_result, (200,))
+KIND = ExclusionKind(
+    "sensor visibility exclusion",
+    "a sensor visibility exclusion",
+    "sensor_visibility_exclusion_id",
+    validate=validate,
+    create_fields=create_fields,
+    changed_fields=changed_fields,
+    diff_fields=diff_fields,
+)
 
 
 def main():
     """Entry point for module execution."""
     module = AnsibleModule(
-        argument_spec=argspec(),
+        argument_spec=argspec(KIND, SV_EXCLUSION_ARGS),
         supports_check_mode=True,
         required_one_of=[("value", "sensor_visibility_exclusion_id")],
     )
@@ -574,39 +359,7 @@ def main():
             msg=missing_required_lib("falconpy"), exception=FALCONPY_IMPORT_ERROR
         )
 
-    check_falconpy_version(module)
-    validate_params(module)
-
-    result = dict(changed=False)
-    falcon = authenticate(module, SensorVisibilityExclusions)
-
-    try:
-        object_id = module.params["sensor_visibility_exclusion_id"]
-        if object_id:
-            object_id = object_id.strip().lower()
-            current = get_by_id(falcon, module, object_id)
-            if current is None and module.params["state"] == "present":
-                module.fail_json(
-                    msg=f"Sensor visibility exclusion not found: {object_id}", **result
-                )
-        else:
-            current = find_by_value(falcon, module, module.params["value"])
-
-        if module.params["state"] == "present":
-            handle_present(falcon, module, result, current)
-        else:
-            handle_absent(falcon, module, result, current)
-
-    except Exception as e:
-        # result["changed"] is true once write() sent a call.
-        module.fail_json(
-            msg=f"An error occurred while managing the sensor visibility exclusion: {str(e)}",
-            **result,
-        )
-
-    if not module._diff:  # pylint: disable=protected-access
-        result.pop("diff", None)
-    module.exit_json(**result)
+    execute(module, KIND, SensorVisibilityExclusions)
 
 
 if __name__ == "__main__":
