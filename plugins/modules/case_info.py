@@ -25,6 +25,7 @@ options:
   case_ids:
     description:
       - The IDs of the cases to get.
+      - The IDs are compared without regard to case. Each ID is sent once.
       - An ID that does not exist is left out of the result.
       - An empty list returns no cases.
       - The cases are returned in the order of the IDs.
@@ -342,6 +343,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     authenticate,
     check_falconpy_version,
     handle_return_errors,
+    normalize_id_params,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -455,6 +457,7 @@ def main():
         )
 
     check_falconpy_version(module, minimum_version=MINIMUM_FALCONPY_VERSION)
+    normalize_id_params(module, "case_ids")
     validate_params(module)
 
     result = dict(
@@ -473,8 +476,6 @@ def main():
     try:
         if ids is None:
             ids = search_ids(falcon, module)
-        else:
-            ids = list(dict.fromkeys(ids))
 
         if ids:
             result = get_by_ids(falcon, module, ids)

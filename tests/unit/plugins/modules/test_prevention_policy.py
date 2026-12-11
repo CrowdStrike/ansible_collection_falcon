@@ -754,3 +754,18 @@ def test_absent_ignores_host_groups(group_api, run_module):
     assert built == ["PreventionPolicy"]
     assert groups.calls == []
     assert policy.calls == [get_call(), ("delete_policies", {"ids": [POLICY_ID]})]
+
+
+def test_host_group_ids_with_spaces_and_repeats_are_sent_once(group_api, run_module):
+    policy, groups, built = group_api(
+        host_group=["hg_get_found"],
+        query_combined_policies=["query_by_exact_name"],
+        perform_policies_action=["add_groups"],
+        get_policies=["get_with_groups"],
+    )
+
+    result = run_module(prevention_policy, by_name(host_groups=[" %s " % GROUP_2, GROUP_1, GROUP_2]))
+
+    assert result["changed"] is True
+    assert groups.calls == [hg_call(GROUP_1, GROUP_2)]
+    assert policy.calls == [search_call(), group_action_call("add", GROUP_1, GROUP_2), get_call()]

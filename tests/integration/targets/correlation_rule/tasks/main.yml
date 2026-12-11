@@ -98,6 +98,19 @@
           - info_by_id.meta.pagination.total == 1
         fail_msg: "Info lookup by ID returned unexpected data"
 
+    - name: "READ | Get the rule by ID in upper case, with spaces and repeated"
+      crowdstrike.falcon.correlation_rule_info:
+        rule_ids:
+          - " {{ rule_id | upper }} "
+          - "{{ rule_id }}"
+      register: info_by_id_upper
+
+    - name: "READ | Verify the upper-case ID found the rule once"
+      ansible.builtin.assert:
+        that:
+          - info_by_id_upper.correlation_rules | map(attribute='id') | list == [rule_id]
+        fail_msg: "The upper-case rule ID did not find the rule once"
+
     - name: "READ | Search rules by name filter"
       crowdstrike.falcon.correlation_rule_info:
         filter: "name:'{{ test_rule_name }}'"

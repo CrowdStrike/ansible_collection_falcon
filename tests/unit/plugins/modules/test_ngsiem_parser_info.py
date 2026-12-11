@@ -148,3 +148,13 @@ def test_invalid_arguments_fail(api, run_module, args, message):
     assert result["failed"] is True
     assert message in result["msg"]
     assert service.calls == []
+
+
+def test_parser_ids_are_sent_in_lower_case_without_spaces_and_once(api, run_module):
+    service = api(get_parser=["parser_get_after_update"])
+    upper = "ABCDEF1234567890ABCDEF1234567890:1.0.0"
+
+    result = run_module(ngsiem_parser_info, {"parser_ids": [" %s " % upper, upper.lower()]})
+
+    assert service.called("get_parser") == [{"ids": upper.lower(), "repository": "parsers-repository"}]
+    assert result["meta"]["pagination"]["total"] == 1

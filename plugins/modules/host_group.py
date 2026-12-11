@@ -45,6 +45,7 @@ options:
   group_id:
     description:
       - The ID of an existing host group.
+      - The ID is compared without regard to case.
       - Can be used with I(state=absent) for deletion by ID.
       - If provided with I(state=present), the module will update the existing group.
       - "B(Note): Either I(name) or I(group_id) is required for I(state=absent)."
@@ -359,6 +360,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     find_by_exact_name,
     get_one_by_id,
     handle_return_errors,
+    normalize_id_params,
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.diff_utils import (
     diff_view,
@@ -612,6 +614,7 @@ def main():
         )
 
     check_falconpy_version(module)
+    normalize_id_params(module, "group_id")
     validate_params(module)
 
     state = module.params["state"]

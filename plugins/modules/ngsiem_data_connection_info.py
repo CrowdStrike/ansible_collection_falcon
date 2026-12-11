@@ -27,6 +27,7 @@ options:
   connection_ids:
     description:
       - A list of data connection IDs to get information about.
+      - The IDs are compared without regard to case. Each ID is sent once.
       - If not provided, connections will be returned based on filter and pagination settings.
       - Cannot be used together with I(filter) or I(name).
     type: list
@@ -223,10 +224,11 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args imp
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
-    check_falconpy_version,
     call_with_retries,
+    check_falconpy_version,
     escape_fql_value,
     handle_return_errors,
+    normalize_id_params,
     search_info,
     text_before_special,
 )
@@ -350,6 +352,7 @@ def main():
         )
 
     check_falconpy_version(module, minimum_version=MINIMUM_FALCONPY_VERSION)
+    normalize_id_params(module, "connection_ids")
     validate_params(module)
 
     start_time = time.time()

@@ -33,6 +33,7 @@ options:
   parser_ids:
     description:
       - A list of parser IDs to get information about.
+      - The IDs are compared without regard to case. Each ID is sent once.
       - Parser IDs are version-suffixed (e.g. C(abc123:1.0.0)).
       - When provided, I(name), I(parser_type), and I(update_available) filters
         are ignored.
@@ -251,6 +252,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     authenticate,
     check_falconpy_version,
     get_one_by_id,
+    normalize_id_params,
     search_info,
 )
 
@@ -358,6 +360,7 @@ def main():
         )
 
     check_falconpy_version(module, minimum_version=MINIMUM_FALCONPY_VERSION)
+    normalize_id_params(module, "parser_ids")
     validate_params(module)
 
     start_time = time.time()

@@ -27,6 +27,7 @@ options:
   rule_ids:
     description:
       - A list of correlation rule IDs to get information about.
+      - The IDs are compared without regard to case. Each ID is sent once.
       - If not provided, rules will be returned based on filter and pagination settings.
       - Cannot be used together with I(filter) or I(name).
     type: list
@@ -248,6 +249,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     check_falconpy_version,
     escape_fql_value,
     handle_return_errors,
+    normalize_id_params,
     search_info,
 )
 
@@ -354,6 +356,7 @@ def main():
         )
 
     check_falconpy_version(module)
+    normalize_id_params(module, "rule_ids")
     validate_params(module)
 
     start_time = time.time()

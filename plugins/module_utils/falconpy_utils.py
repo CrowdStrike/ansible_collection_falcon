@@ -7,6 +7,7 @@
 
 from __future__ import absolute_import, division, print_function
 
+import re
 import time
 
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.version import (
@@ -169,6 +170,46 @@ def check_status(module, result, api_result, action, ok_statuses=(200, 201)):
     handle_return_errors(module, result, api_result, action)
     # A 2xx status that the caller does not expect, with no errors.
     module.fail_json(msg=f"Unexpected status {status_code} while {action}", **result)
+
+
+# A 32-character hex ID, also with a parser version (":1.0.0") after it,
+# or a UUID (case IDs).
+HEX_ID = re.compile(
+    r"^([0-9a-fA-F]{32}(:[0-9.]+)?|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$"
+)
+
+
+def normalize_id(value):
+    """Return an object ID as the API stores it: stripped, and lowercase when it is hex.
+
+    The APIs store hex IDs and UUIDs in lower case. Most of them do not find
+    the upper-case form (404), or a module compares the ID in Python. Any
+    other value keeps its case. None stays None.
+    """
+    if value is None:
+        return None
+    value = value.strip()
+    return value.lower() if HEX_ID.match(value) else value
+
+
+def normalize_id_params(module, *names):
+    """Normalize the ID options in module.params, before any other use.
+
+    A str option gets normalize_id and a list option gets normalize_ids.
+    """
+    for name in names:
+        value = module.params.get(name)
+        if isinstance(value, list):
+            module.params[name] = normalize_ids(value)
+        else:
+            module.params[name] = normalize_id(value)
+
+
+def normalize_ids(values):
+    """Return each ID once, in order, with normalize_id applied. None stays None."""
+    if values is None:
+        return None
+    return list(dict.fromkeys(normalize_id(value) for value in values))
 
 
 def escape_fql_value(value):

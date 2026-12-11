@@ -366,6 +366,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     authenticate,
     check_falconpy_version,
     check_status,
+    normalize_id_params,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -677,6 +678,7 @@ def main():
         )
 
     check_falconpy_version(module, minimum_version=MINIMUM_FALCONPY_VERSION)
+    normalize_id_params(module, "case_id")
     validate_params(module)
 
     result = dict(changed=False)

@@ -269,6 +269,28 @@
           - info_by_id.meta.pagination.total == 1
         fail_msg: "Info lookup by ID returned unexpected data"
 
+    # The API returns 400 for a repeated ID and 404 for an upper-case ID.
+    - name: "READ | Get the connection by ID in upper case, with spaces and repeated"
+      crowdstrike.falcon.ngsiem_data_connection_info:
+        connection_ids:
+          - " {{ connection_id | upper }} "
+          - "{{ connection_id }}"
+      register: info_by_id_upper
+
+    - name: "READ | Find the connection by its upper-case ID"
+      crowdstrike.falcon.ngsiem_data_connection:
+        connection_id: "{{ connection_id | upper }}"
+      check_mode: true
+      register: state_by_id_upper
+
+    - name: "READ | Verify the upper-case ID found the connection"
+      ansible.builtin.assert:
+        that:
+          - info_by_id_upper.data_connections | map(attribute='id') | list == [connection_id]
+          - state_by_id_upper is not changed
+          - state_by_id_upper.data_connection.id == connection_id
+        fail_msg: "The upper-case connection ID did not find the connection"
+
     - name: "READ | Search connections by name filter"
       crowdstrike.falcon.ngsiem_data_connection_info:
         filter: "name:'{{ test_connection_name }}'"

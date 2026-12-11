@@ -178,6 +178,19 @@
           - hg_update_id_again is not changed
         fail_msg: "Updating the description by ID failed or was not idempotent"
 
+    - name: "UPDATE | Run the update by ID again, in upper case with spaces"
+      crowdstrike.falcon.host_group:
+        group_id: " {{ hg_static_id | upper }} "
+        description: "Ansible integration test - by ID"
+      register: hg_update_id_upper
+
+    - name: "UPDATE | Verify the upper-case ID found the group"
+      ansible.builtin.assert:
+        that:
+          - hg_update_id_upper is not changed
+          - hg_update_id_upper.host_group.id == hg_static_id
+        fail_msg: "The upper-case group ID did not find the group"
+
     - name: "UPDATE | Update the dynamic group rule"
       crowdstrike.falcon.host_group:
         name: "{{ hg_dynamic_name }}"
@@ -233,11 +246,12 @@
     # Phase 5: READ - host_group_info
     # =====================================================================
 
-    - name: "READ | Get groups by ID"
+    - name: "READ | Get groups by ID, one in upper case and one repeated"
       crowdstrike.falcon.host_group_info:
         group_ids:
-          - "{{ hg_static_id }}"
+          - "{{ hg_static_id | upper }}"
           - "{{ hg_dynamic.host_group.id }}"
+          - "{{ hg_static_id }}"
       register: hg_info_ids
 
     - name: "READ | Verify the groups by ID"

@@ -222,6 +222,19 @@
         enabled: true
       register: sup_enable_again
 
+    - name: "ENABLE | Enable it again, by the upper-case ID with spaces"
+      crowdstrike.falcon.sensor_update_policy:
+        policy_id: " {{ sup_id | upper }} "
+        enabled: true
+      register: sup_enable_upper
+
+    - name: "ENABLE | Verify the upper-case ID found the policy"
+      ansible.builtin.assert:
+        that:
+          - sup_enable_upper is not changed
+          - sup_enable_upper.sensor_update_policy.id == sup_id
+        fail_msg: "The upper-case policy ID did not find the policy"
+
     - name: "ENABLE | Disable the policy"
       crowdstrike.falcon.sensor_update_policy:
         policy_id: "{{ sup_id }}"

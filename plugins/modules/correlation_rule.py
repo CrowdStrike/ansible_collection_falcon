@@ -41,6 +41,7 @@ options:
   rule_id:
     description:
       - The ID of an existing correlation rule.
+      - The ID is compared without regard to case.
       - Preferred for identifying existing rules during update or delete operations.
       - If provided with I(state=present), the module will update the existing rule.
       - If provided with I(state=absent), the module will delete the rule by ID.
@@ -347,6 +348,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     find_by_exact_name,
     get_one_by_id,
     handle_return_errors,
+    normalize_id_params,
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.diff_utils import (
     diff_view,
@@ -583,6 +585,7 @@ def main():
         )
 
     check_falconpy_version(module)
+    normalize_id_params(module, "rule_id")
     validate_params(module)
 
     state = module.params["state"]
