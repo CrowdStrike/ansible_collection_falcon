@@ -890,7 +890,8 @@ def test_absent_global_by_id(api, fixture, run_module):
 
 
 @pytest.mark.parametrize("args", [{"host_groups": []}, {"host_groups": ["all"]}, {"apply_globally": True,
-                                                                                  "host_groups": [HG]}])
+                                                                                  "host_groups": [HG]},
+                                  {"parent_ifn_regex": "x"}, {"name": "!!!"}])
 def test_absent_ignores_create_options(api, run_module, args):
     service = api(get_ss_exclusion_rules_v2=["get_missing"])
 
@@ -1002,16 +1003,20 @@ def test_absent_not_found(api, run_module):
             {"name": CRUD_NAME, "host_groups": [HG], "apply_globally": True},
             "Parameters 'apply_globally: true' and 'host_groups' are mutually exclusive",
         ),
-        (dict(BASE, name="it's", host_groups=[HG]), "Parameter 'name' must not contain these characters: ' \\"),
-        (dict(BASE, name="a\\b", host_groups=[HG]), "Parameter 'name' must not contain these characters: ' \\"),
-        ({"ioa_exclusion_id": CRUD_ID, "name": "it's"}, "Parameter 'name' must not contain these characters: ' \\"),
-        ({"ioa_exclusion_id": CRUD_ID, "name": "a\\b"}, "Parameter 'name' must not contain these characters: ' \\"),
+        (dict(BASE, name="it's", host_groups=[HG]), ioa_exclusion.NAME_MSG),
+        (dict(BASE, name="a\\b", host_groups=[HG]), ioa_exclusion.NAME_MSG),
+        (dict(BASE, name="a/b", host_groups=[HG]), ioa_exclusion.NAME_MSG),
+        (dict(BASE, name="a(b)", host_groups=[HG]), ioa_exclusion.NAME_MSG),
+        (dict(BASE, name="!!!", host_groups=[HG]), ioa_exclusion.NAME_MSG),
+        ({"ioa_exclusion_id": CRUD_ID, "name": "it's"}, ioa_exclusion.NAME_MSG),
+        ({"ioa_exclusion_id": CRUD_ID, "name": "a,b"}, ioa_exclusion.NAME_MSG),
+        ({"ioa_exclusion_id": CRUD_ID, "name": "-_:;.!"}, ioa_exclusion.NAME_MSG),
         ({"state": "absent"}, "one of the following is required: name, ioa_exclusion_id"),
-        (
-            {"name": CRUD_NAME, "parent_ifn_regex": "x"},
-            "parameters are required together: parent_ifn_regex, parent_cl_regex, grandparent_ifn_regex, "
-            "grandparent_cl_regex",
-        ),
+        ({"name": CRUD_NAME, "parent_ifn_regex": "x"}, ioa_exclusion.ANCESTOR_MSG),
+        ({"ioa_exclusion_id": CRUD_ID, "parent_ifn_regex": "x", "parent_cl_regex": "", "grandparent_ifn_regex": "",
+          "grandparent_cl_regex": ""}, ioa_exclusion.ANCESTOR_MSG),
+        ({"ioa_exclusion_id": CRUD_ID, "parent_ifn_regex": "", "parent_cl_regex": "",
+          "grandparent_ifn_regex": ""}, ioa_exclusion.ANCESTOR_MSG),
     ],
 )
 def test_invalid_arguments(api, run_module, args, msg):

@@ -2,14 +2,14 @@
   "body": {
     "errors": [],
     "meta": {
-      "query_time": 0.01910425
+      "query_time": 0.026516227
     },
     "resources": [
       {
         "cl_regex": ".*ansible-unit-fixture-ioae-d1.*",
         "comment": "Fixture exclusion",
         "created_by": "api-client-id:fixture-client-3",
-        "created_on": "2026-12-10T17:23:37.812359589Z",
+        "created_on": "2026-12-11T21:29:36.189853867Z",
         "grandparent_cl_regex": "",
         "grandparent_ifn_regex": "",
         "host_groups": [
@@ -17,7 +17,7 @@
         ],
         "id": "00000000000000000000000000000010",
         "ifn_regex": ".*/tmp/ansible-unit-fixture-ioae/d1",
-        "last_modified": "2026-12-10T17:23:37.812359589Z",
+        "last_modified": "2026-12-11T21:29:36.189853867Z",
         "modified_by": "api-client-id:fixture-client-3",
         "name": "ansible-unit-fixture-ioae-same",
         "parent_cl_regex": "",
@@ -29,7 +29,7 @@
         "cl_regex": ".*ansible-unit-fixture-ioae-d2.*",
         "comment": "Fixture exclusion",
         "created_by": "api-client-id:fixture-client-3",
-        "created_on": "2026-12-10T17:23:41.212137315Z",
+        "created_on": "2026-12-11T21:29:39.642206919Z",
         "grandparent_cl_regex": "",
         "grandparent_ifn_regex": "",
         "host_groups": [
@@ -37,7 +37,7 @@
         ],
         "id": "00000000000000000000000000000011",
         "ifn_regex": ".*/tmp/ansible-unit-fixture-ioae/d2",
-        "last_modified": "2026-12-10T17:23:41.212137315Z",
+        "last_modified": "2026-12-11T21:29:39.642206919Z",
         "modified_by": "api-client-id:fixture-client-3",
         "name": "ansible-unit-fixture-ioae-same",
         "parent_cl_regex": "",

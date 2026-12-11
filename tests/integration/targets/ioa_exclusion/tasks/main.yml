@@ -584,6 +584,19 @@
             | map(attribute='description') | select('equalto', 'Ansible integration test') | list | length == 0
         fail_msg: "The module did not refuse a name that is not unique, or it changed an exclusion"
 
+    # The cleanup uses this search, so show that it finds the exclusions of this run.
+    - name: "DUPLICATE | Search for the exclusions of this run by the prefix"
+      crowdstrike.falcon.ioa_exclusion_info:
+        filter: "name:~'{{ ioae_prefix }}'"
+      register: ioae_prefix_info
+
+    - name: "DUPLICATE | Verify that the prefix search finds both exclusions"
+      ansible.builtin.assert:
+        that:
+          - ioae_dup1.ioa_exclusion.id in (ioae_prefix_info.ioa_exclusions | map(attribute='id'))
+          - ioae_dup2.ioa_exclusion.id in (ioae_prefix_info.ioa_exclusions | map(attribute='id'))
+        fail_msg: "The prefix search of the cleanup does not find the exclusions of this run"
+
     - name: "DUPLICATE | Delete the second exclusion by ID"
       crowdstrike.falcon.ioa_exclusion:
         ioa_exclusion_id: "{{ ioae_dup2.ioa_exclusion.id }}"

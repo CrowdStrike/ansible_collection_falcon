@@ -2,13 +2,13 @@
   "body": {
     "errors": [],
     "meta": {
-      "query_time": 3.171652945
+      "query_time": 3.291808251
     },
     "resources": [
       {
         "cl_regex": ".*ansible-unit-fixture-ioae-s1.*",
         "created_by": "api-client-id:fixture-client-3",
-        "created_on": "2026-12-10T19:06:19.489345655Z",
+        "created_on": "2026-12-11T21:30:46.834355907Z",
         "grandparent_cl_regex": "",
         "grandparent_ifn_regex": "",
         "host_groups": [
@@ -16,7 +16,7 @@
         ],
         "id": "00000000000000000000000000000020",
         "ifn_regex": ".*/tmp/ansible-unit-fixture-ioae/s1",
-        "last_modified": "2026-12-10T19:06:19.489345655Z",
+        "last_modified": "2026-12-11T21:30:46.834355907Z",
         "modified_by": "api-client-id:fixture-client-3",
         "name": "ansible-unit-fixture-ioae-crud-s",
         "parent_cl_regex": "",

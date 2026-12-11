@@ -746,6 +746,8 @@ class _ExclusionsInfo(object):
             self.module, result, self.kind.api.search(self.falcon), args, MAX_LIMIT,
             action=self.action, id_key=None, first_offset=None,
         )
+        # An ID can be on two pages when exclusions change between the reads.
+        ids = list(dict.fromkeys(ids))
 
         # The get call keeps the order of the IDs, so the sort of the search stays.
         for start in range(0, len(ids), MAX_LIMIT):

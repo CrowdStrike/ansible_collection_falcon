@@ -497,6 +497,25 @@ def query_page(fixture, start, end, total):
     return response
 
 
+def test_search_same_id_on_two_pages_is_got_once(api, fixture, run_module):
+    """An ID that moves to the next page between the reads is got once.
+
+    The tenant cannot change exclusions between two pages of one run, so
+    this repeats the last ID of the first recorded page on the second page.
+    """
+    second = query_page(fixture, 3, 6, total=6)
+    second["body"]["meta"]["pagination"]["offset"] = 6
+    service = api(
+        query_ss_exclusions=[query_page(fixture, 0, 4, total=6), second],
+        get_ss_exclusion_rules_v2=["get_sorted_asc"],
+    )
+
+    result = run_module(ioa_exclusion_info, {"filter": MATCH_ALL})
+
+    assert ids_of(result) == ASC_IDS
+    assert service.calls[-1] == get_call(ASC_IDS)
+
+
 def test_search_reads_second_page(api, fixture, run_module):
     service = api(
         query_ss_exclusions=[query_page(fixture, 0, 4, total=6), query_page(fixture, 4, 6, total=6)],

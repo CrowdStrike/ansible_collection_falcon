@@ -2,7 +2,7 @@
   "body": {
     "errors": [],
     "meta": {
-      "query_time": 3.655167251
+      "query_time": 3.05964511
     },
     "resources": [
       {
@@ -10,7 +10,7 @@
         "cl_regex": ".*ansible-unit-fixture-ioae-cr.*",
         "comment": "Fixture rename",
         "created_by": "api-client-id:fixture-client-3",
-        "created_on": "2026-12-10T19:43:22.757745151Z",
+        "created_on": "2026-12-11T21:29:59.329641445Z",
         "description": "",
         "grandparent_cl_regex": "",
         "grandparent_ifn_regex": "",
@@ -19,7 +19,7 @@
         ],
         "id": "00000000000000000000000000000017",
         "ifn_regex": ".*/tmp/ansible-unit-fixture-ioae/cr",
-        "last_modified": "2026-12-10T19:43:51.776081513Z",
+        "last_modified": "2026-12-11T21:30:30.736146404Z",
         "modified_by": "api-client-id:fixture-client-3",
         "name": "ansible-unit-fixture-ioae-crud-r",
         "parent_cl_regex": "",

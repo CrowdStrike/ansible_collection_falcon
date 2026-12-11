@@ -44,7 +44,9 @@ options:
       - When I(ioa_exclusion_id) is set, this is the new name of the exclusion.
       - Required to create an exclusion.
       - "The API allows only letters, digits, spaces and the characters C(- _ : ; . !) in a name.
-        With I(state=present), the module refuses a name that contains C(') or C(\\)."
+        With I(state=present), the module refuses a name with any other character."
+      - With I(state=present), the module also refuses a name with no letter or digit,
+        because the API search cannot find such a name.
       - At least one of I(name) and I(ioa_exclusion_id) is required.
     type: str
   ioa_exclusion_id:
@@ -79,7 +81,8 @@ options:
       - The regular expression for the image file name of the parent process.
       - Set all four of I(parent_ifn_regex), I(parent_cl_regex), I(grandparent_ifn_regex) and
         I(grandparent_cl_regex), or none of them. The API takes all four or none.
-      - Set all four to an empty string to clear them.
+      - Set all four to an empty string to clear them. With I(state=present), the module refuses
+        a set where some values are empty and others are not.
       - When not set, the module does not change them.
     type: str
   parent_cl_regex:
@@ -328,6 +331,7 @@ ioa_exclusion:
       sample: "2026-01-01T00:00:00.000000000Z"
 """
 
+import re
 import traceback
 
 from ansible.module_utils.basic import AnsibleModule, missing_required_lib
@@ -359,7 +363,14 @@ CREATE_REQUIRED = ("name", "pattern_id", "ifn_regex", "cl_regex")
 
 MAIN_REGEX_FIELDS = ("ifn_regex", "cl_regex")
 
-NAME_REFUSED_CHARS = ("'", "\\")
+# The API refuses a name with any other character.
+NAME_PATTERN = re.compile(r"[A-Za-z0-9 _:;.!-]+")
+# The ~ search finds a name only by its words, so a name needs a letter or a digit.
+NAME_WORD = re.compile(r"[A-Za-z0-9]")
+NAME_MSG = (
+    "Parameter 'name' must have a letter or a digit, and only letters, digits, "
+    "spaces and the characters - _ : ; . !"
+)
 
 # The API takes all four or none.
 ANCESTOR_FIELDS = (
@@ -367,6 +378,10 @@ ANCESTOR_FIELDS = (
     "parent_cl_regex",
     "grandparent_ifn_regex",
     "grandparent_cl_regex",
+)
+ANCESTOR_MSG = (
+    "Parameters parent_ifn_regex, parent_cl_regex, grandparent_ifn_regex and "
+    "grandparent_cl_regex must all be set to a value, or all be set to an empty string"
 )
 
 IOA_EXCLUSION_ARGS = {
@@ -406,13 +421,19 @@ def prepare(module):
 
 
 def validate(module):
-    """Refuse a name that the API refuses (state=present only)."""
-    # A delete does not refuse it: the lookup runs and finds nothing.
-    name = module.params["name"]
-    if name is not None and any(char in name for char in NAME_REFUSED_CHARS):
-        module.fail_json(
-            msg="Parameter 'name' must not contain these characters: ' \\"
-        )
+    """Refuse a name or a set of ancestor regexes that the API refuses (state=present only)."""
+    # A delete does not refuse them: the lookup runs and finds nothing.
+    params = module.params
+    name = params["name"]
+    if name is not None and not (NAME_PATTERN.fullmatch(name) and NAME_WORD.search(name)):
+        module.fail_json(msg=NAME_MSG)
+
+    # The API takes all four or none, and an empty string is none.
+    ancestors = [params[field] for field in ANCESTOR_FIELDS]
+    if any(value is not None for value in ancestors) and (
+        None in ancestors or len({bool(value) for value in ancestors}) > 1
+    ):
+        module.fail_json(msg=ANCESTOR_MSG)
 
 
 def create_fields(module):
@@ -485,7 +506,6 @@ def main():
         argument_spec=argspec(KIND, IOA_EXCLUSION_ARGS),
         supports_check_mode=True,
         required_one_of=[("name", "ioa_exclusion_id")],
-        required_together=[ANCESTOR_FIELDS],
     )
 
     if not HAS_FALCONPY:
