@@ -284,9 +284,17 @@ def test_get_by_id_error_fails(kind, api, fixture, run_module):
     assert service.calls == [GET_A] * (1 + falconpy_utils.SERVER_ERROR_RETRIES)
 
 
-def test_value_deleted_before_get_is_absent(kind, api, run_module):
-    # The only exclusion of the search was deleted before the get: nothing to delete.
-    service = api(query_exclusions=["query_by_value"], get_exclusions=["get_missing"])
+def test_value_deleted_before_get_is_absent(kind, api, fixture, run_module):
+    """The only exclusion of the search was deleted before the get: nothing to delete.
+
+    A 404 means "deleted" only when it names the requested ID. get_missing
+    was recorded for the ID that does not exist, so this copy names A_ID, as
+    the API does for the ID that it was sent.
+    """
+    response = copy.deepcopy(fixture(kind.fixture + "/get_missing"))
+    for err in response["body"]["errors"]:
+        err["id"] = A_ID
+    service = api(query_exclusions=["query_by_value"], get_exclusions=[response])
 
     result = run_module(kind.module, {"value": kind.value_a, "state": "absent"})
 
@@ -356,9 +364,21 @@ def test_absent_global(kind, api, fixture, run_module):
     ]
 
 
-def test_deleted_before_delete_is_no_change(kind, api, run_module):
+def delete_missing(fixture, kind, object_id):
+    """Return the recorded delete 404 with its error naming object_id.
+
+    crud_delete_missing was recorded for the ID that does not exist, so this
+    copies it and names the deleted ID, as the API does for the ID it was sent.
+    """
+    response = copy.deepcopy(fixture(kind.fixture + "/crud_delete_missing"))
+    for err in response["body"]["errors"]:
+        err["message"] = "No resource found with ID %s" % object_id
+    return response
+
+
+def test_deleted_before_delete_is_no_change(kind, api, fixture, run_module):
     # Another run, or a host group deletion, deleted the exclusion after the get.
-    service = api(get_exclusions=["crud_get_after"], delete_exclusions=["crud_delete_missing"])
+    service = api(get_exclusions=["crud_get_after"], delete_exclusions=[delete_missing(fixture, kind, CRUD_ID)])
 
     result = run_module(kind.module, {kind.id_param: CRUD_ID, "state": "absent", "_ansible_diff": True})
 
@@ -381,6 +401,40 @@ def test_delete_404_without_errors_fails_changed(kind, api, fixture, run_module)
     assert result["msg"] == "Unexpected status 404 while managing the %s" % kind.label
     assert result["changed"] is True
     assert service.calls == [GET_CRUD, ("delete_exclusions", {"ids": [CRUD_ID]})]
+
+
+def test_delete_route_404_fails_changed(kind, api, fixture, run_module):
+    """A delete 404 whose error names no deleted ID is not "already deleted".
+
+    The tenant cannot give a route 404 on demand, so this copies the recorded
+    crud_delete_missing, which names another ID.
+    """
+    service = api(get_exclusions=["crud_get_after"], delete_exclusions=["crud_delete_missing"])
+
+    result = run_module(kind.module, {kind.id_param: CRUD_ID, "state": "absent"})
+
+    assert result["failed"] is True
+    assert result["msg"] == "No resource found with ID %s" % MISSING_ID
+    assert result["changed"] is True
+    assert service.calls == [GET_CRUD, ("delete_exclusions", {"ids": [CRUD_ID]})]
+
+
+def test_get_by_id_route_404_fails(kind, api, fixture, run_module):
+    """A get 404 that names no requested ID is an error, not a missing exclusion.
+
+    The tenant cannot give a route 404 on demand, so this copies get_missing
+    and puts in a bare route error.
+    """
+    response = copy.deepcopy(fixture(kind.fixture + "/get_missing"))
+    response["body"]["errors"] = [{"code": 404, "message": "Not Found"}]
+    service = api(get_exclusions=[response])
+
+    result = run_module(kind.module, {kind.id_param: A_ID, "state": "absent"})
+
+    assert result["failed"] is True
+    assert result["msg"] == "Not Found"
+    assert result["changed"] is False
+    assert service.calls == [GET_A]
 
 
 def test_get_by_id_ignores_another_id(kind, api, fixture, run_module):

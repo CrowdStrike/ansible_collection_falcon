@@ -5,9 +5,10 @@
 
 """Shared code of the exclusion modules.
 
-The ML and sensor visibility exclusion APIs have the same calls, the same
-host group rules and the same search. Each module gives an ExclusionKind with
-its labels and the hooks for its own fields, and calls execute() or
+The ML, sensor visibility and IOA exclusion APIs have the same host group
+rules and the same find, compare, write and delete flow. Each module gives an
+ExclusionKind with its labels, its API (ExclusionApi), its identity option
+(Identity) and the hooks for its own fields, and calls execute() or
 execute_info() with its FalconPy class.
 """
 
@@ -58,6 +59,66 @@ GLOBAL_CURRENT_MSG = (
 )
 
 
+class ExclusionApi(object):
+    """The FalconPy methods and the body shape of one exclusion API.
+
+    Each method argument is a function that gets the FalconPy object and
+    returns its method, so that the FalconPy floor check sees the call.
+    wrap_body puts a write body in {"exclusions": [body]}. groups_key is the
+    key of the host group IDs in the write body. groups_view returns the
+    groups of a predicted exclusion as the API returns them.
+    """
+
+    def __init__(self, *, search, get, create, update, delete,  # pylint: disable=too-many-arguments
+                 wrap_body=False, groups_key="groups", groups_view=None):
+        self.search = search
+        self.get = get
+        self.create = create
+        self.update = update
+        self.delete = delete
+        self.wrap_body = wrap_body
+        self.groups_key = groups_key
+        self.groups_view = groups_view or (lambda ids: [{"id": group_id} for group_id in ids])
+
+    def body(self, item):
+        """Return the write body that the API takes for one exclusion."""
+        return {"exclusions": [item]} if self.wrap_body else item
+
+
+# The v1 API of the ML and sensor visibility exclusions.
+V1_API = ExclusionApi(
+    search=lambda falcon: falcon.query_exclusions,
+    get=lambda falcon: falcon.get_exclusions,
+    create=lambda falcon: falcon.create_exclusions,
+    update=lambda falcon: falcon.update_exclusions,
+    delete=lambda falcon: falcon.delete_exclusions,
+)
+
+
+class Identity(object):
+    """The option that finds an exclusion when no ID is given.
+
+    operator is the FQL operator of the search ("" for an exact match, "~"
+    for a word match). With all_pages, the module reads every page of the
+    search, because a word match can return many exclusions; an exact match
+    returns at most one page. duplicate_hint is put after the message when
+    more than one exclusion has the value.
+    """
+
+    def __init__(self, option, operator="", *, all_pages=False, duplicate_hint=""):
+        self.option = option
+        self.operator = operator
+        self.all_pages = all_pages
+        self.duplicate_hint = duplicate_hint
+
+    def fql(self, value):
+        """Return the FQL filter of the search for value."""
+        return f"{self.option}:{self.operator}'{escape_fql_value(value)}'"
+
+
+VALUE_IDENTITY = Identity("value")
+
+
 class ExclusionKind(object):
     """The labels and the field hooks of one exclusion type.
 
@@ -72,10 +133,16 @@ class ExclusionKind(object):
         fail when a field that a create needs is missing.
     changed_fields(module, current): return the type fields that differ.
     diff_fields(item): return the type fields of the diff view of item.
+    prepare(module): optional; validate and normalize the type options for
+        every state, before any API call.
+
+    api is the ExclusionApi (the v1 API by default) and identity the
+    Identity (the exact value by default).
     """
 
     def __init__(self, label, article_label, id_param, *,  # pylint: disable=too-many-arguments
-                 validate, create_fields, changed_fields, diff_fields):
+                 validate, create_fields, changed_fields, diff_fields,
+                 prepare=None, api=None, identity=None):
         self.label = label
         self.article_label = article_label
         self.id_param = id_param
@@ -84,6 +151,9 @@ class ExclusionKind(object):
         self.create_fields = create_fields
         self.changed_fields = changed_fields
         self.diff_fields = diff_fields
+        self.prepare = prepare
+        self.api = api or V1_API
+        self.identity = identity or VALUE_IDENTITY
 
     @property
     def title(self):
@@ -102,22 +172,55 @@ def check_status(module, result, query_result, ok_codes, action):
     handle_return_errors(module, result, query_result, action)
 
 
-def deleted_after_search(query_result):
-    """Return True for a get_exclusions 404 where each error names a missing ID.
+def _error_id(err):
+    """Return the lowercased ID that a 404 error names, or None."""
+    if err.get("id"):
+        return str(err["id"]).strip().lower()
+    words = str(err.get("message") or "").split()
+    return words[-1].lower() if words else None
 
-    The API then puts the exclusions that still exist in resources.
+
+def deleted_after_search(query_result, requested_ids):
+    """Return True for a get 404 where each error names a requested ID that is missing.
+
+    The API then puts the exclusions that still exist in resources. An error
+    names the ID in one of two forms: an ``id`` key (``{"code": 404, "id": ...}``),
+    or, when it has no ``id`` key, the ID as the last word of the message
+    (``"No resource found with ID <id>"``). A 404 with any other error, such
+    as a route or service 404, is not a deleted exclusion.
     """
-    errors = query_result["body"].get("errors") or []
-    return query_result["status_code"] == 404 and bool(errors) and all(
-        err.get("code") == 404 and err.get("id") for err in errors
+    if query_result["status_code"] != 404:
+        return False
+    body = query_result["body"]
+    errors = body.get("errors") or []
+    if not errors:
+        return False
+    requested = {str(object_id).strip().lower() for object_id in requested_ids}
+    found = {
+        str(item.get("id") or "").lower() for item in body.get("resources") or []
+    }
+    missing = requested - found
+    return all(
+        err.get("code") == 404 and _error_id(err) in missing for err in errors
     )
 
 
-def gone_before_delete(delete_result):
-    """Return True for a delete 404 where each error is a 404 (no such ID)."""
+def gone_before_delete(delete_result, deleted_ids):
+    """Return True for a delete 404 where each error names one of the deleted IDs.
+
+    An error names the ID with an ``id`` key, or as the last word of the
+    message (``"No resource found with ID <id>"``). A 404 with no errors, or
+    with an error that names no deleted ID (a route or service 404), is not
+    a deleted exclusion.
+    """
+    if delete_result["status_code"] != 404:
+        return False
     errors = delete_result["body"].get("errors") or []
-    return delete_result["status_code"] == 404 and bool(errors) and all(
-        err.get("code") == 404 for err in errors
+    if not errors:
+        return False
+    deleted = {str(object_id).strip().lower() for object_id in deleted_ids}
+    return all(
+        err.get("code") == 404 and _error_id(err) in deleted for err in errors
     )
 
 
@@ -156,12 +259,17 @@ def wanted_host_groups(params):
 
 
 def current_host_groups(current):
-    """Return the lowercased host group IDs of the current exclusion."""
-    return [
-        group["id"].strip().lower()
+    """Return the lowercased host group IDs of the current exclusion.
+
+    The ML and sensor visibility APIs return ``groups`` as objects with an
+    ``id``; the IOA v2 API returns ``host_groups`` as ID strings.
+    """
+    ids = [
+        str(group.get("id") or "")
         for group in current.get("groups") or []
-        if (group.get("id") or "").strip()
     ]
+    ids.extend(str(group_id or "") for group_id in current.get("host_groups") or [])
+    return [group_id.strip().lower() for group_id in ids if group_id.strip()]
 
 
 def groups_body(is_global, group_ids):
@@ -226,8 +334,8 @@ def argspec(kind, type_args):
     args = falconpy_arg_spec()
     args.update(
         state={"type": "str", "choices": ["present", "absent"], "default": "present"},
-        value={"type": "str", "required": False},
     )
+    args[kind.identity.option] = {"type": "str", "required": False}
     args[kind.id_param] = {"type": "str", "required": False}
     args.update(type_args)
     args.update(
@@ -246,6 +354,7 @@ class _Exclusions(object):
         self.module = module
         self.kind = kind
         self.falcon = falcon
+        self.api = kind.api
         self.action = f"managing the {kind.label}"
 
     def check(self, result, query_result, ok_codes):
@@ -253,9 +362,10 @@ class _Exclusions(object):
         check_status(self.module, result, query_result, ok_codes, self.action)
 
     def get_by_id(self, object_id):
-        """Return the exclusion with this ID, or None when the API returns 404."""
-        query_result = call_with_retries(self.falcon.get_exclusions, ids=[object_id])
-        if query_result["status_code"] == 404:
+        """Return the exclusion with this ID, or None when it does not exist."""
+        query_result = call_with_retries(self.api.get(self.falcon), ids=[object_id])
+        # Only a 404 that names this ID means "missing"; a route 404 fails.
+        if deleted_after_search(query_result, [object_id]):
             return None
         self.check({"changed": False}, query_result, (200,))
         # Use only the exclusion with this ID; a delete must not get another one.
@@ -264,30 +374,43 @@ class _Exclusions(object):
                 return item
         return None
 
-    def find_by_value(self, value):
-        """Return the exclusion with exactly this value, or None."""
-        query_result = call_with_retries(
-            self.falcon.query_exclusions, filter=f"value:'{escape_fql_value(value)}'", limit=MAX_LIMIT
-        )
-        self.check({"changed": False}, query_result, (200,))
-        ids = query_result["body"].get("resources") or []
-        if not ids:
-            return None
+    def find_by_key(self, value):
+        """Return the exclusion whose identity option is exactly value, or None."""
+        identity = self.kind.identity
+        search = self.api.search(self.falcon)
+        if identity.all_pages:
+            # A word match can return many exclusions, so read every page.
+            ids, dummy = fetch_all_pages(
+                self.module, {"changed": False}, search, {"filter": identity.fql(value)}, MAX_LIMIT,
+                action=self.action, id_key=None, first_offset=None,
+            )
+            # An ID can come back on two pages when exclusions change during
+            # the reads; one exclusion must not count as two.
+            ids = list(dict.fromkeys(ids))
+        else:
+            query_result = call_with_retries(search, filter=identity.fql(value), limit=MAX_LIMIT)
+            self.check({"changed": False}, query_result, (200,))
+            ids = query_result["body"].get("resources") or []
 
-        get_result = call_with_retries(self.falcon.get_exclusions, ids=ids)
-        # An exclusion deleted after the search gives 404 with its ID, and the
-        # others in resources. Keep the others.
-        if not deleted_after_search(get_result):
-            self.check({"changed": False}, get_result, (200,))
-        # The value filter is exact already; keep only exact values as a guard.
-        matches = [
-            item
-            for item in get_result["body"].get("resources") or []
-            if item.get("value") == value
-        ]
+        matches = []
+        for start in range(0, len(ids), MAX_LIMIT):
+            chunk = ids[start:start + MAX_LIMIT]
+            get_result = call_with_retries(self.api.get(self.falcon), ids=chunk)
+            # An exclusion deleted after the search gives 404 with its ID, and
+            # the others in resources. Keep the others.
+            if not deleted_after_search(get_result, chunk):
+                self.check({"changed": False}, get_result, (200,))
+            # The search can match other values (another case, other words);
+            # keep only exact values.
+            matches.extend(
+                item
+                for item in get_result["body"].get("resources") or []
+                if item.get(identity.option) == value
+            )
         if len(matches) > 1:
             self.module.fail_json(
-                msg=f"More than one {self.kind.label} has the value {value}", changed=False
+                msg=f"More than one {self.kind.label} has the {identity.option} {value}{identity.duplicate_hint}",
+                changed=False,
             )
 
         return matches[0] if matches else None
@@ -296,8 +419,9 @@ class _Exclusions(object):
         """Return the compared fields of an exclusion for the diff."""
         if not item:
             return {}
+        option = self.kind.identity.option
         view = {
-            "value": item.get("value"),
+            option: item.get(option),
             "host_groups": sorted(current_host_groups(item)),
             "applied_globally": bool(item.get("applied_globally")),
         }
@@ -307,14 +431,15 @@ class _Exclusions(object):
     def changed_fields(self, current):
         """Return the update body fields that differ from the current exclusion."""
         params = self.module.params
+        option = self.kind.identity.option
         changes = {}
 
         if (
             params[self.kind.id_param]
-            and params["value"] is not None
-            and params["value"] != current.get("value")
+            and params[option] is not None
+            and params[option] != current.get(option)
         ):
-            changes["value"] = params["value"]
+            changes[option] = params[option]
 
         changes.update(self.kind.changed_fields(self.module, current))
 
@@ -326,22 +451,24 @@ class _Exclusions(object):
                 not is_global and set(group_ids) != set(current_host_groups(current))
             ):
                 # The API replaces the whole list, so send the full wanted list.
-                changes["groups"] = groups_body(is_global, group_ids)
+                changes[self.api.groups_key] = groups_body(is_global, group_ids)
 
         return changes
 
     def predicted_view(self, current, changes):
         """Return the diff view of the exclusion after the changes."""
+        option = self.kind.identity.option
+        groups_key = self.api.groups_key
         after = self.diff_view(current)
-        if "value" in changes:
-            after["value"] = changes["value"]
+        if option in changes:
+            after[option] = changes[option]
         after.update(
             (key, value) for key, value in self.kind.diff_fields(changes).items() if key in changes
         )
-        if "groups" in changes:
-            is_global = changes["groups"] == [GLOBAL_GROUP]
+        if groups_key in changes:
+            is_global = changes[groups_key] == [GLOBAL_GROUP]
             after["applied_globally"] = is_global
-            after["host_groups"] = [] if is_global else sorted(changes["groups"])
+            after["host_groups"] = [] if is_global else sorted(changes[groups_key])
         return after
 
     def write(self, result, method, ok_codes, **kwargs):
@@ -357,22 +484,25 @@ class _Exclusions(object):
         """Create the exclusion."""
         params = self.module.params
         type_fields = self.kind.create_fields(self.module)
+        option = self.kind.identity.option
         is_global, group_ids = resolve_groups(self.module, None, self.kind.create_groups_msg)
-        body = dict(value=params["value"], **type_fields)
-        body["groups"] = groups_body(is_global, group_ids)
+        body = {option: params[option]}
+        body.update(type_fields)
+        body[self.api.groups_key] = groups_body(is_global, group_ids)
         if params["comment"] is not None:
             body["comment"] = params["comment"]
 
-        after = dict(value=body["value"], **type_fields)
+        after = {option: body[option]}
+        after.update(type_fields)
         after["applied_globally"] = is_global
-        after["groups"] = [{"id": group_id} for group_id in group_ids]
+        after[self.api.groups_key] = self.api.groups_view(group_ids)
         result["changed"] = True
         set_diff(self.module, result, {}, self.diff_view(after))
         if self.module.check_mode:
             result[self.kind.result_key] = after
             return
 
-        create_result = self.write(result, self.falcon.create_exclusions, (200, 201), body=body)
+        create_result = self.write(result, self.api.create(self.falcon), (200, 201), body=self.api.body(body))
         result[self.kind.result_key] = (create_result["body"].get("resources") or [None])[0]
 
     def present(self, result, current):
@@ -394,7 +524,7 @@ class _Exclusions(object):
         body = dict(id=current["id"], **changes)
         if self.module.params["comment"] is not None:
             body["comment"] = self.module.params["comment"]
-        update_result = self.write(result, self.falcon.update_exclusions, (200,), body=body)
+        update_result = self.write(result, self.api.update(self.falcon), (200,), body=self.api.body(body))
         result[self.kind.result_key] = (update_result["body"].get("resources") or [None])[0]
 
     def absent(self, result, current):
@@ -410,8 +540,8 @@ class _Exclusions(object):
         kwargs = {"ids": [current["id"]]}
         if self.module.params["comment"] is not None:
             kwargs["comment"] = self.module.params["comment"]
-        delete_result = self.falcon.delete_exclusions(**kwargs)
-        if gone_before_delete(delete_result):
+        delete_result = self.api.delete(self.falcon)(**kwargs)
+        if gone_before_delete(delete_result, kwargs["ids"]):
             # Another run, or the deletion of its last host group, deleted the
             # exclusion after the read. It is absent, so this run changed nothing.
             result["changed"] = False
@@ -423,13 +553,17 @@ class _Exclusions(object):
 def validate_params(module, kind):
     """Validate the arguments of an exclusion module that need no API call."""
     params = module.params
+    option = kind.identity.option
 
-    if params["value"] is not None and not params["value"].strip():
-        module.fail_json(msg="Parameter 'value' must not be empty")
+    if params[option] is not None and not params[option].strip():
+        module.fail_json(msg=f"Parameter '{option}' must not be empty")
 
     object_id = params[kind.id_param]
     if object_id is not None and not object_id.strip():
         module.fail_json(msg=f"Parameter '{kind.id_param}' must not be empty")
+
+    if kind.prepare:
+        kind.prepare(module)
 
     # A delete does not use the other options, so do not refuse their values.
     if params["state"] == "absent":
@@ -456,7 +590,7 @@ def execute(module, kind, service_class):
             if current is None and module.params["state"] == "present":
                 module.fail_json(msg=f"{kind.title} not found: {object_id}", **result)
         else:
-            current = run.find_by_value(module.params["value"])
+            current = run.find_by_key(module.params[kind.identity.option])
 
         if module.params["state"] == "present":
             run.present(result, current)
@@ -474,18 +608,6 @@ def execute(module, kind, service_class):
 
 
 # The exclusion info modules
-
-
-def info_argspec():
-    """Return the argument spec of an exclusion info module."""
-    args = falconpy_arg_spec()
-    args.update(
-        ids={"type": "list", "elements": "str", "required": False},
-        value={"type": "str", "required": False},
-        filter={"type": "str", "required": False},
-        sort={"type": "str", "choices": SORT_CHOICES, "required": False},
-    )
-    return args
 
 
 INFO_MUTUALLY_EXCLUSIVE = [
@@ -521,14 +643,60 @@ def build_filter(module):
     return value_filter
 
 
+def exact_values(module, items):
+    """Return the items whose value is exactly the value option."""
+    value = module.params["value"]
+    if value is None:
+        return items
+    # The value filter is exact already; keep only exact values as a guard.
+    return [item for item in items if item.get("value") == value]
+
+
+class ExclusionInfoKind(object):
+    """The options and the hooks of one exclusion info type.
+
+    options are the search options other than ids, mutually_exclusive the
+    option pairs that the module refuses, validate(module) the check of the
+    options before any API call, make_filter(module) the FQL filter of the
+    search (or None), and post_filter(module, items) the found exclusions
+    to keep. The defaults are those of the ML and sensor visibility APIs.
+    """
+
+    def __init__(self, *, options=None, mutually_exclusive=None,  # pylint: disable=too-many-arguments
+                 validate=None, make_filter=None, post_filter=None, api=None):
+        self.options = options if options is not None else {
+            "value": {"type": "str", "required": False},
+            "filter": {"type": "str", "required": False},
+            "sort": {"type": "str", "choices": SORT_CHOICES, "required": False},
+        }
+        self.mutually_exclusive = mutually_exclusive or INFO_MUTUALLY_EXCLUSIVE
+        self.validate = validate or validate_info
+        self.make_filter = make_filter or build_filter
+        self.post_filter = post_filter or exact_values
+        self.api = api or V1_API
+
+
+V1_INFO = ExclusionInfoKind()
+
+
+def info_argspec(kind=None):
+    """Return the argument spec of an exclusion info module."""
+    kind = kind or V1_INFO
+    args = falconpy_arg_spec()
+    args["ids"] = {"type": "list", "elements": "str", "required": False}
+    args.update(kind.options)
+    return args
+
+
 class _ExclusionsInfo(object):
     """The calls of one run of an exclusion info module."""
 
-    def __init__(self, module, label, plural, falcon):
+    def __init__(self, module, label, plural, kind):
         self.module = module
+        self.kind = kind
         self.title = label[:1].upper() + label[1:]
         self.action = f"getting {plural}"
-        self.falcon = falcon
+        self.falcon = None
         self.key = label.lower().replace(" ", "_") + "s"
 
     def fail_unexpected_status(self, query_result, result):
@@ -538,25 +706,25 @@ class _ExclusionsInfo(object):
     def get_by_ids(self, ids, result):
         """Get exclusions by ID into result, and fail when an ID does not exist."""
         errors = []
-        missing = []
 
         for start in range(0, len(ids), MAX_LIMIT):
-            query_result = call_with_retries(self.falcon.get_exclusions, ids=ids[start:start + MAX_LIMIT])
+            chunk = ids[start:start + MAX_LIMIT]
+            query_result = call_with_retries(self.kind.api.get(self.falcon), ids=chunk)
             body = query_result["body"]
             # A missing ID gives 404, and the exclusions that exist are in resources.
             result[self.key].extend(body.get("resources") or [])
 
-            chunk_errors = body.get("errors") or []
-            chunk_missing = [
-                err.get("id") for err in chunk_errors if err.get("code") == 404 and err.get("id")
-            ]
-            if chunk_missing:
-                errors.extend(chunk_errors)
-                missing.extend(chunk_missing)
+            # Each 404 error names a missing ID; any other 404 fails.
+            if deleted_after_search(query_result, chunk):
+                errors.extend(body.get("errors") or [])
                 continue
 
             self.fail_unexpected_status(query_result, result)
 
+        # Some errors name the ID only in the message, so the missing IDs
+        # are the requested IDs that no found exclusion has.
+        found = {(item.get("id") or "").lower() for item in result[self.key]}
+        missing = [object_id for object_id in ids if object_id not in found]
         if missing:
             result["errors"] = errors
             self.module.fail_json(
@@ -567,7 +735,7 @@ class _ExclusionsInfo(object):
     def search(self, result):
         """Search for exclusions, read every page, then get the objects into result."""
         args = {}
-        fql = build_filter(self.module)
+        fql = self.kind.make_filter(self.module)
         if fql:
             args["filter"] = fql
         if self.module.params["sort"]:
@@ -575,37 +743,36 @@ class _ExclusionsInfo(object):
 
         # A 429 or a 5xx on a page is retried first, then the module fails.
         ids, dummy = fetch_all_pages(
-            self.module, result, self.falcon.query_exclusions, args, MAX_LIMIT,
+            self.module, result, self.kind.api.search(self.falcon), args, MAX_LIMIT,
             action=self.action, id_key=None, first_offset=None,
         )
 
         # The get call keeps the order of the IDs, so the sort of the search stays.
         for start in range(0, len(ids), MAX_LIMIT):
-            query_result = call_with_retries(self.falcon.get_exclusions, ids=ids[start:start + MAX_LIMIT])
+            chunk = ids[start:start + MAX_LIMIT]
+            query_result = call_with_retries(self.kind.api.get(self.falcon), ids=chunk)
             body = query_result["body"]
             # An exclusion deleted after the search gives 404 with its ID, and
             # the others in resources. Keep the others.
-            if not deleted_after_search(query_result):
+            if not deleted_after_search(query_result, chunk):
                 self.fail_unexpected_status(query_result, result)
             result[self.key].extend(body.get("resources") or [])
 
-        value = self.module.params["value"]
-        if value is not None:
-            # The value filter is exact already; keep only exact values as a guard.
-            result[self.key] = [item for item in result[self.key] if item.get("value") == value]
+        result[self.key] = self.kind.post_filter(self.module, result[self.key])
 
 
-def execute_info(module, label, plural, service_class):
+def execute_info(module, label, plural, service_class, kind=None):
     """Run an exclusion info module and exit with its result.
 
     label is the singular name of the type ("ML exclusion"), plural its plural
-    name. The result key is the label in snake case with an "s".
+    name. The result key is the label in snake case with an "s". kind is the
+    ExclusionInfoKind (the ML and sensor visibility one by default).
     """
+    kind = kind or V1_INFO
     check_falconpy_version(module)
-    validate_info(module)
+    kind.validate(module)
 
-    falcon = None
-    run = _ExclusionsInfo(module, label, plural, falcon)
+    run = _ExclusionsInfo(module, label, plural, kind)
     result = {"changed": False, run.key: []}
 
     ids = module.params["ids"]

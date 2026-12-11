@@ -63,6 +63,7 @@ Name | Description
 [crowdstrike.falcon.hunting_rule_download](https://crowdstrike.github.io/ansible_collection_falcon/hunting_rule_download_module.html)|Download CrowdStrike Falcon Hunting rule archives
 [crowdstrike.falcon.intel_rule_download](https://crowdstrike.github.io/ansible_collection_falcon/intel_rule_download_module.html)|Download CrowdStrike Falcon Intel rule files
 [crowdstrike.falcon.intel_rule_info](https://crowdstrike.github.io/ansible_collection_falcon/intel_rule_info_module.html)|Get information about CrowdStrike Falcon Intel rules
+[crowdstrike.falcon.ioa_exclusion_info](https://crowdstrike.github.io/ansible_collection_falcon/ioa_exclusion_info_module.html)|Get information about Falcon IOA exclusions
 [crowdstrike.falcon.kernel_support_info](https://crowdstrike.github.io/ansible_collection_falcon/kernel_support_info_module.html)|Get information about kernels supported by the Falcon Sensor for Linux
 [crowdstrike.falcon.ml_exclusion](https://crowdstrike.github.io/ansible_collection_falcon/ml_exclusion_module.html)|Manage Falcon machine learning exclusions
 [crowdstrike.falcon.ml_exclusion_info](https://crowdstrike.github.io/ansible_collection_falcon/ml_exclusion_info_module.html)|Get information about Falcon machine learning exclusions
