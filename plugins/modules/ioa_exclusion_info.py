@@ -100,6 +100,8 @@ attributes:
     platforms: all
 
 seealso:
+  - module: crowdstrike.falcon.ioa_exclusion
+    description: Manage Falcon IOA exclusions.
   - module: crowdstrike.falcon.host_group_info
     description: Get information about the host groups that exclusions apply to.
   - name: IOA Exclusions API reference
