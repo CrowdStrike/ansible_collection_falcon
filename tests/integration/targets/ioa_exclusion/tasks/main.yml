@@ -1,0 +1,735 @@
+---
+# Integration tests for the ioa_exclusion module
+#
+# Requirements:
+#   FALCON_CLIENT_ID     - API client ID
+#   FALCON_CLIENT_SECRET - API client secret
+#   FALCON_CLOUD         - Falcon cloud region (optional, defaults to us-1)
+#
+# API scopes: IOA Exclusions [READ, WRITE], Host Groups [READ, WRITE]
+#
+# The test creates two static host groups with no hosts (<prefix>-hg1 and
+# <prefix>-hg2) and IOA exclusions named <prefix>-<x> for pattern 30113, with
+# regexes that match only /tmp/<prefix>/ paths and <prefix> command lines. It
+# creates, updates and deletes the exclusions, runs the module examples, check
+# mode and a second run of each change. Each change is read back with
+# ioa_exclusion_info. It does not change any other exclusion or host group.
+#
+# Global exclusions apply to every host of the tenant. Only one block makes
+# an exclusion global, and that block has its own cleanup.
+#
+# Cleanup: the always section searches with filter "name:~'<prefix>'", which
+# matches names that have all the words of the prefix, in any order and
+# without regard to case. That can also find other exclusions, so it keeps
+# only the names that start with "<prefix>-" and deletes each one by ID.
+# Deleting a host group also deletes the exclusions that apply only to it, so
+# the exclusions are deleted first. The host groups are found with filter
+# "name:*'<prefix>*'", as in the host_group target, and deleted by ID.
+
+- name: Gather minimal facts for timestamp
+  ansible.builtin.setup:
+    gather_subset:
+      - date_time
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: Set the test prefix
+  ansible.builtin.set_fact:
+    ioae_prefix: "ansible-int-ioae-{{ ansible_facts.date_time.iso8601_basic_short | lower }}"
+    ioae_missing_id: "ffffffffffffffffffffffffffffffff"
+    ioae_pattern: "30113"
+    ioae_other_pattern: "30220"
+
+- name: Set the test names and values
+  ansible.builtin.set_fact:
+    ioae_hg1_name: "{{ ioae_prefix }}-hg1"
+    ioae_hg2_name: "{{ ioae_prefix }}-hg2"
+    ioae_name: "{{ ioae_prefix }}-main"
+    ioae_new_name: "{{ ioae_prefix }}-renamed"
+    ioae_dup_name: "{{ ioae_prefix }}-dup"
+    ioae_dup2_name: "{{ ioae_prefix }}-dup2"
+    ioae_global_name: "{{ ioae_prefix }}-global"
+    ioae_ifn: ".*/tmp/{{ ioae_prefix }}/main"
+    ioae_cl: ".*{{ ioae_prefix }}-main.*"
+    ioae_parent_ifn: ".*/tmp/{{ ioae_prefix }}/parent"
+    ioae_parent_cl: ".*{{ ioae_prefix }}-parent.*"
+    ioae_gparent_ifn: ".*/tmp/{{ ioae_prefix }}/grandparent"
+    ioae_gparent_cl: ".*{{ ioae_prefix }}-grandparent.*"
+
+- name: Run the ioa_exclusion lifecycle
+  block:
+    # ---- Host groups ----
+    - name: "HOST GROUPS | Create the first static host group"
+      crowdstrike.falcon.host_group:
+        name: "{{ ioae_hg1_name }}"
+        description: "Ansible integration test"
+      register: ioae_hg1
+
+    - name: "HOST GROUPS | Create the second static host group"
+      crowdstrike.falcon.host_group:
+        name: "{{ ioae_hg2_name }}"
+        description: "Ansible integration test"
+      register: ioae_hg2
+
+    - name: "HOST GROUPS | Save the host group IDs"
+      ansible.builtin.set_fact:
+        ioae_hg1_id: "{{ ioae_hg1.host_group.id | lower }}"
+        ioae_hg2_id: "{{ ioae_hg2.host_group.id | lower }}"
+
+    # ---- Create ----
+    - name: "CREATE | Create the exclusion in check mode"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_name }}"
+        pattern_id: "{{ ioae_pattern }}"
+        ifn_regex: "{{ ioae_ifn }}"
+        cl_regex: "{{ ioae_cl }}"
+        host_groups:
+          - "{{ ioae_hg1_id }}"
+        comment: "Managed by Ansible"
+      check_mode: true
+      register: ioae_create_check
+
+    - name: "CREATE | Search for the exclusion after check mode"
+      crowdstrike.falcon.ioa_exclusion_info:
+        name: "{{ ioae_name }}"
+      register: ioae_create_check_info
+
+    - name: "CREATE | Verify that check mode predicted a change and created nothing"
+      ansible.builtin.assert:
+        that:
+          - ioae_create_check is changed
+          - ioae_create_check_info.ioa_exclusions | length == 0
+        fail_msg: "Check mode did not predict the create or created the exclusion"
+
+    # The example values are replaced with the values and the first host group of this run.
+    - name: "EXAMPLE | Create an IOA exclusion on host groups"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_name }}"
+        pattern_id: "{{ ioae_pattern }}"
+        ifn_regex: "{{ ioae_ifn }}"
+        cl_regex: "{{ ioae_cl }}"
+        host_groups:
+          - "{{ ioae_hg1_id }}"
+        comment: "Managed by Ansible"
+      register: ioae_create
+
+    - name: "CREATE | Save the exclusion ID"
+      ansible.builtin.set_fact:
+        ioae_id: "{{ ioae_create.ioa_exclusion.id }}"
+
+    - name: "CREATE | Read the exclusion"
+      crowdstrike.falcon.ioa_exclusion_info:
+        ids:
+          - "{{ ioae_id }}"
+      register: ioae_create_info
+
+    - name: "CREATE | Verify the new exclusion"
+      vars:
+        ioae_obj: "{{ ioae_create_info.ioa_exclusions[0] }}"
+      ansible.builtin.assert:
+        that:
+          - ioae_create is changed
+          - ioae_create_info.ioa_exclusions | length == 1
+          - ioae_obj.name == ioae_name
+          - ioae_obj.pattern_id | string == ioae_pattern
+          - ioae_obj.ifn_regex == ioae_ifn
+          - ioae_obj.cl_regex == ioae_cl
+          - ioae_obj.host_groups | map('lower') | list == [ioae_hg1_id]
+          - not (ioae_obj.applied_globally | default(false))
+          - ioae_obj.parent_ifn_regex | default('') == ''
+        fail_msg: "The created exclusion does not have the wanted values"
+
+    - name: "CREATE | Create the exclusion again"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_name }}"
+        pattern_id: "{{ ioae_pattern }}"
+        ifn_regex: "{{ ioae_ifn }}"
+        cl_regex: "{{ ioae_cl }}"
+        host_groups:
+          - "{{ ioae_hg1_id }}"
+        comment: "Managed by Ansible"
+      register: ioae_create_again
+
+    - name: "CREATE | Verify that the second run changed nothing"
+      ansible.builtin.assert:
+        that:
+          - ioae_create_again is not changed
+          - ioae_create_again.ioa_exclusion.id == ioae_id
+        fail_msg: "The second create was not idempotent"
+
+    # ---- Description ----
+    # The example name is replaced with the name of this run.
+    - name: "EXAMPLE | Update the description of the exclusion"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_name }}"
+        description: "Example IOA exclusion"
+      diff: true
+      register: ioae_desc
+
+    - name: "DESCRIPTION | Read the exclusion after the description update"
+      crowdstrike.falcon.ioa_exclusion_info:
+        ids:
+          - "{{ ioae_id }}"
+      register: ioae_desc_info
+
+    - name: "DESCRIPTION | Update the description again"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_name }}"
+        description: "Example IOA exclusion"
+      register: ioae_desc_again
+
+    - name: "DESCRIPTION | Verify the description, the diff and the second run"
+      ansible.builtin.assert:
+        that:
+          - ioae_desc is changed
+          - ioae_desc.diff.before.description == ''
+          - ioae_desc.diff.after.description == 'Example IOA exclusion'
+          - ioae_desc.diff.before.name == ioae_name
+          - ioae_desc.diff.after.host_groups == [ioae_hg1_id]
+          - ioae_desc_info.ioa_exclusions[0].description == 'Example IOA exclusion'
+          - ioae_desc_info.ioa_exclusions[0].host_groups | map('lower') | list == [ioae_hg1_id]
+          - ioae_desc_again is not changed
+        fail_msg: "The description update or its diff is wrong, or the second run was a change"
+
+    - name: "DESCRIPTION | Clear the description"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_name }}"
+        description: ""
+      register: ioae_desc_clear
+
+    - name: "DESCRIPTION | Read the exclusion after the clear"
+      crowdstrike.falcon.ioa_exclusion_info:
+        ids:
+          - "{{ ioae_id }}"
+      register: ioae_desc_clear_info
+
+    - name: "DESCRIPTION | Clear the description again"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_name }}"
+        description: ""
+      register: ioae_desc_clear_again
+
+    - name: "DESCRIPTION | Verify the clear and the second run"
+      ansible.builtin.assert:
+        that:
+          - ioae_desc_clear is changed
+          - ioae_desc_clear_info.ioa_exclusions[0].description | default('') == ''
+          - ioae_desc_clear_again is not changed
+        fail_msg: "The description was not cleared, or the second run was a change"
+
+    # ---- Ancestors ----
+    # The example name and regexes are replaced with the values of this run.
+    - name: "EXAMPLE | Also match the parent and grandparent processes"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_name }}"
+        parent_ifn_regex: "{{ ioae_parent_ifn }}"
+        parent_cl_regex: "{{ ioae_parent_cl }}"
+        grandparent_ifn_regex: "{{ ioae_gparent_ifn }}"
+        grandparent_cl_regex: "{{ ioae_gparent_cl }}"
+      register: ioae_anc
+
+    - name: "ANCESTORS | Read the exclusion after the ancestors"
+      crowdstrike.falcon.ioa_exclusion_info:
+        ids:
+          - "{{ ioae_id }}"
+      register: ioae_anc_info
+
+    - name: "ANCESTORS | Set the ancestors again"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_name }}"
+        parent_ifn_regex: "{{ ioae_parent_ifn }}"
+        parent_cl_regex: "{{ ioae_parent_cl }}"
+        grandparent_ifn_regex: "{{ ioae_gparent_ifn }}"
+        grandparent_cl_regex: "{{ ioae_gparent_cl }}"
+      register: ioae_anc_again
+
+    - name: "ANCESTORS | Verify the ancestors and the second run"
+      vars:
+        ioae_obj: "{{ ioae_anc_info.ioa_exclusions[0] }}"
+      ansible.builtin.assert:
+        that:
+          - ioae_anc is changed
+          - ioae_obj.parent_ifn_regex == ioae_parent_ifn
+          - ioae_obj.parent_cl_regex == ioae_parent_cl
+          - ioae_obj.grandparent_ifn_regex == ioae_gparent_ifn
+          - ioae_obj.grandparent_cl_regex == ioae_gparent_cl
+          - ioae_obj.ifn_regex == ioae_ifn
+          - ioae_anc_again is not changed
+        fail_msg: "The ancestors did not apply, or the second run was a change"
+
+    - name: "ANCESTORS | Clear the ancestors"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_name }}"
+        parent_ifn_regex: ""
+        parent_cl_regex: ""
+        grandparent_ifn_regex: ""
+        grandparent_cl_regex: ""
+      register: ioae_anc_clear
+
+    - name: "ANCESTORS | Read the exclusion after the clear"
+      crowdstrike.falcon.ioa_exclusion_info:
+        ids:
+          - "{{ ioae_id }}"
+      register: ioae_anc_clear_info
+
+    - name: "ANCESTORS | Clear the ancestors again"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_name }}"
+        parent_ifn_regex: ""
+        parent_cl_regex: ""
+        grandparent_ifn_regex: ""
+        grandparent_cl_regex: ""
+      register: ioae_anc_clear_again
+
+    - name: "ANCESTORS | Verify the clear and the second run"
+      vars:
+        ioae_obj: "{{ ioae_anc_clear_info.ioa_exclusions[0] }}"
+      ansible.builtin.assert:
+        that:
+          - ioae_anc_clear is changed
+          - ioae_obj.parent_ifn_regex | default('') == ''
+          - ioae_obj.parent_cl_regex | default('') == ''
+          - ioae_obj.grandparent_ifn_regex | default('') == ''
+          - ioae_obj.grandparent_cl_regex | default('') == ''
+          - ioae_anc_clear_again is not changed
+        fail_msg: "The ancestors were not cleared, or the second run was a change"
+
+    # ---- Pattern ID ----
+    - name: "PATTERN | Change the pattern ID"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_name }}"
+        pattern_id: "{{ ioae_other_pattern }}"
+      register: ioae_pattern_set
+
+    - name: "PATTERN | Read the exclusion after the pattern change"
+      crowdstrike.falcon.ioa_exclusion_info:
+        ids:
+          - "{{ ioae_id }}"
+      register: ioae_pattern_info
+
+    - name: "PATTERN | Change the pattern ID again"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_name }}"
+        pattern_id: "{{ ioae_other_pattern }}"
+      register: ioae_pattern_again
+
+    - name: "PATTERN | Change the pattern ID back"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_name }}"
+        pattern_id: "{{ ioae_pattern }}"
+      register: ioae_pattern_back
+
+    - name: "PATTERN | Read the exclusion after the change back"
+      crowdstrike.falcon.ioa_exclusion_info:
+        ids:
+          - "{{ ioae_id }}"
+      register: ioae_pattern_back_info
+
+    - name: "PATTERN | Verify the pattern changes and the second run"
+      ansible.builtin.assert:
+        that:
+          - ioae_pattern_set is changed
+          - ioae_pattern_info.ioa_exclusions[0].pattern_id | string == ioae_other_pattern
+          - ioae_pattern_again is not changed
+          - ioae_pattern_back is changed
+          - ioae_pattern_back_info.ioa_exclusions[0].pattern_id | string == ioae_pattern
+        fail_msg: "The pattern ID change did not apply, or the second run was a change"
+
+    # ---- Rename by ID ----
+    - name: "RENAME | Rename the exclusion by ID"
+      crowdstrike.falcon.ioa_exclusion:
+        ioa_exclusion_id: "{{ ioae_id }}"
+        name: "{{ ioae_new_name }}"
+      register: ioae_rename
+
+    - name: "RENAME | Read the exclusion after the rename"
+      crowdstrike.falcon.ioa_exclusion_info:
+        ids:
+          - "{{ ioae_id }}"
+      register: ioae_rename_info
+
+    - name: "RENAME | Search for the old name"
+      crowdstrike.falcon.ioa_exclusion_info:
+        name: "{{ ioae_name }}"
+      register: ioae_rename_old_info
+
+    - name: "RENAME | Rename the exclusion by ID again, with the ID in upper case"
+      crowdstrike.falcon.ioa_exclusion:
+        ioa_exclusion_id: "{{ ioae_id | upper }}"
+        name: "{{ ioae_new_name }}"
+      register: ioae_rename_again
+
+    - name: "RENAME | Verify the rename and the second run"
+      ansible.builtin.assert:
+        that:
+          - ioae_rename is changed
+          - ioae_rename_info.ioa_exclusions[0].name == ioae_new_name
+          - ioae_rename_old_info.ioa_exclusions | length == 0
+          - ioae_rename_again is not changed
+        fail_msg: "The rename by ID did not apply, or the second run was a change"
+
+    # ---- Host groups of the exclusion ----
+    - name: "GROUPS | Add the second host group"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_new_name }}"
+        host_groups:
+          - "{{ ioae_hg2_id }}"
+      register: ioae_add
+
+    - name: "GROUPS | Read the exclusion after the added group"
+      crowdstrike.falcon.ioa_exclusion_info:
+        ids:
+          - "{{ ioae_id }}"
+      register: ioae_add_info
+
+    - name: "GROUPS | Add the same host group again, in upper case"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_new_name }}"
+        host_groups:
+          - "{{ ioae_hg2_id | upper }}"
+      register: ioae_add_again
+
+    - name: "GROUPS | Verify that the exclusion has both host groups"
+      ansible.builtin.assert:
+        that:
+          - ioae_add is changed
+          - ioae_add_info.ioa_exclusions[0].host_groups | map('lower') | sort == [ioae_hg1_id, ioae_hg2_id] | sort
+          - not (ioae_add_info.ioa_exclusions[0].applied_globally | default(false))
+          - ioae_add_again is not changed
+        fail_msg: "The added host group did not apply, the first group was removed, or the second run was a change"
+
+    - name: "GROUPS | Set the host groups exactly"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_new_name }}"
+        host_groups:
+          - "{{ ioae_hg2_id }}"
+        purge_host_groups: true
+      register: ioae_purge
+
+    - name: "GROUPS | Read the exclusion after the purge"
+      crowdstrike.falcon.ioa_exclusion_info:
+        ids:
+          - "{{ ioae_id }}"
+      register: ioae_purge_info
+
+    - name: "GROUPS | Set the host groups exactly again"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_new_name }}"
+        host_groups:
+          - "{{ ioae_hg2_id }}"
+        purge_host_groups: true
+      register: ioae_purge_again
+
+    - name: "GROUPS | Verify that only the second host group is left"
+      ansible.builtin.assert:
+        that:
+          - ioae_purge is changed
+          - ioae_purge_info.ioa_exclusions[0].host_groups | map('lower') | list == [ioae_hg2_id]
+          - ioae_purge_again is not changed
+        fail_msg: "The purge did not set the host groups exactly, or the second run was a change"
+
+    # ---- Global and back ----
+    # The global exclusion exists only inside this block. The always section
+    # deletes it when it is still there.
+    - name: "GLOBAL | Create a global exclusion and move it to a host group"
+      block:
+        - name: "GLOBAL | Create a global exclusion"
+          crowdstrike.falcon.ioa_exclusion:
+            name: "{{ ioae_global_name }}"
+            pattern_id: "{{ ioae_pattern }}"
+            ifn_regex: ".*/tmp/{{ ioae_prefix }}/global"
+            cl_regex: ".*{{ ioae_prefix }}-global.*"
+            apply_globally: true
+          register: ioae_global
+
+        # The example name is replaced with the global exclusion of this run.
+        - name: "EXAMPLE | Apply the exclusion to all hosts"
+          crowdstrike.falcon.ioa_exclusion:
+            name: "{{ ioae_global_name }}"
+            apply_globally: true
+          register: ioae_global_again
+
+        - name: "GLOBAL | Read the global exclusion"
+          crowdstrike.falcon.ioa_exclusion_info:
+            ids:
+              - "{{ ioae_global.ioa_exclusion.id }}"
+          register: ioae_global_info
+
+        - name: "GLOBAL | Verify that the exclusion is global"
+          ansible.builtin.assert:
+            that:
+              - ioae_global is changed
+              - ioae_global_info.ioa_exclusions[0].applied_globally
+              - ioae_global_info.ioa_exclusions[0].host_groups | default([], true) | length == 0
+              - ioae_global_again is not changed
+            fail_msg: "The exclusion is not global, or the second run was a change"
+
+        - name: "GLOBAL | Move the exclusion to the first host group"
+          crowdstrike.falcon.ioa_exclusion:
+            name: "{{ ioae_global_name }}"
+            apply_globally: false
+            host_groups:
+              - "{{ ioae_hg1_id }}"
+            purge_host_groups: true
+          register: ioae_back
+
+        - name: "GLOBAL | Read the exclusion after the move"
+          crowdstrike.falcon.ioa_exclusion_info:
+            ids:
+              - "{{ ioae_global.ioa_exclusion.id }}"
+          register: ioae_back_info
+
+        - name: "GLOBAL | Move the exclusion to the first host group again"
+          crowdstrike.falcon.ioa_exclusion:
+            name: "{{ ioae_global_name }}"
+            apply_globally: false
+            host_groups:
+              - "{{ ioae_hg1_id }}"
+            purge_host_groups: true
+          register: ioae_back_again
+
+        - name: "GLOBAL | Verify that the exclusion is on the first host group"
+          ansible.builtin.assert:
+            that:
+              - ioae_back is changed
+              - not (ioae_back_info.ioa_exclusions[0].applied_globally | default(false))
+              - ioae_back_info.ioa_exclusions[0].host_groups | map('lower') | list == [ioae_hg1_id]
+              - ioae_back_again is not changed
+            fail_msg: "The exclusion did not move to the first host group, or the second run was a change"
+
+        - name: "GLOBAL | Delete the exclusion"
+          crowdstrike.falcon.ioa_exclusion:
+            name: "{{ ioae_global_name }}"
+            state: absent
+          register: ioae_global_delete
+
+        - name: "GLOBAL | Verify the delete"
+          ansible.builtin.assert:
+            that:
+              - ioae_global_delete is changed
+            fail_msg: "The exclusion was not deleted"
+
+      always:
+        - name: "GLOBAL CLEANUP | Find the global exclusion of this run"
+          crowdstrike.falcon.ioa_exclusion_info:
+            name: "{{ ioae_global_name }}"
+          register: ioae_global_cleanup_info
+          failed_when: false
+
+        - name: "GLOBAL CLEANUP | Delete it by ID"
+          crowdstrike.falcon.ioa_exclusion:
+            ioa_exclusion_id: "{{ item.id }}"
+            state: absent
+          loop: "{{ ioae_global_cleanup_info.ioa_exclusions | default([]) }}"
+          loop_control:
+            label: "{{ item.id }}"
+          failed_when: false
+
+    # ---- Duplicate names ----
+    - name: "DUPLICATE | Create the first exclusion"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_dup_name }}"
+        pattern_id: "{{ ioae_pattern }}"
+        ifn_regex: ".*/tmp/{{ ioae_prefix }}/dup"
+        cl_regex: ".*{{ ioae_prefix }}-dup.*"
+        host_groups:
+          - "{{ ioae_hg1_id }}"
+      register: ioae_dup1
+
+    - name: "DUPLICATE | Create the second exclusion"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_dup2_name }}"
+        pattern_id: "{{ ioae_pattern }}"
+        ifn_regex: ".*/tmp/{{ ioae_prefix }}/dup2"
+        cl_regex: ".*{{ ioae_prefix }}-dup2.*"
+        host_groups:
+          - "{{ ioae_hg1_id }}"
+      register: ioae_dup2
+
+    # The module does not create a second object with a name that exists, so
+    # the second exclusion gets the same name by ID.
+    - name: "DUPLICATE | Give the second exclusion the name of the first"
+      crowdstrike.falcon.ioa_exclusion:
+        ioa_exclusion_id: "{{ ioae_dup2.ioa_exclusion.id }}"
+        name: "{{ ioae_dup_name }}"
+      register: ioae_dup_rename
+
+    - name: "DUPLICATE | Update by the name that two exclusions have"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_dup_name }}"
+        description: "Ansible integration test"
+      register: ioae_dup_find
+      ignore_errors: true
+
+    - name: "DUPLICATE | Search for the name"
+      crowdstrike.falcon.ioa_exclusion_info:
+        name: "{{ ioae_dup_name }}"
+      register: ioae_dup_info
+
+    - name: "DUPLICATE | Verify that the module refused the name that is not unique"
+      ansible.builtin.assert:
+        that:
+          - ioae_dup_rename is changed
+          - ioae_dup_find is failed
+          - ioae_dup_find is not changed
+          - "'More than one' in ioae_dup_find.msg"
+          - ioae_dup_info.ioa_exclusions | length == 2
+          - >-
+            ioae_dup_info.ioa_exclusions | selectattr('description', 'defined')
+            | map(attribute='description') | select('equalto', 'Ansible integration test') | list | length == 0
+        fail_msg: "The module did not refuse a name that is not unique, or it changed an exclusion"
+
+    - name: "DUPLICATE | Delete the second exclusion by ID"
+      crowdstrike.falcon.ioa_exclusion:
+        ioa_exclusion_id: "{{ ioae_dup2.ioa_exclusion.id }}"
+        state: absent
+      register: ioae_dup_delete
+
+    - name: "DUPLICATE | Search for the name after the delete"
+      crowdstrike.falcon.ioa_exclusion_info:
+        name: "{{ ioae_dup_name }}"
+      register: ioae_dup_after_info
+
+    - name: "DUPLICATE | Verify that one exclusion with the name is left"
+      ansible.builtin.assert:
+        that:
+          - ioae_dup_delete is changed
+          - ioae_dup_after_info.ioa_exclusions | length == 1
+          - ioae_dup_after_info.ioa_exclusions[0].id == ioae_dup1.ioa_exclusion.id
+        fail_msg: "The delete by ID did not delete only the second exclusion"
+
+    # ---- Delete by name ----
+    - name: "DELETE | Delete the exclusion by name in check mode"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_new_name }}"
+        state: absent
+      check_mode: true
+      register: ioae_delete_check
+
+    - name: "DELETE | Search for the exclusion after check mode"
+      crowdstrike.falcon.ioa_exclusion_info:
+        name: "{{ ioae_new_name }}"
+      register: ioae_delete_check_info
+
+    - name: "DELETE | Verify that check mode predicted a delete and deleted nothing"
+      ansible.builtin.assert:
+        that:
+          - ioae_delete_check is changed
+          - ioae_delete_check_info.ioa_exclusions | length == 1
+        fail_msg: "Check mode did not predict the delete or deleted the exclusion"
+
+    # The example name is replaced with the current name of the exclusion.
+    - name: "EXAMPLE | Delete the exclusion by name"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_new_name }}"
+        state: absent
+      register: ioae_delete
+
+    - name: "DELETE | Search for the exclusion after the delete"
+      crowdstrike.falcon.ioa_exclusion_info:
+        name: "{{ ioae_new_name }}"
+      register: ioae_delete_info
+
+    - name: "DELETE | Delete the exclusion by name again"
+      crowdstrike.falcon.ioa_exclusion:
+        name: "{{ ioae_new_name }}"
+        state: absent
+      register: ioae_delete_again
+
+    - name: "DELETE | Verify the delete by name and the second delete"
+      ansible.builtin.assert:
+        that:
+          - ioae_delete is changed
+          - ioae_delete_info.ioa_exclusions | length == 0
+          - ioae_delete_again is not changed
+        fail_msg: "The delete by name failed, or the second delete was a change"
+
+    # ---- Delete by ID ----
+    # The example ID is replaced with the first duplicate exclusion of this run.
+    - name: "EXAMPLE | Delete an exclusion by ID"
+      crowdstrike.falcon.ioa_exclusion:
+        ioa_exclusion_id: "{{ ioae_dup1.ioa_exclusion.id }}"
+        state: absent
+      register: ioae_delete_id
+
+    - name: "DELETE | Search for the exclusion after the delete by ID"
+      crowdstrike.falcon.ioa_exclusion_info:
+        name: "{{ ioae_dup_name }}"
+      register: ioae_delete_id_info
+
+    - name: "DELETE | Delete a missing ID"
+      crowdstrike.falcon.ioa_exclusion:
+        ioa_exclusion_id: "{{ ioae_missing_id }}"
+        state: absent
+      register: ioae_missing_absent
+
+    - name: "DELETE | Verify the delete by ID and the delete of a missing ID"
+      ansible.builtin.assert:
+        that:
+          - ioae_delete_id is changed
+          - ioae_delete_id_info.ioa_exclusions | length == 0
+          - ioae_missing_absent is not changed
+        fail_msg: "The delete by ID failed, or the delete of a missing ID was a change"
+
+  always:
+    # Exclusions first: deleting a host group also deletes its exclusions.
+    - name: "CLEANUP | Find the exclusions of this run"
+      crowdstrike.falcon.ioa_exclusion_info:
+        filter: "name:~'{{ ioae_prefix }}'"
+      register: ioae_cleanup_info
+      failed_when: false
+
+    - name: "CLEANUP | Delete each exclusion of this run by ID"
+      crowdstrike.falcon.ioa_exclusion:
+        ioa_exclusion_id: "{{ item.id }}"
+        state: absent
+      loop: "{{ ioae_cleanup_info.ioa_exclusions | default([]) | selectattr('name', 'match', '^' ~ ((ioae_prefix ~ '-') | regex_escape)) | list }}"
+      loop_control:
+        label: "{{ item.id }}"
+      failed_when: false
+
+    - name: "CLEANUP | Find the exclusions of this run again"
+      crowdstrike.falcon.ioa_exclusion_info:
+        filter: "name:~'{{ ioae_prefix }}'"
+      register: ioae_cleanup_left
+
+    - name: "CLEANUP | Verify that no exclusion of this run is left"
+      vars:
+        ioae_left: "{{ ioae_cleanup_left.ioa_exclusions | default([]) | selectattr('name', 'match', '^' ~ ((ioae_prefix ~ '-') | regex_escape)) | list }}"
+      ansible.builtin.assert:
+        that:
+          - ioae_left | length == 0
+        fail_msg: "Exclusions of this run are left: {{ ioae_left | map(attribute='id') | join(', ') }}"
+
+    - name: "CLEANUP | Find the host groups of this run"
+      crowdstrike.falcon.host_group_info:
+        filter: "name:*'{{ ioae_prefix }}*'"
+      register: ioae_hg_cleanup_info
+      failed_when: false
+
+    - name: "CLEANUP | Delete each host group of this run by ID"
+      crowdstrike.falcon.host_group:
+        host_group: "{{ item.id }}"
+        state: absent
+      loop: "{{ ioae_hg_cleanup_info.host_groups | default([]) | selectattr('name', 'match', '^' ~ (ioae_prefix | regex_escape)) | list }}"
+      loop_control:
+        label: "{{ item.id }}"
+      failed_when: false
+
+    - name: "CLEANUP | Find the host groups of this run again"
+      crowdstrike.falcon.host_group_info:
+        filter: "name:*'{{ ioae_prefix }}*'"
+      register: ioae_hg_cleanup_left
+
+    - name: "CLEANUP | Verify that no host group of this run is left"
+      vars:
+        ioae_hg_left: "{{ ioae_hg_cleanup_left.host_groups | default([]) | selectattr('name', 'match', '^' ~ (ioae_prefix | regex_escape)) | list }}"
+      ansible.builtin.assert:
+        that:
+          - ioae_hg_left | length == 0
+        fail_msg: "Host groups of this run are left: {{ ioae_hg_left | map(attribute='id') | join(', ') }}"
