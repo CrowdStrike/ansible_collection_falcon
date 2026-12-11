@@ -27,6 +27,7 @@ options:
   group_ids:
     description:
       - A list of host group IDs to get information about.
+      - The IDs are compared without regard to case. Each ID is sent once.
       - If not provided, all accessible host groups will be returned (subject to filter and pagination).
       - Mutually exclusive with I(name) and I(filter).
       - The alias I(host_groups) is the name of this option before version 4.16.0.
@@ -289,6 +290,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     escape_fql_value,
     fetch_all_pages,
     handle_return_errors,
+    normalize_id_params,
     search_info,
 )
 
@@ -423,6 +425,7 @@ def main():
         )
 
     check_falconpy_version(module)
+    normalize_id_params(module, "group_ids")
     validate_params(module)
 
     start_time = time.time()

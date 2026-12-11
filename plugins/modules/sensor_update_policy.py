@@ -42,6 +42,7 @@ options:
   policy_id:
     description:
       - The ID of an existing sensor update policy.
+      - The ID is compared without regard to case.
       - Alternative to I(name) + I(platform_name) for identifying existing policies.
       - Use it when the policy ID is already known.
       - The alias I(sensor_update_policy) is the name of this option before version 4.16.0.
@@ -360,6 +361,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     find_by_exact_name,
     get_one_by_id,
     handle_return_errors,
+    normalize_id_params,
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.diff_utils import (
     diff_view,
@@ -701,6 +703,7 @@ def main():
         )
 
     check_falconpy_version(module)
+    normalize_id_params(module, "policy_id", "host_groups")
 
     # Validate parameters
     validate_parameters(module)

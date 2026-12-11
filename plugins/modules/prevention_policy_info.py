@@ -32,7 +32,7 @@ options:
       - An empty list returns no prevention policies.
       - The module fails when an ID does not exist.
         Then the failed result has the policies that were found in RV(prevention_policies), and the API errors.
-      - The IDs are compared without regard to case.
+      - The IDs are compared without regard to case. Each ID is sent once.
       - Mutually exclusive with I(name), I(filter) and I(sort).
     type: list
     elements: str
@@ -374,9 +374,10 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args imp
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
     check_falconpy_version,
+    escape_fql_value,
     get_paginated_results_info,
     handle_return_errors,
-    escape_fql_value,
+    normalize_id_params,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -530,6 +531,7 @@ def main():
         )
 
     check_falconpy_version(module)
+    normalize_id_params(module, "policy_ids")
     validate_params(module)
 
     result = dict(
@@ -546,9 +548,8 @@ def main():
 
     try:
         if policy_ids is not None:
-            # The API IDs are lower case, and repeated IDs come back repeated,
-            # so send each ID once, in lower case and in order.
-            result = get_by_ids(falcon, module, list(dict.fromkeys(pid.lower() for pid in policy_ids)))
+            # normalize_id_params sent each ID once, in lower case and in order.
+            result = get_by_ids(falcon, module, policy_ids)
         else:
             result = search(falcon, module)
 

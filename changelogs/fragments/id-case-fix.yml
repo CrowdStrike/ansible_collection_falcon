@@ -1,0 +1,9 @@
+---
+bugfixes:
+  - host_group, sensor_update_policy, correlation_rule, ngsiem_data_connection - accept an object ID in upper case or with spaces around it. sensor_update_policy also accepts the host group IDs in this form. Before, the API did not find such an ID, and the module failed with "not found".
+  - ngsiem_parser - accept a ``parser_id`` in upper case or with spaces around it. Before, the module did not find the parser.
+  - prevention_policy, response_policy - remove spaces around the ID option and the host group IDs. Before, an ID with spaces failed.
+  - case - accept a ``case_id`` with spaces around it. Before, the API returned an error.
+  - host_group_info, correlation_rule_info, ngsiem_data_connection_info, ngsiem_parser_info - accept IDs in upper case or with spaces, and send each ID once. Before, an upper-case ID was not found, and a repeated ID gave the object twice (or an error for data connections).
+  - case_info - remove spaces around each ID, and send each ID once also when the same ID is given in upper and lower case. Before, the module did not keep the order of an upper-case ID.
+  - prevention_policy_info, response_policy_info - remove spaces around each ID.

@@ -29,7 +29,7 @@ options:
       - An empty list returns no policies.
       - The module fails when an ID does not exist.
         Then the failed result has the policies that were found in RV(policies), and the API errors.
-      - The IDs are compared without regard to case.
+      - The IDs are compared without regard to case. Each ID is sent once.
       - Mutually exclusive with I(name), I(filter) and I(sort).
     type: list
     elements: str
@@ -230,6 +230,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     get_paginated_results_info,
     handle_return_errors,
     name_and_filter,
+    normalize_id_params,
     same_name,
     sanitize_sensor_version,
 )
@@ -293,7 +294,7 @@ def validate_params(module):
         module.fail_json(msg="Parameter 'name' must not be empty")
 
     policy_ids = module.params["policy_ids"]
-    if policy_ids is not None and any(not pid.strip() for pid in policy_ids):
+    if policy_ids is not None and any(not pid for pid in policy_ids):
         module.fail_json(msg="Parameter 'policy_ids' must not contain an empty ID")
 
 
@@ -371,6 +372,7 @@ def main():
         )
 
     check_falconpy_version(module)
+    normalize_id_params(module, "policy_ids")
     validate_params(module)
 
     policy_ids = module.params["policy_ids"]
@@ -381,11 +383,8 @@ def main():
     falcon = authenticate(module, SensorUpdatePolicy)
 
     if policy_ids is not None:
-        # The API IDs are lower case, and repeated IDs come back repeated,
-        # so send each ID once, in lower case and in order.
-        result = get_by_ids(
-            falcon, module, list(dict.fromkeys(pid.strip().lower() for pid in policy_ids))
-        )
+        # normalize_id_params made each ID lowercase and unique, in order.
+        result = get_by_ids(falcon, module, policy_ids)
     else:
         result = search(falcon, module)
 

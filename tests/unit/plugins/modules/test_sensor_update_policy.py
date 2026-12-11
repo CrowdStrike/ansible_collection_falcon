@@ -370,3 +370,30 @@ def test_old_option_name_sensor_update_policy_still_works(api, run_module):
     assert result["changed"] is False
     assert methods(service) == ["get_policies_v2", "get_policies_v2"]
     assert service.called("get_policies_v2")[0] == {"ids": [POLICY_ID]}
+
+
+def test_host_group_ids_are_sent_in_lower_case_without_spaces(api, run_module):
+    group_id = "abcdef1234567890abcdef1234567890"
+    service = api(
+        query_combined_policies_v2=["query_by_name"],
+        perform_policies_action=["add_host_group_missing"],
+        get_policies_v2=["get_one"],
+    )
+
+    run_module(
+        sensor_update_policy,
+        {
+            "name": NAME,
+            "platform_name": "Linux",
+            "host_groups": [" %s " % group_id.upper(), group_id],
+            "host_group_action": "add",
+        },
+    )
+
+    assert service.called("perform_policies_action") == [
+        {
+            "action_name": "add-host-group",
+            "ids": [POLICY_ID],
+            "action_parameters": [{"name": "group_id", "value": group_id}],
+        }
+    ]
