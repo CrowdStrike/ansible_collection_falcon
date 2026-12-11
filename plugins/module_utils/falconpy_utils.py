@@ -304,6 +304,28 @@ def fetch_all_pages(module, result, method, args, page_size, *,  # pylint: disab
     return items, total if total is not None else len(items)
 
 
+def same_name(value, name, casefold=False):
+    """Return True when value is the name, without regard to case if casefold.
+
+    The wanted name is stripped first, as the modules strip their arguments.
+    """
+    value = value or ""
+    name = name.strip()
+    if casefold:
+        return value.casefold() == name.casefold()
+    return value == name
+
+
+def text_before_special(value):
+    """Return the part of value before the first single quote or backslash.
+
+    Some APIs (NG-SIEM data connections, cases) find no object whose name
+    holds one of these characters, also when they are escaped.
+    """
+    special = [i for i in (value.find("'"), value.find("\\")) if i >= 0]
+    return value[:min(special)] if special else value
+
+
 def find_by_exact_name(module, result, method, fql, name, *,  # pylint: disable=too-many-arguments
                        label, args=None, page_size=500, casefold=False, match=None):
     """Return the one object whose name is exactly name, or None.
@@ -335,15 +357,9 @@ def find_by_exact_name(module, result, method, fql, name, *,  # pylint: disable=
         module, result, method, search_args, page_size, action=f"searching for the {label}"
     )
 
-    def same(value):
-        value = value or ""
-        if casefold:
-            return value.casefold() == name.casefold()
-        return value == name
-
     matches = [
         item for item in items
-        if same(item.get("name")) and (match is None or match(item))
+        if same_name(item.get("name"), name, casefold) and (match is None or match(item))
     ]
     if len(matches) > 1:
         module.fail_json(
@@ -386,13 +402,32 @@ def get_one_by_id(module, result, method, label, **kwargs):
     return (body.get("resources") or [None])[0]
 
 
+def name_and_filter(name_fql, user_filter):
+    """Join a name filter and the filter of the user with AND.
+
+    The parentheses keep a "," (OR) in the user filter under the "+" (AND).
+    Either part can be None.
+    """
+    if not name_fql:
+        return user_filter
+    if not user_filter:
+        return name_fql
+    return f"{name_fql}+({user_filter})"
+
+
 def search_info(module, result, method, args, max_limit, *,  # pylint: disable=too-many-arguments
-                action, id_key="id", default_limit=100):
+                action, id_key="id", default_limit=100,
+                name=None, name_fql=None, casefold=False):
     """Run the search of an _info module and return (items, pagination).
 
     When the user sets neither limit nor offset, read every page with the
     largest page size. When the user sets one of them, read only that page,
     with limit 100 and offset 0 as the defaults of the other.
+
+    With name, read every page of name_fql joined with the filter in args,
+    and keep only the objects whose name is equal to name. The caller gives
+    name_fql, because FQL name operators are different for each API, and
+    makes name mutually exclusive with limit and offset.
 
     Args:
         module: The AnsibleModule instance. Its limit and offset options
@@ -404,10 +439,25 @@ def search_info(module, result, method, args, max_limit, *,  # pylint: disable=t
         action: Text for the status message, for example "searching for hosts".
         id_key: The key of the object ID, for the duplicate check.
         default_limit: The page size when the user sets only offset.
+        name: The exact name to keep, or None.
+        name_fql: The FQL filter that finds the objects with this name, or
+            None to compare the names of all the objects that args finds.
+        casefold: Compare the names without case.
 
     Returns:
         A tuple of the list of items and the pagination dict for meta.
     """
+    if name is not None:
+        search_args = dict(args)
+        fql = name_and_filter(name_fql, search_args.pop("filter", None))
+        if fql:
+            search_args["filter"] = fql
+        items, dummy = fetch_all_pages(
+            module, result, method, search_args, max_limit, action=action, id_key=id_key
+        )
+        items = [item for item in items if same_name(item.get("name"), name, casefold)]
+        return items, {"offset": 0, "limit": max_limit, "total": len(items)}
+
     limit = module.params.get("limit")
     offset = module.params.get("offset")
     if limit is None and offset is None:

@@ -113,6 +113,31 @@
             | list | length == 1
         fail_msg: "Filter search did not find the created rule"
 
+    - name: "READ | Find the rule by its exact name"
+      crowdstrike.falcon.correlation_rule_info:
+        name: "{{ test_rule_name }}"
+        filter: "status:'creating',status:'active',status:'inactive'"
+      register: info_by_name
+
+    # The name option is case-sensitive, as the API name filter is.
+    - name: "READ | Find the rule by its name in another case"
+      crowdstrike.falcon.correlation_rule_info:
+        name: "{{ test_rule_name | upper }}"
+      register: info_by_name_upper
+
+    - name: "READ | Find a name that is only the start of the rule name"
+      crowdstrike.falcon.correlation_rule_info:
+        name: "{{ cr_prefix }}"
+      register: info_by_name_part
+
+    - name: "READ | Verify the name option"
+      ansible.builtin.assert:
+        that:
+          - info_by_name.correlation_rules | map(attribute='id') | list == [rule_id]
+          - info_by_name_upper.correlation_rules == []
+          - info_by_name_part.correlation_rules == []
+        fail_msg: "The name option returned unexpected data"
+
     # =====================================================================
     # Phase 3: IDEMPOTENCY - Module skips update during transition
     # =====================================================================

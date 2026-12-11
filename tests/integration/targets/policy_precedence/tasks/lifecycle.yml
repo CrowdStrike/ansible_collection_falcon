@@ -195,8 +195,7 @@
     - name: "DELETE | Delete the test policies"
       action: "{{ prec.policy_module }}"
       args:
-        policy_id: "{{ item if prec.id_option == 'policy_id' else omit }}"
-        sensor_update_policy: "{{ item if prec.id_option == 'sensor_update_policy' else omit }}"
+        policy_id: "{{ item }}"
         state: absent
       loop: ["{{ prec_a }}", "{{ prec_b }}"]
       register: prec_deleted
@@ -211,8 +210,7 @@
     - name: "CLEANUP | Delete the test policies by ID"
       action: "{{ prec.policy_module }}"
       args:
-        policy_id: "{{ item if prec.id_option == 'policy_id' else omit }}"
-        sensor_update_policy: "{{ item if prec.id_option == 'sensor_update_policy' else omit }}"
+        policy_id: "{{ item }}"
         state: absent
       loop: >-
         {{ prec_created.results | default([])
@@ -230,8 +228,7 @@
     - name: "CLEANUP | Delete each policy of this run that is left by ID"
       action: "{{ prec.policy_module }}"
       args:
-        policy_id: "{{ item.id if prec.id_option == 'policy_id' else omit }}"
-        sensor_update_policy: "{{ item.id if prec.id_option == 'sensor_update_policy' else omit }}"
+        policy_id: "{{ item.id }}"
         state: absent
       loop: "{{ prec_cleanup_info[prec.info_key] | default([]) }}"
       loop_control:

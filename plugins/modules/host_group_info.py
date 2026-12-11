@@ -24,13 +24,27 @@ description:
   - Optionally includes detailed member information for each group.
 
 options:
-  host_groups:
+  group_ids:
     description:
       - A list of host group IDs to get information about.
       - If not provided, all accessible host groups will be returned (subject to filter and pagination).
+      - Mutually exclusive with I(name) and I(filter).
+      - The alias I(host_groups) is the name of this option before version 4.16.0.
     type: list
     elements: str
     required: false
+    aliases:
+      - host_groups
+    version_added: "4.16.0"
+  name:
+    description:
+      - The exact name of the host group to get, compared without regard to case.
+      - The API does not allow two host groups whose names differ only in case,
+        so the module returns one host group or none.
+      - Can be combined with I(filter).
+      - Mutually exclusive with I(group_ids), I(limit) and I(offset).
+    type: str
+    version_added: "4.16.0"
   filter:
     description:
       - FQL (Falcon Query Language) filter expression to limit results.
@@ -38,7 +52,7 @@ options:
       - The Host Groups API compares a C(name) filter value with the lowercase form of
         the group name, so the value must be lowercase. C(name:'web servers') finds a
         group named C(Web Servers), but C(name:'Web Servers') finds nothing.
-      - Cannot be used together with I(host_groups).
+      - Mutually exclusive with I(group_ids).
     type: str
     required: false
   limit:
@@ -114,11 +128,15 @@ EXAMPLES = r"""
 
 - name: Get information about specific host groups
   crowdstrike.falcon.host_group_info:
-    host_groups:
+    group_ids:
       - "12345678901234567890abcdef123456"
       - "abcdef123456789012345678901234"
 
-- name: Get a host group by name (name filters must be lowercase)
+- name: Get a host group by its exact name
+  crowdstrike.falcon.host_group_info:
+    name: "Web Servers"
+
+- name: Get a host group by name with an FQL filter (name filters must be lowercase)
   crowdstrike.falcon.host_group_info:
     filter: "name:'{{ group_name | lower }}'"
 
@@ -134,7 +152,7 @@ EXAMPLES = r"""
 
 - name: Get host group information including member details
   crowdstrike.falcon.host_group_info:
-    host_groups: ["12345678901234567890abcdef123456"]
+    group_ids: ["12345678901234567890abcdef123456"]
     include_members: true
 
 - name: Get one page of 100 host groups
@@ -268,6 +286,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args imp
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
     check_falconpy_version,
+    escape_fql_value,
     fetch_all_pages,
     handle_return_errors,
     search_info,
@@ -303,7 +322,8 @@ MAX_LIMIT = 500
 MEMBERS_LIMIT = 5000
 
 HOST_GROUP_INFO_ARGS = {
-    "host_groups": {"type": "list", "elements": "str", "required": False},
+    "group_ids": {"type": "list", "elements": "str", "required": False, "aliases": ["host_groups"]},
+    "name": {"type": "str", "required": False},
     "filter": {"type": "str", "required": False},
     "limit": {"type": "int", "required": False},
     "offset": {"type": "int", "required": False},
@@ -322,11 +342,13 @@ def argspec():
 
 def validate_params(module):
     """Validate module parameters."""
-    # Check mutually exclusive parameters
-    if module.params.get("host_groups") and module.params.get("filter"):
+    if module.params.get("group_ids") and module.params.get("filter"):
         module.fail_json(
-            msg="Parameters 'host_groups' and 'filter' are mutually exclusive"
+            msg="Parameters 'group_ids' and 'filter' are mutually exclusive"
         )
+
+    if module.params["name"] is not None and not module.params["name"].strip():
+        module.fail_json(msg="Parameter 'name' must not be empty")
 
     # Validate limit range
     limit = module.params["limit"]
@@ -354,9 +376,18 @@ def search_host_groups(falcon, module, result):
     if module.params.get("sort"):
         params["sort"] = module.params["sort"]
 
+    name = module.params.get("name")
+    name_fql = None
+    if name is not None:
+        name = name.strip()
+        # The API matches a name filter only with the lowercase form of the
+        # name. Group names cannot hold a quote or a backslash.
+        name_fql = f"name:'{escape_fql_value(name.lower())}'"
+
     return search_info(
         module, result, falcon.query_combined_host_groups, params, MAX_LIMIT,
         action="searching for host groups",
+        name=name, name_fql=name_fql, casefold=True,
     )
 
 
@@ -379,6 +410,11 @@ def main():
     module = AnsibleModule(
         argument_spec=argspec(),
         supports_check_mode=True,
+        mutually_exclusive=[
+            ("group_ids", "name"),
+            ("name", "limit"),
+            ("name", "offset"),
+        ],
     )
 
     if not HAS_FALCONPY:
@@ -401,10 +437,10 @@ def main():
 
     try:
         # Determine which API method to use
-        if module.params.get("host_groups"):
+        if module.params.get("group_ids"):
             # Get specific host groups by ID
             query_result = get_host_groups_by_ids(
-                falcon, module.params["host_groups"]
+                falcon, module.params["group_ids"]
             )
 
             if query_result["status_code"] == 200:

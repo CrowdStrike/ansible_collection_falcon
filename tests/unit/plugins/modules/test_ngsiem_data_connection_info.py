@@ -108,3 +108,68 @@ def test_invalid_arguments_fail(api, run_module, args, message):
     assert result["failed"] is True
     assert message in result["msg"]
     assert service.calls == []
+
+
+def test_name_keeps_only_exact_name_without_case(api, run_module):
+    # name:'x' is a substring match, so the API also returns "-renamed".
+    service = api(list_data_connections=["connection_list_near_match"])
+
+    result = run_module(
+        ngsiem_data_connection_info,
+        {"name": "Ansible-Unit-Fixture-Connection", "filter": "type:'PUSH'"},
+    )
+
+    assert service.called("list_data_connections") == [
+        {"filter": "name:'Ansible-Unit-Fixture-Connection'+(type:'PUSH')", "limit": 500, "offset": 0}
+    ]
+    assert [c["name"] for c in result["data_connections"]] == ["ansible-unit-fixture-connection"]
+    assert result["meta"]["pagination"]["total"] == 1
+
+
+@pytest.mark.parametrize(
+    "name, fql",
+    [
+        # The API finds no name with a quote or a backslash, so the search
+        # uses the part before it, and Python compares the full names.
+        ("ansible-unit-fixture-connection's", "name:'ansible-unit-fixture-connection'"),
+        ("ansible-unit-fixture-connection\\x", "name:'ansible-unit-fixture-connection'"),
+        ("'leading", None),
+    ],
+)
+def test_name_with_quote_or_backslash_searches_the_part_before(api, run_module, name, fql):
+    service = api(list_data_connections=["connection_list_near_match"])
+
+    result = run_module(ngsiem_data_connection_info, {"name": name})
+
+    expected = {"limit": 500, "offset": 0}
+    if fql:
+        expected["filter"] = fql
+    assert service.called("list_data_connections") == [expected]
+    assert result["data_connections"] == []
+
+
+def test_name_not_found_returns_empty_list(api, run_module):
+    api(list_data_connections=["connection_list_missing"])
+
+    result = run_module(ngsiem_data_connection_info, {"name": "ansible-unit-fixture-missing"})
+
+    assert result["data_connections"] == []
+
+
+@pytest.mark.parametrize(
+    "args, message",
+    [
+        ({"name": "x", "connection_ids": [CONNECTION_ID]}, "parameters are mutually exclusive: connection_ids|name"),
+        ({"name": "x", "limit": 1}, "parameters are mutually exclusive: name|limit"),
+        ({"name": "x", "offset": 1}, "parameters are mutually exclusive: name|offset"),
+        ({"name": ""}, "Parameter 'name' must not be empty"),
+    ],
+)
+def test_name_validation(api, run_module, args, message):
+    service = api()
+
+    result = run_module(ngsiem_data_connection_info, args)
+
+    assert result["failed"] is True
+    assert result["msg"] == message
+    assert service.calls == []

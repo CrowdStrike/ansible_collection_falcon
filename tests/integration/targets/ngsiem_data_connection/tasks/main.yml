@@ -284,6 +284,38 @@
             | list | length == 1
         fail_msg: "Filter search did not find the created connection"
 
+    - name: "READ | Find the connection by its exact name, in another case"
+      crowdstrike.falcon.ngsiem_data_connection_info:
+        name: "{{ test_connection_name | upper }}"
+        filter: "type:'PUSH'"
+      register: info_by_name
+
+    # The API name filter is a substring match, so these names find the
+    # connection on the API side. The module keeps only the exact name.
+    - name: "READ | Find names that are only part of the connection name"
+      crowdstrike.falcon.ngsiem_data_connection_info:
+        name: "{{ item }}"
+      loop:
+        - "{{ test_connection_name[:-1] }}"
+        - "{{ test_connection_name[1:] }}"
+      loop_control:
+        label: "{{ item }}"
+      register: info_by_name_part
+
+    - name: "READ | Find the connection name with a quote after it"
+      crowdstrike.falcon.ngsiem_data_connection_info:
+        name: "{{ test_connection_name }}'s"
+      register: info_by_name_quote
+
+    - name: "READ | Verify the name option"
+      ansible.builtin.assert:
+        that:
+          - info_by_name.data_connections | map(attribute='id') | list == [connection_id]
+          - info_by_name_part.results | map(attribute='data_connections') | flatten == []
+          - info_by_name_part.results | length == 2
+          - info_by_name_quote.data_connections == []
+        fail_msg: "The name option returned unexpected data"
+
     - name: "READ | Get connection with provisioning status"
       crowdstrike.falcon.ngsiem_data_connection_info:
         connection_ids:
