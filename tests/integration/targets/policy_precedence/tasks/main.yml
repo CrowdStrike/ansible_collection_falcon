@@ -46,7 +46,6 @@
             precedence_module: crowdstrike.falcon.prevention_policy_precedence
             info_module: crowdstrike.falcon.prevention_policy_info
             policy_key: prevention_policy
-            id_option: policy_id
             info_key: prevention_policies
           - label: sensor update policy
             short: sup
@@ -54,7 +53,6 @@
             precedence_module: crowdstrike.falcon.sensor_update_policy_precedence
             info_module: crowdstrike.falcon.sensor_update_policy_info
             policy_key: sensor_update_policy
-            id_option: sensor_update_policy
             info_key: policies
           - label: response policy
             short: rp
@@ -62,7 +60,6 @@
             precedence_module: crowdstrike.falcon.response_policy_precedence
             info_module: crowdstrike.falcon.response_policy_info
             policy_key: response_policy
-            id_option: policy_id
             info_key: response_policies
 
     - name: "Run the lifecycle of each policy type"

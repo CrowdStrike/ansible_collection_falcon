@@ -22,15 +22,19 @@ description:
   - With no option, returns every case.
 
 options:
-  ids:
+  case_ids:
     description:
       - The IDs of the cases to get.
       - An ID that does not exist is left out of the result.
       - An empty list returns no cases.
       - The cases are returned in the order of the IDs.
       - Mutually exclusive with I(filter), I(q), I(sort) and I(limit).
+      - The alias I(ids) is the name of this option before version 4.16.0.
     type: list
     elements: str
+    aliases:
+      - ids
+    version_added: "4.16.0"
   filter:
     description:
       - The FQL filter to search for cases.
@@ -43,25 +47,25 @@ options:
       - C(status:'closed') matches the cases with a status.
       - C(tags:'malware') matches the cases with a tag.
       - Join conditions with C(+) (AND).
-      - Mutually exclusive with I(ids).
+      - Mutually exclusive with I(case_ids).
     type: str
   q:
     description:
       - The free text to search for in the cases.
-      - Mutually exclusive with I(ids).
+      - Mutually exclusive with I(case_ids).
     type: str
   sort:
     description:
       - The property and direction to sort the results by,
         for example C(created_timestamp.desc) or C(name.asc).
-      - Mutually exclusive with I(ids).
+      - Mutually exclusive with I(case_ids).
     type: str
   limit:
     description:
       - The maximum number of cases to return.
       - With no limit, the module returns every case that matches.
       - Must be 1 or greater.
-      - Mutually exclusive with I(ids).
+      - Mutually exclusive with I(case_ids).
     type: int
 
 extends_documentation_fragment:
@@ -91,7 +95,7 @@ EXAMPLES = r"""
 
 - name: Get cases by ID
   crowdstrike.falcon.case_info:
-    ids:
+    case_ids:
       - "1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d"
 
 - name: Get the case with an exact name (case sensitive)
@@ -355,7 +359,7 @@ MINIMUM_FALCONPY_VERSION = "1.5.5"
 PAGE_SIZE = 100
 
 CASE_INFO_ARGS = {
-    "ids": {"type": "list", "elements": "str", "required": False},
+    "case_ids": {"type": "list", "elements": "str", "required": False, "aliases": ["ids"]},
     "filter": {"type": "str", "required": False},
     "q": {"type": "str", "required": False},
     "sort": {"type": "str", "required": False},
@@ -373,9 +377,9 @@ def argspec():
 
 def validate_params(module):
     """Validate module parameters before any API call."""
-    ids = module.params["ids"]
+    ids = module.params["case_ids"]
     if ids is not None and any(not case_id for case_id in ids):
-        module.fail_json(msg="Parameter 'ids' must not contain an empty ID")
+        module.fail_json(msg="Parameter 'case_ids' must not contain an empty ID")
 
     limit = module.params["limit"]
     if limit is not None and limit < 1:
@@ -438,10 +442,10 @@ def main():
         argument_spec=argspec(),
         supports_check_mode=True,
         mutually_exclusive=[
-            ("ids", "filter"),
-            ("ids", "q"),
-            ("ids", "sort"),
-            ("ids", "limit"),
+            ("case_ids", "filter"),
+            ("case_ids", "q"),
+            ("case_ids", "sort"),
+            ("case_ids", "limit"),
         ],
     )
 
@@ -458,7 +462,7 @@ def main():
         cases=[],
     )
 
-    ids = module.params["ids"]
+    ids = module.params["case_ids"]
     # An empty list from a playbook means "no IDs", not "all cases".
     # Exit before authenticate(), so that it makes no token request.
     if ids is not None and not ids:

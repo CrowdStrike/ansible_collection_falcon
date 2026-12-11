@@ -59,7 +59,7 @@ def ids_of(result):
 def test_get_by_ids(api, run_module):
     service = api(get_cases=["get_several"])
 
-    result = run_module(case_info, {"ids": [CASE_ID, DUP_ID]})
+    result = run_module(case_info, {"case_ids": [CASE_ID, DUP_ID]})
 
     assert not result.get("failed"), result.get("msg")
     assert result["changed"] is False
@@ -72,7 +72,7 @@ def test_get_by_ids_keeps_the_order_of_the_ids(api, run_module):
     """The recorded get_several response has CASE_ID first; ask for DUP_ID first."""
     service = api(get_cases=["get_several"])
 
-    result = run_module(case_info, {"ids": [DUP_ID, CASE_ID]})
+    result = run_module(case_info, {"case_ids": [DUP_ID, CASE_ID]})
 
     assert ids_of(result) == [DUP_ID, CASE_ID]
     assert service.calls == [("get_cases", {"body": {"ids": [DUP_ID, CASE_ID]}})]
@@ -81,7 +81,7 @@ def test_get_by_ids_keeps_the_order_of_the_ids(api, run_module):
 def test_get_by_duplicate_ids_sends_each_id_once(api, run_module):
     service = api(get_cases=["get_several"])
 
-    result = run_module(case_info, {"ids": [CASE_ID, DUP_ID, CASE_ID]})
+    result = run_module(case_info, {"case_ids": [CASE_ID, DUP_ID, CASE_ID]})
 
     assert ids_of(result) == [CASE_ID, DUP_ID]
     assert service.calls == [("get_cases", {"body": {"ids": [CASE_ID, DUP_ID]}})]
@@ -91,7 +91,7 @@ def test_get_by_unknown_id_returns_empty_list(api, run_module):
     # The API returns 200 and no resources for an unknown ID.
     service = api(get_cases=["get_missing"])
 
-    result = run_module(case_info, {"ids": [MISSING_ID]})
+    result = run_module(case_info, {"case_ids": [MISSING_ID]})
 
     assert not result.get("failed"), result.get("msg")
     assert result["cases"] == []
@@ -102,7 +102,7 @@ def test_get_by_empty_id_list_makes_no_call(api, run_module):
     # An empty list means "no IDs", not "every case".
     service = api()
 
-    result = run_module(case_info, {"ids": []})
+    result = run_module(case_info, {"case_ids": []})
 
     assert not result.get("failed"), result.get("msg")
     assert result["changed"] is False
@@ -119,7 +119,7 @@ def test_get_by_ids_in_batches_of_100(api, fixture, run_module):
     ids = ["%08d-0000-0000-0000-000000000000" % n for n in range(101)]
     service = api(get_cases=["get_missing", "get_missing"])
 
-    result = run_module(case_info, {"ids": ids})
+    result = run_module(case_info, {"case_ids": ids})
 
     assert not result.get("failed"), result.get("msg")
     assert service.calls == [
@@ -139,7 +139,7 @@ def test_get_by_id_error_status_with_no_errors_fails(api, fixture, run_module):
     response["body"]["errors"] = []
     service = api(get_cases=[response])
 
-    result = run_module(case_info, {"ids": [CASE_ID]})
+    result = run_module(case_info, {"case_ids": [CASE_ID]})
 
     assert result["failed"] is True
     assert result["msg"] == "Unexpected status 500 while getting cases"
@@ -150,7 +150,7 @@ def test_get_by_id_error_status_with_no_errors_fails(api, fixture, run_module):
 def test_get_by_id_exception_fails(api, run_module):
     service = api(get_cases=[RuntimeError("connection reset")])
 
-    result = run_module(case_info, {"ids": [CASE_ID]})
+    result = run_module(case_info, {"case_ids": [CASE_ID]})
 
     assert result["failed"] is True
     assert result["msg"] == "An error occurred while getting cases: connection reset"
@@ -341,10 +341,10 @@ def test_limit_below_one_fails_before_any_call(api, run_module, limit):
 def test_empty_id_fails_before_any_call(api, run_module):
     service = api()
 
-    result = run_module(case_info, {"ids": [CASE_ID, ""]})
+    result = run_module(case_info, {"case_ids": [CASE_ID, ""]})
 
     assert result["failed"] is True
-    assert result["msg"] == "Parameter 'ids' must not contain an empty ID"
+    assert result["msg"] == "Parameter 'case_ids' must not contain an empty ID"
     assert service.calls == []
 
 
@@ -352,10 +352,10 @@ def test_empty_id_fails_before_any_call(api, run_module):
 def test_ids_with_search_option_fails(api, run_module, other):
     service = api()
 
-    result = run_module(case_info, {"ids": [CASE_ID], other: "x"})
+    result = run_module(case_info, {"case_ids": [CASE_ID], other: "x"})
 
     assert result["failed"] is True
-    assert result["msg"] == "parameters are mutually exclusive: ids|%s" % other
+    assert result["msg"] == "parameters are mutually exclusive: case_ids|%s" % other
     assert service.calls == []
 
 
@@ -393,3 +393,12 @@ def test_missing_falconpy_fails(api, run_module, monkeypatch):
     assert result["failed"] is True
     assert result["msg"] == missing_required_lib("falconpy")
     assert service.calls == []
+
+
+def test_old_option_name_ids_still_works(api, run_module):
+    service = api(get_cases=["get_several"])
+
+    result = run_module(case_info, {"ids": [CASE_ID, DUP_ID]})
+
+    assert ids_of(result) == [CASE_ID, DUP_ID]
+    assert service.calls == [("get_cases", {"body": {"ids": [CASE_ID, DUP_ID]}})]

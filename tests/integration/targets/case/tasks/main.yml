@@ -78,7 +78,7 @@
 
     - name: "VALIDATE | An unknown ID fails"
       crowdstrike.falcon.case:
-        id: "{{ case_missing_id }}"
+        case_id: "{{ case_missing_id }}"
         status: closed
       register: case_missing
       ignore_errors: true
@@ -133,7 +133,7 @@
 
     - name: "CREATE | Read the case by ID"
       crowdstrike.falcon.case_info:
-        ids:
+        case_ids:
           - "{{ case_id }}"
       register: case_read
 
@@ -147,7 +147,8 @@
           - case_read.cases[0].status == "new"
           - case_read.cases[0].tags == ["ansible-int-a"]
 
-    - name: "CREATE | Run the same values again by ID"
+    # The old option name id is an alias of case_id.
+    - name: "CREATE | Run the same values again by ID, with the old option name"
       crowdstrike.falcon.case:
         id: "{{ case_id }}"
         name: "{{ case_name }}"
@@ -170,7 +171,7 @@
 
     - name: "UPDATE | Set the status to in_progress and add tags, by ID (example)"
       crowdstrike.falcon.case:
-        id: "{{ case_id }}"
+        case_id: "{{ case_id }}"
         status: in_progress
         tags:
           - ansible-int-b
@@ -178,7 +179,7 @@
 
     - name: "UPDATE | Read the case"
       crowdstrike.falcon.case_info:
-        ids:
+        case_ids:
           - "{{ case_id }}"
       register: case_read
 
@@ -193,14 +194,14 @@
 
     - name: "UPDATE | Change the severity in check mode"
       crowdstrike.falcon.case:
-        id: "{{ case_id }}"
+        case_id: "{{ case_id }}"
         severity: 60
       check_mode: true
       register: case_check_upd
 
     - name: "UPDATE | Read the case after check mode"
       crowdstrike.falcon.case_info:
-        ids:
+        case_ids:
           - "{{ case_id }}"
       register: case_read_check
 
@@ -213,7 +214,7 @@
 
     - name: "UPDATE | Change the severity and the description in diff mode"
       crowdstrike.falcon.case:
-        id: "{{ case_id }}"
+        case_id: "{{ case_id }}"
         severity: 60
         description: "Changed description"
       diff: true
@@ -231,7 +232,7 @@
 
     - name: "UPDATE | Read the case after the diff mode change"
       crowdstrike.falcon.case_info:
-        ids:
+        case_ids:
           - "{{ case_id }}"
       register: case_read
 
@@ -243,7 +244,7 @@
 
     - name: "UPDATE | Purge the tags that are not in the list"
       crowdstrike.falcon.case:
-        id: "{{ case_id }}"
+        case_id: "{{ case_id }}"
         tags:
           - ansible-int-b
         purge_tags: true
@@ -251,7 +252,7 @@
 
     - name: "UPDATE | Purge the tags again"
       crowdstrike.falcon.case:
-        id: "{{ case_id }}"
+        case_id: "{{ case_id }}"
         tags:
           - ansible-int-b
         purge_tags: true
@@ -259,7 +260,7 @@
 
     - name: "UPDATE | Read the case after the purge"
       crowdstrike.falcon.case_info:
-        ids:
+        case_ids:
           - "{{ case_id }}"
       register: case_read
 
@@ -272,13 +273,13 @@
 
     - name: "UPDATE | Rename the case by ID"
       crowdstrike.falcon.case:
-        id: "{{ case_id }}"
+        case_id: "{{ case_id }}"
         name: "{{ case_renamed }}"
       register: case_rename
 
     - name: "UPDATE | Read the case after the rename"
       crowdstrike.falcon.case_info:
-        ids:
+        case_ids:
           - "{{ case_id }}"
       register: case_read
 
@@ -290,19 +291,19 @@
 
     - name: "UPDATE | Remove the assignee of the case (example)"
       crowdstrike.falcon.case:
-        id: "{{ case_id }}"
+        case_id: "{{ case_id }}"
         assigned_to_user_uuid: ""
       register: case_unassign
 
     - name: "UPDATE | Remove the assignee again"
       crowdstrike.falcon.case:
-        id: "{{ case_id }}"
+        case_id: "{{ case_id }}"
         assigned_to_user_uuid: ""
       register: case_unassign_again
 
     - name: "UPDATE | Read the case after the assignee removal"
       crowdstrike.falcon.case_info:
-        ids:
+        case_ids:
           - "{{ case_id }}"
       register: case_read
 
@@ -345,7 +346,7 @@
 
         - name: "EVIDENCE | Add the same alert again by ID"
           crowdstrike.falcon.case:
-            id: "{{ case_ev_create.case.id }}"
+            case_id: "{{ case_ev_create.case.id }}"
             alerts:
               - "{{ falcon_case_alert_id }}"
           register: case_ev_again
@@ -353,7 +354,7 @@
 
         - name: "EVIDENCE | Add the alert to the main case"
           crowdstrike.falcon.case:
-            id: "{{ case_id }}"
+            case_id: "{{ case_id }}"
             alerts:
               - "{{ falcon_case_alert_id }}"
           register: case_ev_add
@@ -361,7 +362,7 @@
 
         - name: "EVIDENCE | Read the two cases"
           crowdstrike.falcon.case_info:
-            ids:
+            case_ids:
               - "{{ case_ev_create.case.id }}"
               - "{{ case_id }}"
           register: case_ev_read
@@ -419,7 +420,7 @@
 
     - name: "NAME | Read the case after the change by name"
       crowdstrike.falcon.case_info:
-        ids:
+        case_ids:
           - "{{ case_id }}"
       register: case_read
 
@@ -434,7 +435,7 @@
 
     - name: "NAME | Set the same name again by ID"
       crowdstrike.falcon.case:
-        id: "{{ case_id }}"
+        case_id: "{{ case_id }}"
         name: "{{ case_renamed }}"
       register: case_dup_noop
 
@@ -450,7 +451,7 @@
 
     - name: "NAME | Rename the second case to the name of the first"
       crowdstrike.falcon.case:
-        id: "{{ case_dup.case.id }}"
+        case_id: "{{ case_dup.case.id }}"
         name: "{{ case_renamed }}"
 
     - name: "NAME | Wait until the name search finds both cases"
@@ -521,19 +522,19 @@
 
     - name: "CLOSE | Close the case (example)"
       crowdstrike.falcon.case:
-        id: "{{ case_id }}"
+        case_id: "{{ case_id }}"
         status: closed
       register: case_close
 
     - name: "CLOSE | Close the case again"
       crowdstrike.falcon.case:
-        id: "{{ case_id }}"
+        case_id: "{{ case_id }}"
         status: closed
       register: case_close_again
 
     - name: "CLOSE | Read the case after the close"
       crowdstrike.falcon.case_info:
-        ids:
+        case_ids:
           - "{{ case_id }}"
       register: case_read
 
@@ -550,14 +551,14 @@
   always:
     - name: "CLEANUP | Close each case of this run"
       crowdstrike.falcon.case:
-        id: "{{ item }}"
+        case_id: "{{ item }}"
         status: closed
       loop: "{{ case_made_ids }}"
       failed_when: false
 
     - name: "CLEANUP | Read the cases of this run by ID"
       crowdstrike.falcon.case_info:
-        ids: "{{ case_made_ids }}"
+        case_ids: "{{ case_made_ids }}"
       register: case_cleanup_read
       when: case_made_ids | length > 0
       no_log: true

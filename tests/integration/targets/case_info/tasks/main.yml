@@ -87,7 +87,8 @@
         fail_msg: "The limit returned an unexpected number of cases"
         quiet: true
 
-    - name: "EXAMPLE | Get cases by ID"
+    # The old option name ids is an alias of case_ids.
+    - name: "EXAMPLE | Get cases by ID, with the old option name"
       crowdstrike.falcon.case_info:
         ids: "{{ case_limit_info.cases | map(attribute='id') | list }}"
       register: case_ids_info
@@ -110,7 +111,7 @@
 
     - name: "READ | Get cases with an empty ID list"
       crowdstrike.falcon.case_info:
-        ids: []
+        case_ids: []
       register: case_ids_empty
 
     - name: "READ | Verify that an empty ID list returns no case"

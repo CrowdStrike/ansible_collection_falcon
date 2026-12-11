@@ -30,7 +30,7 @@ def api(falcon_api, fixture):
 def test_get_by_ids(api, run_module):
     service = api(get_host_groups=["get_one"])
 
-    result = run_module(host_group_info, {"host_groups": [GROUP_ID]})
+    result = run_module(host_group_info, {"group_ids": [GROUP_ID]})
 
     assert result["changed"] is False
     assert [g["id"] for g in result["host_groups"]] == [GROUP_ID]
@@ -159,7 +159,7 @@ def test_api_error_fails_with_message(api, run_module):
 @pytest.mark.parametrize(
     "args, message",
     [
-        ({"host_groups": [GROUP_ID], "filter": "x"}, "mutually exclusive"),
+        ({"group_ids": [GROUP_ID], "filter": "x"}, "mutually exclusive"),
         ({"limit": 0}, "between 1 and 500"),
         ({"limit": 501}, "between 1 and 500"),
         ({"offset": -1}, "0 or greater"),
@@ -182,3 +182,81 @@ def test_invalid_arguments_fail(api, run_module, args, message):
     assert result["failed"] is True
     assert message in result["msg"]
     assert service.calls == []
+
+
+def test_old_option_name_host_groups_still_works(api, run_module):
+    service = api(get_host_groups=["get_one"])
+
+    result = run_module(host_group_info, {"host_groups": [GROUP_ID]})
+
+    assert [g["id"] for g in result["host_groups"]] == [GROUP_ID]
+    assert service.called("get_host_groups") == [{"ids": [GROUP_ID]}]
+
+
+def test_name_searches_lowercase_name_with_filter_and_keeps_exact_match(api, run_module):
+    service = api(query_combined_host_groups=["info_by_name"])
+
+    result = run_module(
+        host_group_info, {"name": " Ansible-Unit-Fixture-A ", "filter": "group_type:'static'"}
+    )
+
+    # The API matches only the lowercase name, and the user filter keeps its
+    # own parentheses under the AND.
+    assert service.called("query_combined_host_groups") == [
+        {"filter": "name:'ansible-unit-fixture-a'+(group_type:'static')", "limit": 500, "offset": 0}
+    ]
+    assert [g["name"] for g in result["host_groups"]] == ["ansible-unit-fixture-a"]
+    assert result["meta"]["pagination"] == {"offset": 0, "limit": 500, "total": 1}
+
+
+def test_name_leaves_out_other_names(api, run_module):
+    """query_page1 holds two groups, so the compare in Python must drop one."""
+    service = api(query_combined_host_groups=["query_page1"])
+
+    result = run_module(host_group_info, {"name": "ansible-unit-fixture-b"})
+
+    assert [g["name"] for g in result["host_groups"]] == ["ansible-unit-fixture-b"]
+    # The recorded page has a total of 3, so the module reads a second page.
+    assert service.called("query_combined_host_groups") == [
+        {"filter": "name:'ansible-unit-fixture-b'", "limit": 500, "offset": 0},
+        {"filter": "name:'ansible-unit-fixture-b'", "limit": 500, "offset": 2},
+    ]
+
+
+def test_name_not_found_returns_empty_list(api, run_module):
+    service = api(query_combined_host_groups=["query_by_name_missing"])
+
+    result = run_module(host_group_info, {"name": "ansible-unit-fixture-missing"})
+
+    assert result["host_groups"] == []
+    assert service.called("query_combined_host_groups") == [
+        {"filter": "name:'ansible-unit-fixture-missing'", "limit": 500, "offset": 0}
+    ]
+
+
+@pytest.mark.parametrize(
+    "args, message",
+    [
+        ({"name": "x", "group_ids": [GROUP_ID]}, "parameters are mutually exclusive: group_ids|name"),
+        ({"name": "x", "limit": 1}, "parameters are mutually exclusive: name|limit"),
+        ({"name": "x", "offset": 1}, "parameters are mutually exclusive: name|offset"),
+        ({"name": " "}, "Parameter 'name' must not be empty"),
+    ],
+)
+def test_name_validation(api, run_module, args, message):
+    service = api()
+
+    result = run_module(host_group_info, args)
+
+    assert result["failed"] is True
+    assert result["msg"] == message
+    assert service.calls == []
+
+
+def test_search_info_strips_the_name_itself(api, run_module):
+    """search_info gets the name as the caller gives it, with spaces."""
+    from ansible_collections.crowdstrike.falcon.plugins.module_utils import falconpy_utils
+
+    assert falconpy_utils.same_name("ansible-unit-fixture-a", " ansible-unit-fixture-a ")
+    assert not falconpy_utils.same_name("ansible-unit-fixture-a", "Ansible-Unit-Fixture-A")
+    assert falconpy_utils.same_name("ansible-unit-fixture-a", "Ansible-Unit-Fixture-A ", casefold=True)
