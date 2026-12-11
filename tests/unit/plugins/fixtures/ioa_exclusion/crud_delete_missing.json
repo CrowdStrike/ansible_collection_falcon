@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 404,
+        "message": "No resource found with ID 00000000000000000000000000000006"
+      }
+    ],
+    "meta": {
+      "query_time": 0.007357994
+    },
+    "resources": []
+  },
+  "method": "delete_ss_exclusions",
+  "status_code": 404
+}

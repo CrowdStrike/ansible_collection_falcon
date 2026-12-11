@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 404,
+        "message": "host_groups: one or more host_groups not found."
+      }
+    ],
+    "meta": {
+      "query_time": 0.038449664
+    },
+    "resources": []
+  },
+  "method": "create_ss_exclusions",
+  "status_code": 404
+}

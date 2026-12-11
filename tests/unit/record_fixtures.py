@@ -2320,6 +2320,219 @@ def record_sensor_visibility_exclusion(rec, creds):
         cleanup()
 
 
+def record_ioa_exclusion(rec, creds):
+    """Record the IOAExclusions v2 calls of ioa_exclusion_info and ioa_exclusion.
+
+    The exclusions apply only to static host groups with no hosts, and
+    their regexes match only test-only paths and command lines. The searches
+    use the kwargs of the module: filter and sort only when set, offset=None
+    and limit=500.
+    """
+    from falconpy import HostGroup, IOAExclusions
+
+    falcon = IOAExclusions(**creds)
+    groups = HostGroup(**creds)
+    prefix = "%s-ioae" % PREFIX
+    group_name = "%s-hg" % prefix
+    group2_name = "%s-hg2" % prefix
+    missing_id = "f" * 32
+    # The ~ filter matches all the words of the prefix, in any case and order.
+    match_all = "name:~'%s'" % prefix
+
+    def fixture_ids():
+        # The ~ search can find tenant exclusions with the same words, so it
+        # only gives candidates; keep the names that start with the prefix.
+        candidates = resources(falcon.query_ss_exclusions(filter=match_all, offset=None, limit=500))
+        if not candidates:
+            return []
+        found = resources(falcon.get_ss_exclusion_rules_v2(ids=candidates))
+        return [item["id"] for item in found if (item.get("name") or "").startswith(prefix + "-")]
+
+    def group_ids():
+        return [
+            g["id"]
+            for name in (group_name, group2_name)
+            for g in resources(groups.query_combined_host_groups(filter="name:'%s'" % name))
+        ]
+
+    def cleanup():
+        if rec.dry_run:
+            return
+        # The exclusions name the group, so delete them first.
+        ids = fixture_ids()
+        if ids:
+            falcon.delete_ss_exclusions(ids=ids, comment="Fixture cleanup")
+        left = fixture_ids()
+        if left:
+            sys.stderr.write("warning: %d IOA exclusion fixture(s) were not deleted\n" % len(left))
+        found = group_ids()
+        if found:
+            groups.delete_host_groups(ids=found)
+        if group_ids():
+            sys.stderr.write("warning: the IOA exclusion fixture host group was not deleted\n")
+
+    def search(case, **kwargs):
+        return rec.call(case, "query_ss_exclusions", falcon.query_ss_exclusions, offset=None, limit=500, **kwargs)
+
+    def get(case, ids):
+        return rec.call(case, "get_ss_exclusion_rules_v2", falcon.get_ss_exclusion_rules_v2, ids=ids)
+
+    def create(name, part, group_id, **extra):
+        body = {
+            "name": name,
+            "pattern_id": "30113",
+            "ifn_regex": ".*/tmp/%s/%s" % (prefix, part),
+            "cl_regex": ".*%s-%s.*" % (prefix, part),
+            "host_groups": [group_id],
+            "comment": "Fixture exclusion",
+        }
+        body.update(extra)
+        return resources(falcon.create_ss_exclusions(body={"exclusions": [body]}))[0]["id"]
+
+    if rec.cleanup_only:
+        cleanup()
+        return
+
+    cleanup()
+    try:
+        group_id = "1" * 32
+        if not rec.dry_run:
+            group_id = resources(groups.create_host_groups(name=group_name, group_type="static"))[0]["id"]
+        specs = [
+            ("%s-alpha" % prefix, "a", {"description": "Fixture description"}),
+            # The same words as the next name, in another case and order.
+            ("%s-Beta-Gamma" % prefix, "b", {}),
+            ("%s-gamma-beta" % prefix, "c", {}),
+            # Two exclusions with the same name.
+            ("%s-same" % prefix, "d1", {}),
+            ("%s-same" % prefix, "d2", {}),
+            ("%s-parents" % prefix, "e", {
+                # Short parts: a string of 40 or more characters fails test_fixtures_clean.py.
+                "parent_ifn_regex": ".*/tmp/%s/ep" % prefix,
+                "parent_cl_regex": ".*%s-ep.*" % prefix,
+                "grandparent_ifn_regex": ".*/tmp/%s/eg" % prefix,
+                "grandparent_cl_regex": ".*%s-eg.*" % prefix,
+            }),
+        ]
+        ids = []
+        for name, part, extra in specs:
+            ids.append("0" * 32 if rec.dry_run else create(name, part, group_id, **extra))
+        alpha_id, beta_id, gamma_id, same1_id, same2_id, parents_id = ids
+
+        get("get_one", [alpha_id])
+        get("get_several", [alpha_id, beta_id, parents_id])
+        get("get_missing", [missing_id])
+        get("get_one_missing", [alpha_id, missing_id])
+        # The module sends lower case IDs; this shows what the API does with upper case.
+        get("get_upper", [alpha_id.upper()])
+
+        # No filter: every exclusion of the tenant; only the IDs are kept.
+        search("query_all")
+        search("query_by_name", filter="name:~'%s-alpha'" % prefix)
+        found = resources(search("query_by_name_words", filter="name:~'%s-Beta-Gamma'" % prefix))
+        get("get_name_words", found if not rec.dry_run else [beta_id, gamma_id])
+        found = resources(search("query_by_name_same", filter="name:~'%s-same'" % prefix))
+        get("get_name_same", found if not rec.dry_run else [same1_id, same2_id])
+        search("query_by_pattern", filter="pattern_id:'30113'")
+        search(
+            "query_name_pattern_filter",
+            filter="name:~'%s-alpha'+pattern_id:'30113'+(description:~'fixture')" % prefix,
+        )
+        found = resources(search("query_sorted_asc", filter=match_all, sort="name.asc"))
+        get("get_sorted_asc", found if not rec.dry_run else list(ids))
+        found = resources(search("query_sorted_desc", filter=match_all, sort="name.desc"))
+        get("get_sorted_desc", found if not rec.dry_run else list(ids))
+        search("query_empty", filter="name:~'%s-none'" % prefix)
+        search("query_bad_filter", filter="name:'x")
+        # An exclusion deleted between the search and the get.
+        get("get_deleted", [parents_id, missing_id])
+
+        # ioa_exclusion cases, after the info cases so that their fake IDs do
+        # not move. Every create names a test group, except crud_create_global,
+        # which crud_delete_global deletes in the next call. Short parts keep
+        # each regex under 40 characters.
+        group2_id = "3" * 32
+        if not rec.dry_run:
+            group2_id = resources(groups.create_host_groups(name=group2_name, group_type="static"))[0]["id"]
+        crud_name = "%s-crud-c" % prefix
+
+        def crud_body(name, part, host_groups, **extra):
+            body = {
+                "name": name,
+                "pattern_id": "30113",
+                "ifn_regex": ".*/tmp/%s/%s" % (prefix, part),
+                "cl_regex": ".*%s-%s.*" % (prefix, part),
+                "host_groups": host_groups,
+            }
+            body.update(extra)
+            return {"exclusions": [body]}
+
+        def crud_create(case, *args, **extra):
+            return rec.call(case, "create_ss_exclusions", falcon.create_ss_exclusions, body=crud_body(*args, **extra))
+
+        created_crud = crud_create(
+            "crud_create", crud_name, "c", [group_id], description="Fixture description", comment="Fixture",
+        )
+        crud_id = "4" * 32 if rec.dry_run else resources(created_crud)[0]["id"]
+        crud_create("crud_create_bad_pattern", "%s-crud-p" % prefix, "p", [group_id], pattern_id="99999999")
+        crud_create("crud_create_missing_group", "%s-crud-m" % prefix, "m", [missing_id])
+        # find_by_name() of the module reads every page: offset=None, then the count read.
+        rec.call(
+            "crud_query_by_name", "query_ss_exclusions", falcon.query_ss_exclusions,
+            filter="name:~'%s'" % crud_name, offset=None, limit=500,
+        )
+        get("crud_get", [crud_id])
+
+        def update(case, **fields):
+            body = {"id": crud_id}
+            body.update(fields)
+            return rec.call(case, "update_ss_exclusions", falcon.update_ss_exclusions, body={"exclusions": [body]})
+
+        ancestors = {
+            "parent_ifn_regex": ".*/tmp/%s/cp" % prefix,
+            "parent_cl_regex": ".*%s-cp.*" % prefix,
+            "grandparent_ifn_regex": ".*/tmp/%s/cg" % prefix,
+            "grandparent_cl_regex": ".*%s-cg.*" % prefix,
+        }
+        update("crud_update_description", description="Updated description")
+        update("crud_update_description_clear", description="")
+        update("crud_update_ancestors", **ancestors)
+        update("crud_update_ancestors_clear", **{field: "" for field in ancestors})
+        update("crud_update_groups", host_groups=[group_id, group2_id])
+        update("crud_update_groups_purge", host_groups=[group2_id])
+        # Global only for the next case: crud_update_from_global sets a test group again.
+        update("crud_update_global", host_groups=["all"])
+        update("crud_update_from_global", host_groups=[group_id])
+        update("crud_update_pattern", pattern_id="30220")
+        update("crud_update_name", name="%s-crud-r" % prefix, comment="Fixture rename")
+        # After the other updates, so that their responses keep the first regexes.
+        update("crud_update_regex", ifn_regex=".*/tmp/%s/cr" % prefix, cl_regex=".*%s-cr.*" % prefix)
+        rec.call("crud_update_missing", "update_ss_exclusions", falcon.update_ss_exclusions, body={
+            "exclusions": [{"id": missing_id, "description": "Missing"}],
+        })
+        get("crud_get_after", [crud_id])
+        rec.call(
+            "crud_delete", "delete_ss_exclusions", falcon.delete_ss_exclusions, ids=[crud_id], comment="Fixture delete",
+        )
+        rec.call("crud_delete_missing", "delete_ss_exclusions", falcon.delete_ss_exclusions, ids=[missing_id])
+
+        created_global = crud_create("crud_create_global", "%s-crud-g" % prefix, "g", ["all"])
+        global_id = "5" * 32 if rec.dry_run else resources(created_global)[0]["id"]
+        rec.call("crud_delete_global", "delete_ss_exclusions", falcon.delete_ss_exclusions, ids=[global_id])
+
+        # Two exclusions with the same name: the find of the module fails.
+        same_name = "%s-crud-s" % prefix
+        crud_create("crud_create_same", same_name, "s1", [group_id])
+        crud_create("crud_create_same2", same_name, "s2", [group_id])
+        found = resources(rec.call(
+            "crud_query_by_name_same", "query_ss_exclusions", falcon.query_ss_exclusions,
+            filter="name:~'%s'" % same_name, offset=None, limit=500,
+        ))
+        get("crud_get_name_same", found if not rec.dry_run else ["6" * 32, "7" * 32])
+    finally:
+        cleanup()
+
+
 RTR_SESSION_FIELDS = ("session_id", "created_at", "pwd", "offline_queued", "existing_aid_sessions")
 # A fixed rc marker, so that the tests can parse the recorded stdout.
 RTR_MARKER = "__ANSIBLE_RTR_RC_0123456789abcdef__="
@@ -2919,6 +3132,7 @@ SCENARIOS = {
     "sensor_download": record_sensor_download,
     "sensor_update_policy": record_sensor_update_policy,
     "sensor_visibility_exclusion": record_sensor_visibility_exclusion,
+    "ioa_exclusion": record_ioa_exclusion,
 }
 
 

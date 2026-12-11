@@ -1,0 +1,50 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.026125198
+    },
+    "resources": [
+      {
+        "cl_regex": ".*ansible-unit-fixture-ioae-s1.*",
+        "created_by": "api-client-id:fixture-client-3",
+        "created_on": "2026-12-10T19:06:19.489345655Z",
+        "grandparent_cl_regex": "",
+        "grandparent_ifn_regex": "",
+        "host_groups": [
+          "00000000000000000000000000000002"
+        ],
+        "id": "00000000000000000000000000000020",
+        "ifn_regex": ".*/tmp/ansible-unit-fixture-ioae/s1",
+        "last_modified": "2026-12-10T19:06:19.489345655Z",
+        "modified_by": "api-client-id:fixture-client-3",
+        "name": "ansible-unit-fixture-ioae-crud-s",
+        "parent_cl_regex": "",
+        "parent_ifn_regex": "",
+        "pattern_id": "30113",
+        "pattern_name": "ExecutionLin"
+      },
+      {
+        "cl_regex": ".*ansible-unit-fixture-ioae-s2.*",
+        "created_by": "api-client-id:fixture-client-3",
+        "created_on": "2026-12-10T19:06:22.901782522Z",
+        "grandparent_cl_regex": "",
+        "grandparent_ifn_regex": "",
+        "host_groups": [
+          "00000000000000000000000000000002"
+        ],
+        "id": "00000000000000000000000000000021",
+        "ifn_regex": ".*/tmp/ansible-unit-fixture-ioae/s2",
+        "last_modified": "2026-12-10T19:06:22.901782522Z",
+        "modified_by": "api-client-id:fixture-client-3",
+        "name": "ansible-unit-fixture-ioae-crud-s",
+        "parent_cl_regex": "",
+        "parent_ifn_regex": "",
+        "pattern_id": "30113",
+        "pattern_name": "ExecutionLin"
+      }
+    ]
+  },
+  "method": "get_ss_exclusion_rules_v2",
+  "status_code": 200
+}

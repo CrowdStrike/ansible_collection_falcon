@@ -1,0 +1,33 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.022154415
+    },
+    "resources": [
+      {
+        "cl_regex": ".*ansible-unit-fixture-ioae-a.*",
+        "comment": "Fixture exclusion",
+        "created_by": "api-client-id:fixture-client-3",
+        "created_on": "2026-12-10T17:23:26.71679368Z",
+        "description": "Fixture description",
+        "grandparent_cl_regex": "",
+        "grandparent_ifn_regex": "",
+        "host_groups": [
+          "00000000000000000000000000000002"
+        ],
+        "id": "00000000000000000000000000000001",
+        "ifn_regex": ".*/tmp/ansible-unit-fixture-ioae/a",
+        "last_modified": "2026-12-10T17:23:26.71679368Z",
+        "modified_by": "api-client-id:fixture-client-3",
+        "name": "ansible-unit-fixture-ioae-alpha",
+        "parent_cl_regex": "",
+        "parent_ifn_regex": "",
+        "pattern_id": "30113",
+        "pattern_name": "ExecutionLin"
+      }
+    ]
+  },
+  "method": "get_ss_exclusion_rules_v2",
+  "status_code": 200
+}
