@@ -3,6 +3,12 @@
 # Copyright: (c) 2026, CrowdStrike Inc.
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
 
+"""Tests of the ml_exclusion module that only this type has.
+
+The tests that are the same for both exclusion types are in
+test_exclusion_modules.py.
+"""
+
 from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
@@ -10,9 +16,10 @@ __metaclass__ = type
 import copy
 
 import pytest
-from ansible.module_utils.basic import missing_required_lib
 
 from ansible_collections.crowdstrike.falcon.plugins.modules import ml_exclusion
+from ansible_collections.crowdstrike.falcon.plugins.module_utils import exclusion_utils
+from ansible_collections.crowdstrike.falcon.plugins.module_utils import falconpy_utils
 
 # The values that record_ml_exclusion() used for its throwaway exclusions.
 FOLDER = "/tmp/ansible-unit-fixture-mle"
@@ -20,17 +27,13 @@ VALUE_A = FOLDER + "/a/*"
 CRUD_VALUE = FOLDER + "/crud/*"
 CRUD2_VALUE = FOLDER + "/crud2/*"
 GLOBAL_VALUE = FOLDER + "/global/*"
-MISSING_VALUE = FOLDER + "/none/*"
 # The fake IDs that the Sanitizer gave them.
 A_ID = "00000000000000000000000000000001"
 HG = "00000000000000000000000000000003"
 HG2 = "00000000000000000000000000000014"
 CRUD_ID = "00000000000000000000000000000012"
-GLOBAL_ID = "00000000000000000000000000000016"
 # The ID that does not exist ("f" * 32 in the recorder), after sanitizing.
 MISSING_ID = "00000000000000000000000000000009"
-# An ID with hex letters, as the API returns them: lower case.
-LETTERS_ID = "abcdef1234567890abcdef1234567890"
 
 SEARCH_A = ("query_exclusions", {"filter": "value:'%s'" % VALUE_A, "limit": 500})
 GET_A = ("get_exclusions", {"ids": [A_ID]})
@@ -45,7 +48,7 @@ def api(falcon_api, fixture):
 
     def make(**responses):
         return falcon_api(
-            ml_exclusion,
+            exclusion_utils,
             {
                 method: [
                     case if isinstance(case, (dict, Exception)) else fixture("ml_exclusion/" + case)
@@ -56,6 +59,12 @@ def api(falcon_api, fixture):
         )
 
     return make
+
+
+@pytest.fixture(autouse=True)
+def clock(fake_clock):
+    """The read retries sleep in falconpy_utils; a FakeClock makes them instant."""
+    return fake_clock(falconpy_utils)
 
 
 def search(value):
@@ -241,76 +250,6 @@ def test_comment_alone_is_not_a_change(api, run_module):
     assert service.calls == [SEARCH_A, GET_A]
 
 
-def test_value_by_name_is_not_an_update(api, run_module):
-    # Without an ID the value is the key, so it is never sent as a change.
-    service = api(query_exclusions=["query_by_value"], get_exclusions=["get_one"])
-
-    result = run_module(ml_exclusion, {"value": VALUE_A})
-
-    assert result["changed"] is False
-    assert service.calls == [SEARCH_A, GET_A]
-
-
-def test_apply_globally_false_no_change(api, run_module):
-    service = api(query_exclusions=["query_by_value"], get_exclusions=["get_one"])
-
-    result = run_module(ml_exclusion, {"value": VALUE_A, "apply_globally": False})
-
-    assert not result.get("failed"), result.get("msg")
-    assert result["changed"] is False
-    assert service.calls == [SEARCH_A, GET_A]
-
-
-def test_global_already_no_change(api, fixture, run_module):
-    service = api(get_exclusions=[as_get(fixture, "crud_update_global")])
-
-    result = run_module(ml_exclusion, {"ml_exclusion_id": CRUD_ID, "apply_globally": True})
-
-    assert result["changed"] is False
-    assert service.calls == [GET_CRUD]
-
-
-def test_host_group_ids_normalized(api, fixture, run_module):
-    """Compare group IDs stripped, in lower case and as a set.
-
-    The fake IDs of the fixtures are only digits, so their upper case form is
-    the same string. This puts an ID with hex letters in the current groups.
-    """
-    current = as_get(fixture, "crud_create")
-    current["body"]["resources"][0]["groups"][0]["id"] = LETTERS_ID
-    service = api(get_exclusions=[current])
-
-    result = run_module(ml_exclusion, {
-        "ml_exclusion_id": CRUD_ID,
-        "host_groups": [LETTERS_ID.upper(), " %s " % LETTERS_ID],
-        "purge_host_groups": True,
-    })
-
-    assert not result.get("failed"), result.get("msg")
-    assert result["changed"] is False
-    assert service.calls == [GET_CRUD]
-
-
-def test_id_lowercased(api, fixture, run_module):
-    """Send the ID stripped and in lower case.
-
-    The fake IDs are only digits, so this puts an ID with hex letters in the
-    recorded get_one response.
-    """
-    current = copy.deepcopy(fixture("ml_exclusion/get_one"))
-    current["body"]["resources"][0]["id"] = LETTERS_ID
-    service = api(get_exclusions=[current])
-
-    result = run_module(ml_exclusion, {"ml_exclusion_id": " %s " % LETTERS_ID.upper()})
-
-    assert not result.get("failed"), result.get("msg")
-    assert result["changed"] is False
-    assert service.calls == [("get_exclusions", {"ids": [LETTERS_ID]})]
-
-
-# Update
-
-
 def test_update_excluded_from(api, fixture, run_module):
     service = api(get_exclusions=[as_get(fixture, "crud_create")], update_exclusions=["crud_update_excluded_from"])
 
@@ -380,16 +319,6 @@ def test_add_host_group_keeps_current(api, fixture, run_module):
     assert service.calls == [GET_CRUD, ("update_exclusions", {"body": {"id": CRUD_ID, "groups": [HG, HG2]}})]
 
 
-def test_purge_host_groups(api, fixture, run_module):
-    service = api(get_exclusions=[as_get(fixture, "crud_update_groups")], update_exclusions=["crud_update_groups_purge"])
-
-    result = run_module(ml_exclusion, {"ml_exclusion_id": CRUD_ID, "host_groups": [HG2], "purge_host_groups": True})
-
-    assert result["changed"] is True
-    assert result["ml_exclusion"] == resource(fixture, "crud_update_groups_purge")
-    assert service.calls == [GET_CRUD, ("update_exclusions", {"body": {"id": CRUD_ID, "groups": [HG2]}})]
-
-
 def test_update_to_global(api, fixture, run_module):
     service = api(get_exclusions=[as_get(fixture, "crud_update_groups_purge")], update_exclusions=["crud_update_global"])
 
@@ -401,24 +330,13 @@ def test_update_to_global(api, fixture, run_module):
     assert service.calls == [GET_CRUD, ("update_exclusions", {"body": {"id": CRUD_ID, "groups": ["all"]}})]
 
 
-def test_from_global_needs_purge(api, fixture, run_module):
-    service = api(get_exclusions=[as_get(fixture, "crud_update_global")])
-
-    result = run_module(ml_exclusion, {"ml_exclusion_id": CRUD_ID, "host_groups": [HG]})
-
-    assert result["failed"] is True
-    assert result["msg"] == ml_exclusion.GLOBAL_CURRENT_MSG
-    assert result["changed"] is False
-    assert service.calls == [GET_CRUD]
-
-
 def test_apply_globally_false_needs_groups(api, fixture, run_module):
     service = api(get_exclusions=[as_get(fixture, "crud_update_global")])
 
     result = run_module(ml_exclusion, {"ml_exclusion_id": CRUD_ID, "apply_globally": False})
 
     assert result["failed"] is True
-    assert result["msg"] == ml_exclusion.GLOBAL_CURRENT_MSG
+    assert result["msg"] == exclusion_utils.GLOBAL_CURRENT_MSG
     assert service.calls == [GET_CRUD]
 
 
@@ -432,20 +350,6 @@ def test_update_from_global(api, fixture, run_module):
     assert result["changed"] is True
     assert result["ml_exclusion"] == resource(fixture, "crud_update_from_global")
     assert service.calls == [GET_CRUD, ("update_exclusions", {"body": {"id": CRUD_ID, "groups": [HG]}})]
-
-
-def test_from_global_purge_without_apply_globally_false_fails(api, fixture, run_module):
-    # Leaving global needs apply_globally: false as well as purge.
-    service = api(get_exclusions=[as_get(fixture, "crud_update_global")])
-
-    result = run_module(ml_exclusion, {
-        "ml_exclusion_id": CRUD_ID, "host_groups": [HG], "purge_host_groups": True,
-    })
-
-    assert result["failed"] is True
-    assert result["msg"] == ml_exclusion.GLOBAL_CURRENT_MSG
-    assert result["changed"] is False
-    assert service.calls == [GET_CRUD]
 
 
 def test_update_value_by_id(api, fixture, run_module):
@@ -469,23 +373,6 @@ def test_update_value_clash_fails_changed(api, fixture, run_module):
     assert result["msg"] == "exact pattern %s or another equivalent pattern already exists" % VALUE_A
     assert result["changed"] is True
     assert service.calls == [GET_CRUD, ("update_exclusions", {"body": {"id": CRUD_ID, "value": VALUE_A}})]
-
-
-def test_update_deleted_before_write_fails_changed(api, fixture, run_module):
-    # The exclusion is deleted between the get and the update.
-    service = api(
-        get_exclusions=[as_get(fixture, "crud_update_from_global")], update_exclusions=["crud_update_missing"]
-    )
-
-    result = run_module(ml_exclusion, {"ml_exclusion_id": CRUD_ID, "value": FOLDER + "/m/*"})
-
-    assert result["failed"] is True
-    assert result["msg"] == "No resource found with ID %s" % MISSING_ID
-    assert result["changed"] is True
-    assert service.calls == [
-        GET_CRUD,
-        ("update_exclusions", {"body": {"id": CRUD_ID, "value": FOLDER + "/m/*"}}),
-    ]
 
 
 def test_write_exception_reports_changed(api, fixture, run_module):
@@ -526,29 +413,6 @@ def test_present_missing_id_fails(api, run_module):
     assert service.calls == [("get_exclusions", {"ids": [MISSING_ID]})]
 
 
-def test_query_error_fails(api, run_module):
-    service = api(query_exclusions=["query_bad_filter"])
-
-    result = run_module(ml_exclusion, {"value": VALUE_A, "state": "absent"})
-
-    assert result["failed"] is True
-    assert result["msg"] == "Invalid filter expression supplied"
-    assert result["changed"] is False
-    assert result["errors"] == [{"code": 400, "message": "Invalid filter expression supplied"}]
-    assert service.calls == [SEARCH_A]
-
-
-def test_get_by_id_error_fails(api, fixture, run_module):
-    service = api(get_exclusions=[status_without_errors(fixture, "get_one")])
-
-    result = run_module(ml_exclusion, {"ml_exclusion_id": A_ID})
-
-    assert result["failed"] is True
-    assert result["msg"] == "Unexpected status 500 while managing the ML exclusion"
-    assert result["changed"] is False
-    assert service.calls == [GET_A]
-
-
 def test_get_after_search_error_fails(api, fixture, run_module):
     service = api(query_exclusions=["query_by_value"], get_exclusions=[status_without_errors(fixture, "get_one")])
 
@@ -556,7 +420,8 @@ def test_get_after_search_error_fails(api, fixture, run_module):
 
     assert result["failed"] is True
     assert result["msg"] == "Unexpected status 500 while managing the ML exclusion"
-    assert service.calls == [SEARCH_A, GET_A]
+    # The get is retried after a 5xx, then the module fails.
+    assert service.calls == [SEARCH_A] + [GET_A] * (1 + falconpy_utils.SERVER_ERROR_RETRIES)
 
 
 def search_a_with_deleted_id(fixture):
@@ -590,36 +455,6 @@ def test_value_deleted_between_search_and_get(api, fixture, run_module):
     ]
 
 
-def test_value_deleted_before_get_is_absent(api, run_module):
-    # The only exclusion of the search was deleted before the get: nothing to delete.
-    service = api(query_exclusions=["query_by_value"], get_exclusions=["get_missing"])
-
-    result = run_module(ml_exclusion, {"value": VALUE_A, "state": "absent"})
-
-    assert not result.get("failed"), result.get("msg")
-    assert result["changed"] is False
-    assert service.calls == [SEARCH_A, GET_A]
-
-
-def test_value_get_404_without_ids_fails(api, fixture, run_module):
-    """Only a 404 that names each missing ID means "deleted meanwhile".
-
-    The tenant gives the ID in each 404 error, so this copies get_missing
-    and removes the ID.
-    """
-    response = copy.deepcopy(fixture("ml_exclusion/get_missing"))
-    for err in response["body"]["errors"]:
-        err.pop("id")
-    service = api(query_exclusions=["query_by_value"], get_exclusions=[response])
-
-    result = run_module(ml_exclusion, {"value": VALUE_A, "state": "absent"})
-
-    assert result["failed"] is True
-    assert result["msg"] == "Not Found"
-    assert result["changed"] is False
-    assert service.calls == [SEARCH_A, GET_A]
-
-
 def test_value_guard_drops_other_values(api, run_module):
     """Keep only the exact value from the get.
 
@@ -632,25 +467,6 @@ def test_value_guard_drops_other_values(api, run_module):
 
     assert result["changed"] is False
     assert [method for method, _kwargs in service.calls] == ["query_exclusions", "get_exclusions"]
-
-
-def test_value_matches_twice_fails(api, fixture, run_module):
-    """Fail when two exclusions have the value.
-
-    The API keeps values unique, so the tenant cannot give this. This copies
-    get_several and sets every value to VALUE_A.
-    """
-    response = copy.deepcopy(fixture("ml_exclusion/get_several"))
-    for item in response["body"]["resources"]:
-        item["value"] = VALUE_A
-    service = api(query_exclusions=["query_by_value"], get_exclusions=[response])
-
-    result = run_module(ml_exclusion, {"value": VALUE_A, "state": "absent"})
-
-    assert result["failed"] is True
-    assert result["msg"] == "More than one ML exclusion has the value %s" % VALUE_A
-    assert result["changed"] is False
-    assert service.calls == [SEARCH_A, GET_A]
 
 
 def test_read_exception_reports_unchanged(api, run_module):
@@ -691,24 +507,6 @@ def test_absent_with_comment(api, run_module):
     assert service.calls == [GET_CRUD, ("delete_exclusions", {"ids": [CRUD_ID], "comment": "Fixture delete"})]
 
 
-def test_absent_by_id_ignores_value(api, run_module):
-    service = api(get_exclusions=["crud_get_after"], delete_exclusions=["crud_delete"])
-
-    result = run_module(ml_exclusion, {"ml_exclusion_id": CRUD_ID, "value": "/other/*", "state": "absent"})
-
-    assert result["changed"] is True
-    assert service.calls == [GET_CRUD, ("delete_exclusions", {"ids": [CRUD_ID]})]
-
-
-def test_absent_global(api, fixture, run_module):
-    service = api(get_exclusions=[as_get(fixture, "crud_create_global")], delete_exclusions=["crud_delete_global"])
-
-    result = run_module(ml_exclusion, {"ml_exclusion_id": GLOBAL_ID, "state": "absent"})
-
-    assert result["changed"] is True
-    assert service.calls == [("get_exclusions", {"ids": [GLOBAL_ID]}), ("delete_exclusions", {"ids": [GLOBAL_ID]})]
-
-
 def test_absent_check_mode(api, run_module):
     service = api(query_exclusions=["query_by_value"], get_exclusions=["get_one"])
 
@@ -716,33 +514,6 @@ def test_absent_check_mode(api, run_module):
 
     assert result["changed"] is True
     assert service.calls == [SEARCH_A, GET_A]
-
-
-def test_deleted_before_delete_is_no_change(api, run_module):
-    # Another run, or a host group deletion, deleted the exclusion after the get.
-    service = api(get_exclusions=["crud_get_after"], delete_exclusions=["crud_delete_missing"])
-
-    result = run_module(ml_exclusion, {"ml_exclusion_id": CRUD_ID, "state": "absent", "_ansible_diff": True})
-
-    assert not result.get("failed"), result.get("msg")
-    assert result["changed"] is False
-    assert "diff" not in result
-    assert service.calls == [GET_CRUD, ("delete_exclusions", {"ids": [CRUD_ID]})]
-
-
-def test_delete_404_without_errors_fails_changed(api, fixture, run_module):
-    # Only a 404 whose errors say "not found" means "already deleted".
-    service = api(
-        get_exclusions=["crud_get_after"],
-        delete_exclusions=[status_without_errors(fixture, "crud_delete_missing", status=404)],
-    )
-
-    result = run_module(ml_exclusion, {"ml_exclusion_id": CRUD_ID, "state": "absent"})
-
-    assert result["failed"] is True
-    assert result["msg"] == "Unexpected status 404 while managing the ML exclusion"
-    assert result["changed"] is True
-    assert service.calls == [GET_CRUD, ("delete_exclusions", {"ids": [CRUD_ID]})]
 
 
 def test_delete_exception_reports_changed(api, run_module):
@@ -754,23 +525,6 @@ def test_delete_exception_reports_changed(api, run_module):
     assert result["msg"] == "An error occurred while managing the ML exclusion: timed out"
     assert result["changed"] is True
     assert service.calls == [GET_CRUD, ("delete_exclusions", {"ids": [CRUD_ID]})]
-
-
-def test_get_by_id_ignores_another_id(api, fixture, run_module):
-    """Delete nothing when the get returns an exclusion with another ID.
-
-    The tenant returns only the IDs that it was asked for, so this copies
-    crud_get_after and changes the ID.
-    """
-    response = copy.deepcopy(fixture("ml_exclusion/crud_get_after"))
-    response["body"]["resources"][0]["id"] = A_ID
-    service = api(get_exclusions=[response])
-
-    result = run_module(ml_exclusion, {"ml_exclusion_id": CRUD_ID, "state": "absent"})
-
-    assert not result.get("failed"), result.get("msg")
-    assert result["changed"] is False
-    assert service.calls == [GET_CRUD]
 
 
 @pytest.mark.parametrize(
@@ -792,35 +546,13 @@ def test_absent_ignores_create_options(api, run_module, args):
     assert service.calls == [GET_CRUD, ("delete_exclusions", {"ids": [CRUD_ID]})]
 
 
-def test_absent_missing_id_no_change(api, run_module):
-    service = api(get_exclusions=["get_missing"])
-
-    result = run_module(ml_exclusion, {"ml_exclusion_id": MISSING_ID, "state": "absent"})
-
-    assert not result.get("failed"), result.get("msg")
-    assert result["changed"] is False
-    assert service.calls == [("get_exclusions", {"ids": [MISSING_ID]})]
-
-
-def test_absent_not_found(api, run_module):
-    service = api(query_exclusions=["query_by_value_missing"])
-
-    result = run_module(ml_exclusion, {"value": MISSING_VALUE, "state": "absent"})
-
-    assert result["changed"] is False
-    assert service.calls == [search(MISSING_VALUE)]
-
-
-# Arguments
-
-
 @pytest.mark.parametrize(
     "args, msg",
     [
         ({"value": " "}, "Parameter 'value' must not be empty"),
         ({"ml_exclusion_id": " "}, "Parameter 'ml_exclusion_id' must not be empty"),
         ({"value": VALUE_A, "excluded_from": []}, "Parameter 'excluded_from' must have at least one value"),
-        ({"value": VALUE_A, "host_groups": []}, ml_exclusion.EMPTY_GROUPS_MSG),
+        ({"value": VALUE_A, "host_groups": []}, exclusion_utils.EMPTY_GROUPS_MSG),
         ({"value": VALUE_A, "host_groups": [HG, " "]}, "Parameter 'host_groups' must not contain an empty ID"),
         (
             {"value": VALUE_A, "host_groups": [HG, " ALL "]},
@@ -840,16 +572,4 @@ def test_invalid_arguments(api, run_module, args, msg):
 
     assert result["failed"] is True
     assert result["msg"] == msg
-    assert service.calls == []
-
-
-def test_missing_falconpy_fails(api, run_module, monkeypatch):
-    monkeypatch.setattr(ml_exclusion, "HAS_FALCONPY", False)
-    monkeypatch.setattr(ml_exclusion, "FALCONPY_IMPORT_ERROR", "ImportError: falconpy")
-    service = api()
-
-    result = run_module(ml_exclusion, {"value": VALUE_A})
-
-    assert result["failed"] is True
-    assert result["msg"] == missing_required_lib("falconpy")
     assert service.calls == []

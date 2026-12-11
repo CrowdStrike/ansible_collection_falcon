@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 404,
+        "message": "groups: one or more groups not found."
+      }
+    ],
+    "meta": {
+      "query_time": 0.091174369
+    },
+    "resources": null
+  },
+  "method": "create_exclusions",
+  "status_code": 404
+}

@@ -1,0 +1,36 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.707781989
+    },
+    "resources": [
+      {
+        "applied_globally": false,
+        "created_by": "api-client-id:fixture-client-4",
+        "created_on": "2026-12-10T15:32:40.666113787Z",
+        "groups": [
+          {
+            "created_by": "api-client-id:fixture-client-4",
+            "created_timestamp": "2026-12-10T15:32:25.88266887Z",
+            "description": "",
+            "group_type": "static",
+            "id": "00000000000000000000000000000003",
+            "modified_by": "api-client-id:fixture-client-4",
+            "modified_timestamp": "2026-12-10T15:32:25.88266887Z",
+            "name": "ansible-unit-fixture-sve-hg"
+          }
+        ],
+        "id": "00000000000000000000000000000014",
+        "is_descendant_process": true,
+        "last_modified": "2026-12-10T15:32:40.666113787Z",
+        "modified_by": "api-client-id:fixture-client-4",
+        "regexp_value": "\\/tmp\\/ansible-unit-fixture-sve\\/desc\\/[^/\\\\]*",
+        "value": "/tmp/ansible-unit-fixture-sve/desc/*",
+        "value_hash": "00000000000000000000000000000015"
+      }
+    ]
+  },
+  "method": "create_exclusions",
+  "status_code": 201
+}

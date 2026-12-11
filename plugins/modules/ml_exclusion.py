@@ -114,6 +114,8 @@ seealso:
     description: Get information about Falcon machine learning exclusions.
   - module: crowdstrike.falcon.host_group_info
     description: Get information about the host groups that exclusions apply to.
+  - module: crowdstrike.falcon.sensor_visibility_exclusion
+    description: Manage Falcon sensor visibility exclusions.
   - name: ML Exclusions API reference
     description: The CrowdStrike API operations that this module uses.
     link: https://developer.crowdstrike.com/api-reference/collections/ml-exclusions
@@ -289,18 +291,10 @@ ml_exclusion:
 import traceback
 
 from ansible.module_utils.basic import AnsibleModule, missing_required_lib
-from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args import (
-    falconpy_arg_spec,
-)
-from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
-    authenticate,
-    check_falconpy_version,
-    check_status as shared_check_status,
-    escape_fql_value,
-    handle_return_errors,
-)
-from ansible_collections.crowdstrike.falcon.plugins.module_utils.ml_exclusion_utils import (
-    deleted_after_search,
+from ansible_collections.crowdstrike.falcon.plugins.module_utils.exclusion_utils import (
+    ExclusionKind,
+    argspec,
+    execute,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -312,342 +306,57 @@ except ImportError:
     HAS_FALCONPY = False
     FALCONPY_IMPORT_ERROR = traceback.format_exc()
 
-# The search returns nothing, with no error, above 500.
-SEARCH_LIMIT = 500
-
-GLOBAL_GROUP = "all"
-
-EMPTY_GROUPS_MSG = (
-    "Parameter 'host_groups' must name at least one host group; "
-    "use apply_globally to apply the exclusion to all hosts"
-)
-
-GLOBAL_CURRENT_MSG = (
-    "The exclusion is global; set apply_globally: false and "
-    "purge_host_groups: true to apply it to host groups"
-)
-
 ML_EXCLUSION_ARGS = {
-    "state": {"type": "str", "choices": ["present", "absent"], "default": "present"},
-    "value": {"type": "str", "required": False},
-    "ml_exclusion_id": {"type": "str", "required": False},
     "excluded_from": {
         "type": "list",
         "elements": "str",
         "choices": ["blocking", "extraction"],
         "required": False,
     },
-    "host_groups": {"type": "list", "elements": "str", "required": False},
-    "purge_host_groups": {"type": "bool", "default": False},
-    "apply_globally": {"type": "bool", "required": False},
-    "comment": {"type": "str", "required": False},
 }
 
 
-def argspec():
-    """Define the module's argument spec."""
-    args = falconpy_arg_spec()
-    args.update(ML_EXCLUSION_ARGS)
-
-    return args
-
-
-def validate_params(module):
-    """Validate the arguments that need no API call."""
-    params = module.params
-
-    if params["value"] is not None and not params["value"].strip():
-        module.fail_json(msg="Parameter 'value' must not be empty")
-
-    if params["ml_exclusion_id"] is not None and not params["ml_exclusion_id"].strip():
-        module.fail_json(msg="Parameter 'ml_exclusion_id' must not be empty")
-
-    # A delete does not use the other options, so do not refuse their values.
-    if params["state"] == "absent":
-        return
-
-    if params["excluded_from"] is not None and not params["excluded_from"]:
+def validate(module):
+    """Fail on an empty excluded_from list."""
+    if module.params["excluded_from"] is not None and not module.params["excluded_from"]:
         module.fail_json(msg="Parameter 'excluded_from' must have at least one value")
 
-    host_groups = params["host_groups"]
-    if host_groups is not None:
-        if not host_groups:
-            module.fail_json(msg=EMPTY_GROUPS_MSG)
-        if any(not group_id.strip() for group_id in host_groups):
-            module.fail_json(msg="Parameter 'host_groups' must not contain an empty ID")
-        # The API makes an exclusion global when "all" is in its groups.
-        if any(group_id.strip().lower() == GLOBAL_GROUP for group_id in host_groups):
-            module.fail_json(
-                msg="Parameter 'host_groups' must not contain 'all'; "
-                "use apply_globally to apply the exclusion to all hosts"
-            )
-        if params["apply_globally"]:
-            module.fail_json(
-                msg="Parameters 'apply_globally: true' and 'host_groups' are mutually exclusive"
-            )
 
-
-def wanted_host_groups(module):
-    """Return the stripped, lowercased host group IDs, each once, in order."""
-    host_groups = module.params["host_groups"]
-    if host_groups is None:
-        return None
-    return list(dict.fromkeys(group_id.strip().lower() for group_id in host_groups))
-
-
-def current_host_groups(current):
-    """Return the lowercased host group IDs of the current exclusion."""
-    return [
-        group["id"].lower() for group in current.get("groups") or [] if group.get("id")
-    ]
-
-
-def get_by_id(falcon, module, object_id):
-    """Return the exclusion with this ID, or None when the API returns 404."""
-    query_result = falcon.get_exclusions(ids=[object_id])
-    if query_result["status_code"] == 404:
-        return None
-    check_status(module, {"changed": False}, query_result, (200,))
-    # Use only the exclusion with this ID; a delete must not get another one.
-    for item in query_result["body"].get("resources") or []:
-        if (item.get("id") or "").lower() == object_id:
-            return item
-    return None
-
-
-def find_by_value(falcon, module, value):
-    """Return the exclusion with exactly this value, or None."""
-    query_result = falcon.query_exclusions(
-        filter=f"value:'{escape_fql_value(value)}'", limit=SEARCH_LIMIT
-    )
-    check_status(module, {"changed": False}, query_result, (200,))
-    ids = query_result["body"].get("resources") or []
-    if not ids:
-        return None
-
-    get_result = falcon.get_exclusions(ids=ids)
-    # An exclusion deleted after the search gives 404 with its ID, and the
-    # others in resources. Keep the others.
-    if not deleted_after_search(get_result):
-        check_status(module, {"changed": False}, get_result, (200,))
-    # The value filter is exact already; keep only exact values as a guard.
-    matches = [
-        item
-        for item in get_result["body"].get("resources") or []
-        if item.get("value") == value
-    ]
-    if len(matches) > 1:
-        module.fail_json(msg=f"More than one ML exclusion has the value {value}", changed=False)
-
-    return matches[0] if matches else None
-
-
-def check_status(module, result, query_result, ok_codes):
-    """Fail on an unexpected status, and on API errors in a success."""
-    action = "managing the ML exclusion"
-    shared_check_status(module, result, query_result, action, ok_statuses=ok_codes)
-    handle_return_errors(module, result, query_result, action)
-
-
-def diff_view(item):
-    """Return the compared fields of an exclusion for the diff."""
-    if not item:
-        return {}
-    return {
-        "value": item.get("value"),
-        "excluded_from": sorted(item.get("excluded_from") or []),
-        "host_groups": sorted(current_host_groups(item)),
-        "applied_globally": bool(item.get("applied_globally")),
-    }
-
-
-def groups_body(is_global, group_ids):
-    """Return the groups list that the API takes."""
-    return [GLOBAL_GROUP] if is_global else list(group_ids)
-
-
-def resolve_groups(module, current):
-    """Return (global, group IDs) that the user wants, or None for no change."""
-    params = module.params
-    apply_globally = params["apply_globally"]
-    host_groups = wanted_host_groups(module)
-
-    if apply_globally:
-        return True, []
-
-    if current is None:
-        if host_groups is None:
-            module.fail_json(
-                msg="Creating an ML exclusion needs 'host_groups' or 'apply_globally: true'",
-                changed=False,
-            )
-        return False, host_groups
-
-    current_global = bool(current.get("applied_globally"))
-    if host_groups is None:
-        if apply_globally is False and current_global:
-            module.fail_json(msg=GLOBAL_CURRENT_MSG, changed=False)
-        return None
-
-    # Leaving global needs apply_globally: false and purge (a user decision).
-    if current_global and (apply_globally is not False or not params["purge_host_groups"]):
-        module.fail_json(msg=GLOBAL_CURRENT_MSG, changed=False)
-
-    if params["purge_host_groups"]:
-        return False, host_groups
-
-    current_ids = current_host_groups(current)
-    return False, current_ids + [gid for gid in host_groups if gid not in current_ids]
+def create_fields(module):
+    """Return the excluded_from field of the create body."""
+    if not module.params["excluded_from"]:
+        module.fail_json(msg="Creating an ML exclusion needs 'excluded_from'", changed=False)
+    return {"excluded_from": list(dict.fromkeys(module.params["excluded_from"]))}
 
 
 def changed_fields(module, current):
-    """Return the update body fields that differ from the current exclusion."""
-    params = module.params
-    changes = {}
-
-    if (
-        params["ml_exclusion_id"]
-        and params["value"] is not None
-        and params["value"] != current.get("value")
-    ):
-        changes["value"] = params["value"]
-
-    excluded_from = params["excluded_from"]
-    if excluded_from is not None and set(excluded_from) != set(
-        current.get("excluded_from") or []
-    ):
-        changes["excluded_from"] = list(dict.fromkeys(excluded_from))
-
-    groups = resolve_groups(module, current)
-    if groups is not None:
-        is_global, group_ids = groups
-        current_global = bool(current.get("applied_globally"))
-        if is_global != current_global or (
-            not is_global and set(group_ids) != set(current_host_groups(current))
-        ):
-            # The API replaces the whole list, so send the full wanted list.
-            changes["groups"] = groups_body(is_global, group_ids)
-
-    return changes
+    """Return excluded_from when it differs from the current exclusion."""
+    excluded_from = module.params["excluded_from"]
+    if excluded_from is not None and set(excluded_from) != set(current.get("excluded_from") or []):
+        return {"excluded_from": list(dict.fromkeys(excluded_from))}
+    return {}
 
 
-def predicted_view(current, changes):
-    """Return the diff view of the exclusion after the changes."""
-    after = diff_view(current)
-    if "value" in changes:
-        after["value"] = changes["value"]
-    if "excluded_from" in changes:
-        after["excluded_from"] = sorted(changes["excluded_from"])
-    if "groups" in changes:
-        is_global = changes["groups"] == [GLOBAL_GROUP]
-        after["applied_globally"] = is_global
-        after["host_groups"] = [] if is_global else sorted(changes["groups"])
-    return after
+def diff_fields(item):
+    """Return excluded_from for the diff."""
+    return {"excluded_from": sorted(item.get("excluded_from") or [])}
 
 
-def write(module, result, method, ok_codes, **kwargs):
-    """Send a write call; every failure from here on reports changed=true."""
-    # main() reads result["changed"] on an exception: a write that raised can
-    # still have reached the API.
-    result["changed"] = True
-    write_result = method(**kwargs)
-    check_status(module, result, write_result, ok_codes)
-    return write_result
-
-
-def handle_create(falcon, module, result):
-    """Create the exclusion."""
-    params = module.params
-    if not params["excluded_from"]:
-        module.fail_json(msg="Creating an ML exclusion needs 'excluded_from'", changed=False)
-
-    is_global, group_ids = resolve_groups(module, None)
-    body = {
-        "value": params["value"],
-        "excluded_from": list(dict.fromkeys(params["excluded_from"])),
-        "groups": groups_body(is_global, group_ids),
-    }
-    if params["comment"] is not None:
-        body["comment"] = params["comment"]
-
-    after = {
-        "value": body["value"],
-        "excluded_from": body["excluded_from"],
-        "applied_globally": is_global,
-        "groups": [{"id": group_id} for group_id in group_ids],
-    }
-    result["changed"] = True
-    result["diff"] = {"before": {}, "after": diff_view(after)}
-    if module.check_mode:
-        result["ml_exclusion"] = after
-        return
-
-    create_result = write(module, result, falcon.create_exclusions, (200, 201), body=body)
-    result["ml_exclusion"] = (create_result["body"].get("resources") or [None])[0]
-
-
-def handle_present(falcon, module, result, current):
-    """Create the exclusion, or update the values that differ."""
-    if current is None:
-        handle_create(falcon, module, result)
-        return
-
-    changes = changed_fields(module, current)
-    result["ml_exclusion"] = current
-    if not changes:
-        return
-
-    result["changed"] = True
-    result["diff"] = {
-        "before": diff_view(current),
-        "after": predicted_view(current, changes),
-    }
-    if module.check_mode:
-        return
-
-    body = dict(id=current["id"], **changes)
-    if module.params["comment"] is not None:
-        body["comment"] = module.params["comment"]
-    update_result = write(module, result, falcon.update_exclusions, (200,), body=body)
-    result["ml_exclusion"] = (update_result["body"].get("resources") or [None])[0]
-
-
-def handle_absent(falcon, module, result, current):
-    """Delete the exclusion when it exists."""
-    if current is None:
-        return
-
-    result["changed"] = True
-    result["diff"] = {"before": diff_view(current), "after": {}}
-    if module.check_mode:
-        return
-
-    kwargs = {"ids": [current["id"]]}
-    if module.params["comment"] is not None:
-        kwargs["comment"] = module.params["comment"]
-    result["changed"] = True
-    delete_result = falcon.delete_exclusions(**kwargs)
-    if gone_before_delete(delete_result):
-        # Another run, or the deletion of its last host group, deleted the
-        # exclusion after the read. It is absent, so this run changed nothing.
-        result["changed"] = False
-        result.pop("diff", None)
-        return
-    check_status(module, result, delete_result, (200,))
-
-
-def gone_before_delete(delete_result):
-    """Return True for a delete 404 where each error is a 404 (no such ID)."""
-    errors = delete_result["body"].get("errors") or []
-    return delete_result["status_code"] == 404 and bool(errors) and all(
-        err.get("code") == 404 for err in errors
-    )
+KIND = ExclusionKind(
+    "ML exclusion",
+    "an ML exclusion",
+    "ml_exclusion_id",
+    validate=validate,
+    create_fields=create_fields,
+    changed_fields=changed_fields,
+    diff_fields=diff_fields,
+)
 
 
 def main():
     """Entry point for module execution."""
     module = AnsibleModule(
-        argument_spec=argspec(),
+        argument_spec=argspec(KIND, ML_EXCLUSION_ARGS),
         supports_check_mode=True,
         required_one_of=[("value", "ml_exclusion_id")],
     )
@@ -657,37 +366,7 @@ def main():
             msg=missing_required_lib("falconpy"), exception=FALCONPY_IMPORT_ERROR
         )
 
-    check_falconpy_version(module)
-    validate_params(module)
-
-    result = dict(changed=False)
-    falcon = authenticate(module, MLExclusions)
-
-    try:
-        object_id = module.params["ml_exclusion_id"]
-        if object_id:
-            object_id = object_id.strip().lower()
-            current = get_by_id(falcon, module, object_id)
-            if current is None and module.params["state"] == "present":
-                module.fail_json(msg=f"ML exclusion not found: {object_id}", **result)
-        else:
-            current = find_by_value(falcon, module, module.params["value"])
-
-        if module.params["state"] == "present":
-            handle_present(falcon, module, result, current)
-        else:
-            handle_absent(falcon, module, result, current)
-
-    except Exception as e:
-        # result["changed"] is true once write() sent a call.
-        module.fail_json(
-            msg=f"An error occurred while managing the ML exclusion: {str(e)}",
-            **result,
-        )
-
-    if not module._diff:  # pylint: disable=protected-access
-        result.pop("diff", None)
-    module.exit_json(**result)
+    execute(module, KIND, MLExclusions)
 
 
 if __name__ == "__main__":

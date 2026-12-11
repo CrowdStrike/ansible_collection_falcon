@@ -84,6 +84,8 @@ Name | Description
 [crowdstrike.falcon.sensor_update_policy](https://crowdstrike.github.io/ansible_collection_falcon/sensor_update_policy_module.html)|Manage Falcon sensor update policies
 [crowdstrike.falcon.sensor_update_policy_info](https://crowdstrike.github.io/ansible_collection_falcon/sensor_update_policy_info_module.html)|Get information about Falcon Update Sensor Policies
 [crowdstrike.falcon.sensor_update_policy_precedence](https://crowdstrike.github.io/ansible_collection_falcon/sensor_update_policy_precedence_module.html)|Set the precedence of Falcon sensor update policies
+[crowdstrike.falcon.sensor_visibility_exclusion](https://crowdstrike.github.io/ansible_collection_falcon/sensor_visibility_exclusion_module.html)|Manage Falcon sensor visibility exclusions
+[crowdstrike.falcon.sensor_visibility_exclusion_info](https://crowdstrike.github.io/ansible_collection_falcon/sensor_visibility_exclusion_info_module.html)|Get information about Falcon sensor visibility exclusions
 
 ### Connection plugins
 
