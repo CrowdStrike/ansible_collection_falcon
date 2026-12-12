@@ -72,7 +72,10 @@ options:
     type: bool
   host_groups:
     description:
-      - The IDs of the host groups to assign the prevention policy to.
+      - The host groups to assign the prevention policy to.
+      - Each item is a host group ID or a host group name. An item that is not a 32-character
+        hex ID is a name. The module finds each name by its exact name, compared without regard
+        to case, and fails when a name is not found.
       - The IDs are compared without regard to case. An ID that is in the list more than once
         counts once.
       - The module fails before any change when a host group to add does not exist.
@@ -112,7 +115,7 @@ seealso:
 
 requirements:
   - Prevention policies [B(READ), B(WRITE)] API scope
-  - Host Groups [B(READ)] API scope, only when I(host_groups) adds host groups
+  - Host Groups [B(READ)] API scope, only when I(host_groups) adds host groups or has host group names
 
 author:
   - Carlos Matos (@carlosmmatos)
@@ -145,6 +148,14 @@ EXAMPLES = r"""
     host_groups:
       - "abcdef1234567890abcdef1234567890"
       - "1234567890abcdef1234567890abcdef"
+
+- name: Assign the policy to host groups by name
+  crowdstrike.falcon.prevention_policy:
+    name: "Example prevention policy"
+    platform_name: Windows
+    host_groups:
+      - "Web Servers"
+      - "Database Servers"
 
 - name: Set the exact host groups of the policy and remove the others
   crowdstrike.falcon.prevention_policy:
@@ -410,6 +421,10 @@ from ansible.module_utils.basic import AnsibleModule, missing_required_lib
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args import (
     falconpy_arg_spec,
 )
+from ansible_collections.crowdstrike.falcon.plugins.module_utils.host_group_utils import (
+    check_host_groups as shared_check_host_groups,
+    resolve_host_groups,
+)
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
     check_falconpy_version,
@@ -417,6 +432,8 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     escape_fql_value,
     normalize_id_params,
 )
+
+LABEL = "prevention policy"
 
 FALCONPY_IMPORT_ERROR = None
 try:
@@ -507,8 +524,8 @@ def wanted_group_ids(module):
     """Return the set of wanted host group IDs, or None when host_groups is not set."""
     if module.params["host_groups"] is None:
         return None
-    # The API IDs are lower case, and the API ignores the upper-case form of an ID.
-    return {group_id.lower() for group_id in module.params["host_groups"]}
+    # resolve_group_names gave the IDs in lower case.
+    return set(module.params["host_groups"])
 
 
 def current_group_ids(policy):
@@ -529,22 +546,16 @@ def group_changes(module, policy):
 
 def check_host_groups(module, result, group_ids):
     """Fail when a host group to add does not exist."""
-    if not group_ids:
-        return
-    host_group = authenticate(module, HostGroup)
-    api_result = host_group.get_host_groups(ids=group_ids)
-    if api_result["status_code"] == 200:
-        return
-    if api_result["status_code"] == 404:
-        # The API returns 404 with the found groups in resources (or null).
-        found = {
-            (group.get("id") or "").lower()
-            for group in api_result["body"].get("resources") or []
-        }
-        missing = sorted(set(group_ids) - found)
-        if missing:
-            module.fail_json(msg=f"Host groups not found: {', '.join(missing)}", **result)
-    check_status(module, result, api_result, "checking the host groups of")
+    shared_check_host_groups(
+        module, result, lambda: authenticate(module, HostGroup), group_ids, LABEL
+    )
+
+
+def resolve_group_names(module, result):
+    """Replace the host group names in host_groups with their IDs."""
+    module.params["host_groups"] = resolve_host_groups(
+        module, result, lambda: authenticate(module, HostGroup), module.params["host_groups"]
+    )
 
 
 def change_groups(falcon, module, result, policy_id, changes):
@@ -702,6 +713,8 @@ def main():
     falcon = authenticate(module, PreventionPolicy)
 
     try:
+        if module.params["state"] == "present":
+            resolve_group_names(module, result)
         policy_id = module.params["policy_id"]
         if policy_id is not None:
             current = get_by_id(falcon, module, result, policy_id)

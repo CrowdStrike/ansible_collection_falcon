@@ -33,20 +33,55 @@ MATCHING = {
 }
 
 
+# The static group that the recorder made and found by name, after sanitizing.
+GROUP_NAME = "ansible-unit-fixture-sup-a"
+GROUP_ID = "00000000000000000000000000000009"
+OTHER_ID = "0000000000000000000000000000000a"
+
+
 @pytest.fixture
 def api(falcon_api, fixture):
-    """Return a function that patches sensor_update_policy with recorded responses."""
+    """Return a function that patches sensor_update_policy with recorded responses.
+
+    The HostGroup calls (get_host_groups, query_combined_host_groups) go to
+    the same FakeService: the patched authenticate binds both classes.
+    """
 
     def make(**responses):
         return falcon_api(
             sensor_update_policy,
             {
-                method: [fixture("sensor_update_policy/" + case) for case in cases]
+                method: [
+                    case if isinstance(case, dict) else fixture("sensor_update_policy/" + case) for case in cases
+                ]
                 for method, cases in responses.items()
             },
         )
 
     return make
+
+
+@pytest.fixture
+def with_groups(fixture):
+    """Return the recorded policy query page with the given host group IDs."""
+
+    def make(*group_ids):
+        page = copy.deepcopy(fixture("sensor_update_policy/query_by_name"))
+        page["body"]["resources"][0]["groups"] = [{"id": group_id} for group_id in group_ids]
+        return page
+
+    return make
+
+
+def group_action(action, *group_ids):
+    return (
+        "perform_policies_action",
+        {
+            "action_name": "%s-host-group" % action,
+            "ids": [POLICY_ID],
+            "action_parameters": [{"name": "group_id", "value": group_id} for group_id in group_ids],
+        },
+    )
 
 
 def methods(service):
@@ -211,29 +246,182 @@ def test_duplicate_name_fails_with_api_message(api, run_module):
 
 
 def test_add_host_group_sends_group_parameters(api, run_module):
-    group_id = "00000000000000000000000000000009"
+    # The old host_group_action option still works.
     service = api(
         query_combined_policies_v2=["query_by_name"],
-        perform_policies_action=["add_host_group_missing"],
-        get_policies_v2=["get_one"],
+        get_host_groups=["hg_get_found"],
+        perform_policies_action=["add_host_group"],
+        get_policies_v2=["get_with_group"],
     )
 
     result = run_module(
         sensor_update_policy,
-        {"name": NAME, "platform_name": "Linux", "host_groups": [group_id], "host_group_action": "add"},
+        {"name": NAME, "platform_name": "Linux", "host_groups": [GROUP_ID], "host_group_action": "add"},
     )
 
-    assert service.called("perform_policies_action") == [
-        {
-            "action_name": "add-host-group",
-            "ids": [POLICY_ID],
-            "action_parameters": [{"name": "group_id", "value": group_id}],
-        }
+    assert methods(service) == [
+        "query_combined_policies_v2", "get_host_groups", "perform_policies_action", "get_policies_v2",
     ]
-    # current behavior: the API returns 200 with no resources for a group
-    # that does not exist, and the module reports a change for every action.
+    assert service.called("get_host_groups") == [{"ids": [GROUP_ID]}]
+    assert service.calls[2] == group_action("add", GROUP_ID)
     assert result["changed"] is True
-    assert result["host_group_results"] == {"successful_groups": [], "failed_groups": []}
+    assert result["host_group_results"] == {"successful_groups": [GROUP_ID], "failed_groups": []}
+
+
+@pytest.mark.parametrize("host_group_action", [None, "add"])
+def test_host_group_already_assigned_is_not_changed(api, with_groups, run_module, host_group_action):
+    service = api(query_combined_policies_v2=[with_groups(GROUP_ID)], get_policies_v2=["get_with_group"])
+    args = dict(MATCHING, host_groups=[GROUP_ID.upper()], _ansible_diff=True)
+    if host_group_action:
+        args["host_group_action"] = host_group_action
+
+    result = run_module(sensor_update_policy, args)
+
+    assert result["changed"] is False
+    assert "diff" not in result
+    assert "host_group_results" not in result
+    assert methods(service) == ["query_combined_policies_v2", "get_policies_v2"]
+
+
+def test_host_groups_adds_only_missing_groups(api, with_groups, run_module):
+    service = api(
+        query_combined_policies_v2=[with_groups(OTHER_ID)],
+        get_host_groups=["hg_get_found"],
+        perform_policies_action=["add_host_group"],
+        get_policies_v2=["get_with_group"],
+    )
+
+    result = run_module(sensor_update_policy, dict(MATCHING, host_groups=[OTHER_ID, GROUP_ID], _ansible_diff=True))
+
+    assert result["changed"] is True
+    assert service.called("get_host_groups") == [{"ids": [GROUP_ID]}]
+    assert service.called("perform_policies_action") == [group_action("add", GROUP_ID)[1]]
+    assert result["diff"]["before"]["groups"] == [OTHER_ID]
+    assert result["diff"]["after"]["groups"] == [GROUP_ID, OTHER_ID]
+
+
+def test_purge_host_groups_removes_other_groups(api, with_groups, run_module):
+    service = api(
+        query_combined_policies_v2=[with_groups(GROUP_ID, OTHER_ID)],
+        perform_policies_action=["remove_host_group"],
+        get_policies_v2=["get_with_group"],
+    )
+
+    result = run_module(
+        sensor_update_policy, dict(MATCHING, host_groups=[GROUP_ID], purge_host_groups=True, _ansible_diff=True)
+    )
+
+    assert result["changed"] is True
+    assert service.called("perform_policies_action") == [group_action("remove", OTHER_ID)[1]]
+    assert result["host_group_results"] == {"successful_groups": [OTHER_ID], "failed_groups": []}
+    assert result["diff"]["after"]["groups"] == [GROUP_ID]
+
+
+def test_purge_host_groups_removes_then_adds(api, with_groups, run_module):
+    service = api(
+        query_combined_policies_v2=[with_groups(OTHER_ID)],
+        get_host_groups=["hg_get_found"],
+        perform_policies_action=["remove_host_group", "add_host_group"],
+        get_policies_v2=["get_with_group"],
+    )
+
+    run_module(sensor_update_policy, dict(MATCHING, host_groups=[GROUP_ID], purge_host_groups=True))
+
+    assert service.called("perform_policies_action") == [
+        group_action("remove", OTHER_ID)[1],
+        group_action("add", GROUP_ID)[1],
+    ]
+
+
+def test_purge_with_empty_list_removes_all_groups(api, with_groups, run_module):
+    service = api(
+        query_combined_policies_v2=[with_groups(GROUP_ID, OTHER_ID)],
+        perform_policies_action=["remove_host_group"],
+        get_policies_v2=["get_one"],
+    )
+
+    run_module(sensor_update_policy, dict(MATCHING, host_groups=[], purge_host_groups=True))
+
+    assert service.called("perform_policies_action") == [group_action("remove", GROUP_ID, OTHER_ID)[1]]
+
+
+def test_remove_host_group_removes_only_assigned_groups(api, with_groups, run_module):
+    # The old host_group_action option still works.
+    service = api(
+        query_combined_policies_v2=[with_groups(GROUP_ID)],
+        perform_policies_action=["remove_host_group"],
+        get_policies_v2=["get_one"],
+    )
+
+    result = run_module(
+        sensor_update_policy, dict(MATCHING, host_groups=[GROUP_ID, OTHER_ID], host_group_action="remove")
+    )
+
+    assert result["changed"] is True
+    assert service.called("perform_policies_action") == [group_action("remove", GROUP_ID)[1]]
+
+
+def test_remove_host_group_not_assigned_is_not_changed(api, run_module):
+    service = api(query_combined_policies_v2=["query_by_name"], get_policies_v2=["get_one"])
+
+    result = run_module(sensor_update_policy, dict(MATCHING, host_groups=[GROUP_ID], host_group_action="remove"))
+
+    assert result["changed"] is False
+    assert methods(service) == ["query_combined_policies_v2", "get_policies_v2"]
+
+
+def test_host_group_name_is_resolved(api, run_module):
+    service = api(
+        query_combined_policies_v2=["query_by_name"],
+        query_combined_host_groups=["hg_search_by_name"],
+        get_host_groups=["hg_get_found"],
+        perform_policies_action=["add_host_group"],
+        get_policies_v2=["get_with_group"],
+    )
+
+    result = run_module(sensor_update_policy, dict(MATCHING, host_groups=[GROUP_NAME.upper()]))
+
+    assert result["changed"] is True
+    assert service.called("query_combined_host_groups") == [
+        {"filter": "name:['%s']" % GROUP_NAME, "limit": 500, "offset": 0}
+    ]
+    assert service.called("perform_policies_action") == [group_action("add", GROUP_ID)[1]]
+
+
+def test_host_group_name_not_found_fails_before_any_change(api, run_module):
+    service = api(query_combined_host_groups=["hg_search_by_name"])
+
+    result = run_module(sensor_update_policy, dict(MATCHING, host_groups=[GROUP_NAME, "no such group"]))
+
+    assert result["failed"] is True
+    assert result["msg"] == "Host groups not found: no such group"
+    assert methods(service) == ["query_combined_host_groups"]
+
+
+def test_missing_host_group_id_fails_before_any_change(api, run_module, fixture):
+    service = api(
+        query_combined_policies_v2=["query_by_name"],
+        get_host_groups=[fixture("prevention_policy/hg_get_all_missing")],
+    )
+    missing = "00000000000000000000000000000005"
+
+    result = run_module(sensor_update_policy, dict(MATCHING, host_groups=[missing]))
+
+    assert result["failed"] is True
+    assert result["msg"] == "Host groups not found: %s" % missing
+    assert "perform_policies_action" not in methods(service)
+
+
+def test_host_groups_absent_does_not_read_groups(api, run_module):
+    service = api(query_combined_policies_v2=["query_by_name"], delete_policies=["delete"])
+
+    result = run_module(
+        sensor_update_policy,
+        {"name": NAME, "platform_name": "Linux", "state": "absent", "host_groups": ["Some Group"]},
+    )
+
+    assert result["changed"] is True
+    assert methods(service) == ["query_combined_policies_v2", "delete_policies"]
 
 
 @pytest.mark.parametrize(
@@ -242,10 +430,16 @@ def test_add_host_group_sends_group_parameters(api, run_module):
         ({"name": NAME}, "'platform_name' is required when creating"),
         ({"name": NAME, "state": "absent"}, "'platform_name' is required when using 'name'"),
         ({"state": "absent"}, "Either 'policy_id'"),
-        ({"policy_id": POLICY_ID, "host_groups": ["x"]}, "'host_group_action' is required"),
         ({"policy_id": POLICY_ID, "host_group_action": "add"}, "'host_groups' is required"),
+        ({"policy_id": POLICY_ID, "host_groups": [], "host_group_action": "add"}, "'host_groups' is required"),
+        ({"policy_id": POLICY_ID, "host_groups": [" "]}, "'host_groups' must not contain an empty ID"),
+        (
+            {"policy_id": POLICY_ID, "host_groups": ["x"], "host_group_action": "add", "purge_host_groups": True},
+            "mutually exclusive: purge_host_groups, host_group_action",
+        ),
     ],
-    ids=["create-no-platform", "absent-no-platform", "absent-no-id", "groups-no-action", "action-no-groups"],
+    ids=["create-no-platform", "absent-no-platform", "absent-no-id", "action-no-groups", "action-empty-groups",
+         "empty-group", "purge-and-action"],
 )
 def test_invalid_arguments_fail_before_api_calls(api, run_module, args, message):
     service = api()
@@ -286,8 +480,8 @@ def test_check_mode_diff_shows_create(api, run_module):
 
 
 def test_check_mode_diff_shows_enable_and_host_group(api, run_module):
-    service = api(query_combined_policies_v2=["query_by_name"])
-    group_id = "00000000000000000000000000000009"
+    service = api(query_combined_policies_v2=["query_by_name"], get_host_groups=["hg_get_found"])
+    group_id = GROUP_ID
 
     result = run_module(
         sensor_update_policy,
@@ -307,6 +501,31 @@ def test_check_mode_diff_shows_enable_and_host_group(api, run_module):
     assert result["diff"]["before"]["groups"] == []
     assert result["diff"]["after"]["enabled"] is True
     assert result["diff"]["after"]["groups"] == [group_id]
+    assert result["host_group_results"] == {"successful_groups": [group_id], "failed_groups": []}
+    assert methods(service) == ["query_combined_policies_v2", "get_host_groups"]
+
+
+def test_check_mode_purge_predicts_remove_without_writing(api, with_groups, run_module):
+    service = api(query_combined_policies_v2=[with_groups(GROUP_ID, OTHER_ID)])
+
+    result = run_module(
+        sensor_update_policy,
+        dict(MATCHING, host_groups=[GROUP_ID], purge_host_groups=True, _ansible_diff=True),
+        check_mode=True,
+    )
+
+    assert result["changed"] is True
+    assert result["diff"]["before"]["groups"] == [GROUP_ID, OTHER_ID]
+    assert result["diff"]["after"]["groups"] == [GROUP_ID]
+    assert methods(service) == ["query_combined_policies_v2"]
+
+
+def test_check_mode_assigned_group_is_not_changed(api, with_groups, run_module):
+    service = api(query_combined_policies_v2=[with_groups(GROUP_ID)])
+
+    result = run_module(sensor_update_policy, dict(MATCHING, host_groups=[GROUP_ID]), check_mode=True)
+
+    assert result["changed"] is False
     assert methods(service) == ["query_combined_policies_v2"]
 
 
@@ -376,6 +595,7 @@ def test_host_group_ids_are_sent_in_lower_case_without_spaces(api, run_module):
     group_id = "abcdef1234567890abcdef1234567890"
     service = api(
         query_combined_policies_v2=["query_by_name"],
+        get_host_groups=["hg_get_found"],
         perform_policies_action=["add_host_group_missing"],
         get_policies_v2=["get_one"],
     )

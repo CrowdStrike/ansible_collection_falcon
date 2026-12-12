@@ -622,6 +622,54 @@
           - rp_linux_vals.ExecCommand
         fail_msg: "The purge did not leave only the first group, or the second run changed the policy"
 
+    - name: "EXAMPLE | Assign the policy to host groups by name"
+      crowdstrike.falcon.response_policy:
+        name: "{{ rp_linux_name }}"
+        platform_name: Linux
+        host_groups:
+          - "{{ rp_hg_a_name }}"
+          - "{{ rp_hg_b_name | upper }}"
+        purge_host_groups: true
+      register: rp_hg_names
+
+    - name: "HOST GROUPS | Assign the same host groups by name again"
+      crowdstrike.falcon.response_policy:
+        name: "{{ rp_linux_name }}"
+        platform_name: Linux
+        host_groups:
+          - "{{ rp_hg_b_id }}"
+          - "{{ rp_hg_a_name | upper }}"
+        purge_host_groups: true
+      register: rp_hg_names_again
+
+    - name: "HOST GROUPS | Assign a host group name that does not exist"
+      crowdstrike.falcon.response_policy:
+        name: "{{ rp_linux_name }}"
+        platform_name: Linux
+        host_groups:
+          - "{{ rp_hg_a_id }}"
+          - "{{ rp_prefix }}-hg-missing"
+        purge_host_groups: true
+      register: rp_hg_name_missing
+      ignore_errors: true
+
+    - name: "HOST GROUPS | Read the policy after the names"
+      crowdstrike.falcon.response_policy_info:
+        policy_ids:
+          - "{{ rp_linux_id }}"
+      register: rp_hg_names_info
+
+    - name: "HOST GROUPS | Verify the names, the second run and the missing name"
+      ansible.builtin.assert:
+        that:
+          - rp_hg_names is changed
+          - rp_hg_names_again is not changed
+          - rp_hg_name_missing is failed
+          - rp_hg_name_missing is not changed
+          - "rp_hg_name_missing.msg == 'Host groups not found: ' ~ rp_prefix ~ '-hg-missing'"
+          - rp_hg_names_info.response_policies[0].groups | map(attribute='id') | sort == [rp_hg_a_id, rp_hg_b_id] | sort
+        fail_msg: "Host group names did not resolve, or a missing name changed the policy"
+
     # ---- Delete ----
     - name: "DELETE | Delete the enabled Linux policy in check mode"
       crowdstrike.falcon.response_policy:

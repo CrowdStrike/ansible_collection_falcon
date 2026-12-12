@@ -16,6 +16,8 @@ from ansible_collections.crowdstrike.falcon.plugins.modules import host_group
 NAME = "ansible-unit-fixture-a"
 MIXED_NAME = "Ansible-Unit-Fixture-A"
 GROUP_ID = "00000000000000000000000000000001"
+HOST_1 = "0000000000000000000000000000000a"
+HOST_2 = "0000000000000000000000000000000b"
 
 
 @pytest.fixture
@@ -25,10 +27,45 @@ def api(falcon_api, fixture):
     def make(**responses):
         return falcon_api(
             host_group,
-            {method: [fixture("host_group/" + case) for case in cases] for method, cases in responses.items()},
+            {
+                method: [case if isinstance(case, dict) else fixture("host_group/" + case) for case in cases]
+                for method, cases in responses.items()
+            },
         )
 
     return make
+
+
+@pytest.fixture
+def members(fixture):
+    """Return the recorded empty member ID page with the given host IDs in it.
+
+    The recorder cannot add a real host to a group, so the tests put the IDs
+    in the recorded empty page.
+    """
+
+    def make(*host_ids):
+        page = copy.deepcopy(fixture("host_group/member_ids_empty"))
+        page["body"]["resources"] = list(host_ids)
+        page["body"]["meta"]["pagination"]["total"] = len(host_ids)
+        return page
+
+    return make
+
+
+def members_call():
+    return ("query_group_members", {"id": GROUP_ID, "limit": 5000, "offset": 0})
+
+
+def hosts_call(action, *host_ids):
+    return (
+        "perform_group_action",
+        {
+            "action_name": "%s-hosts" % action,
+            "ids": [GROUP_ID],
+            "filter": 'device_id:["%s"]' % '","'.join(host_ids),
+        },
+    )
 
 
 def test_present_creates_missing_group(api, run_module):
@@ -196,24 +233,168 @@ def test_present_duplicate_name_fails_with_api_message(api, run_module):
 
 
 def test_add_hosts_uses_device_id_filter(api, run_module):
+    # The old host_action option still works.
     service = api(
         query_combined_host_groups=["query_by_name"],
+        query_group_members=["member_ids_empty"],
         perform_group_action=["add_hosts_missing_host"],
     )
-    host_id = "00000000000000000000000000000009"
 
     result = run_module(
-        host_group, {"name": NAME, "hosts": [host_id], "host_action": "add"}
+        host_group, {"name": NAME, "hosts": [HOST_1], "host_action": "add"}
     )
 
-    assert service.called("perform_group_action") == [
-        {"action_name": "add-hosts", "ids": [GROUP_ID], "filter": 'device_id:["%s"]' % host_id}
-    ]
-    # current behavior: the API returns the group, not the hosts, so the
-    # group ID is reported as a successful host and the task is changed even
-    # when the host does not exist.
+    assert service.calls[1:] == [members_call(), hosts_call("add", HOST_1)]
+    # The API returns the group, not the hosts, also for a host that does
+    # not exist. The module reports the host IDs that it sent.
     assert result["changed"] is True
-    assert result["action_results"]["successful_hosts"] == [GROUP_ID]
+    assert result["action_results"] == {"successful_hosts": [HOST_1], "failed_hosts": []}
+
+
+def test_hosts_adds_only_the_missing_hosts(api, members, run_module):
+    service = api(
+        query_combined_host_groups=["query_by_name"],
+        query_group_members=[members(HOST_1)],
+        perform_group_action=["add_hosts_missing_host"],
+    )
+
+    result = run_module(host_group, {"name": NAME, "hosts": [HOST_1.upper(), HOST_2], "_ansible_diff": True})
+
+    assert result["changed"] is True
+    assert service.calls[1:] == [members_call(), hosts_call("add", HOST_2)]
+    assert result["action_results"] == {"successful_hosts": [HOST_2], "failed_hosts": []}
+    assert result["diff"]["before"]["hosts"] == [HOST_1]
+    assert result["diff"]["after"]["hosts"] == [HOST_1, HOST_2]
+
+
+@pytest.mark.parametrize("host_action", [None, "add"])
+def test_hosts_already_in_group_are_not_changed(api, members, run_module, host_action):
+    service = api(query_combined_host_groups=["query_by_name"], query_group_members=[members(HOST_1, HOST_2)])
+
+    args = {"name": NAME, "hosts": [HOST_2, HOST_1], "_ansible_diff": True}
+    if host_action:
+        args["host_action"] = host_action
+
+    result = run_module(host_group, args)
+
+    assert result["changed"] is False
+    assert "diff" not in result
+    assert "action_results" not in result
+    assert methods(service) == ["query_combined_host_groups", "query_group_members"]
+
+
+def test_hosts_without_purge_keeps_other_hosts(api, members, run_module):
+    service = api(query_combined_host_groups=["query_by_name"], query_group_members=[members(HOST_1, HOST_2)])
+
+    result = run_module(host_group, {"name": NAME, "hosts": [HOST_1]})
+
+    assert result["changed"] is False
+    assert methods(service) == ["query_combined_host_groups", "query_group_members"]
+
+
+def test_purge_hosts_removes_other_hosts(api, members, run_module):
+    service = api(
+        query_combined_host_groups=["query_by_name"],
+        query_group_members=[members(HOST_1, HOST_2)],
+        perform_group_action=["remove_hosts_missing_host"],
+    )
+
+    result = run_module(host_group, {"name": NAME, "hosts": [HOST_1], "purge_hosts": True, "_ansible_diff": True})
+
+    assert result["changed"] is True
+    assert service.calls[1:] == [members_call(), hosts_call("remove", HOST_2)]
+    assert result["diff"]["after"]["hosts"] == [HOST_1]
+
+
+def test_purge_hosts_with_empty_list_removes_all_hosts(api, members, run_module):
+    service = api(
+        query_combined_host_groups=["query_by_name"],
+        query_group_members=[members(HOST_1, HOST_2)],
+        perform_group_action=["remove_hosts_missing_host"],
+    )
+
+    result = run_module(host_group, {"name": NAME, "hosts": [], "purge_hosts": True})
+
+    assert result["changed"] is True
+    assert service.calls[1:] == [members_call(), hosts_call("remove", HOST_1, HOST_2)]
+
+
+def test_purge_hosts_removes_then_adds(api, members, run_module):
+    service = api(
+        query_combined_host_groups=["query_by_name"],
+        query_group_members=[members(HOST_1)],
+        perform_group_action=["remove_hosts_missing_host", "add_hosts_missing_host"],
+    )
+
+    result = run_module(host_group, {"name": NAME, "hosts": [HOST_2], "purge_hosts": True})
+
+    assert service.calls[1:] == [members_call(), hosts_call("remove", HOST_1), hosts_call("add", HOST_2)]
+    assert result["action_results"]["successful_hosts"] == [HOST_1, HOST_2]
+
+
+def test_remove_hosts_removes_only_hosts_in_group(api, members, run_module):
+    # The old host_action option still works.
+    service = api(
+        query_combined_host_groups=["query_by_name"],
+        query_group_members=[members(HOST_1)],
+        perform_group_action=["remove_hosts_missing_host"],
+    )
+
+    result = run_module(host_group, {"name": NAME, "hosts": [HOST_1, HOST_2], "host_action": "remove"})
+
+    assert result["changed"] is True
+    assert service.calls[1:] == [members_call(), hosts_call("remove", HOST_1)]
+
+
+def test_remove_hosts_not_in_group_is_not_changed(api, run_module):
+    service = api(query_combined_host_groups=["query_by_name"], query_group_members=["member_ids_empty"])
+
+    result = run_module(host_group, {"name": NAME, "hosts": [HOST_1], "host_action": "remove"})
+
+    assert result["changed"] is False
+    assert methods(service) == ["query_combined_host_groups", "query_group_members"]
+
+
+def test_member_read_error_fails_with_api_message(api, run_module):
+    api(get_host_groups=["get_one"], query_group_members=["member_ids_missing_group"])
+
+    result = run_module(host_group, {"group_id": GROUP_ID, "hosts": [HOST_1]})
+
+    assert result["failed"] is True
+    assert result["msg"] == "Group not found"
+
+
+def test_host_action_error_goes_to_failed_hosts(api, run_module):
+    # As before, a failed host action does not fail the module.
+    error = {"status_code": 400, "body": {"errors": [{"code": 400, "message": "bad filter"}], "resources": None}}
+    api(
+        query_combined_host_groups=["query_by_name"],
+        query_group_members=["member_ids_empty"],
+        perform_group_action=[error],
+    )
+
+    result = run_module(host_group, {"name": NAME, "hosts": [HOST_1]})
+
+    assert result["changed"] is False
+    assert result["action_results"] == {
+        "successful_hosts": [],
+        "failed_hosts": [{"code": 400, "message": "bad filter"}],
+    }
+
+
+def test_new_group_adds_hosts_without_member_read(api, run_module):
+    service = api(
+        query_combined_host_groups=["query_by_name_missing"],
+        create_host_groups=["create_static"],
+        perform_group_action=["add_hosts_missing_host"],
+    )
+
+    result = run_module(host_group, {"name": NAME, "hosts": [HOST_1], "_ansible_diff": True})
+
+    assert result["changed"] is True
+    assert methods(service) == ["query_combined_host_groups", "create_host_groups", "perform_group_action"]
+    assert service.calls[2] == hosts_call("add", HOST_1)
+    assert result["diff"]["after"]["hosts"] == [HOST_1]
 
 
 def test_absent_deletes_existing_group(api, run_module):
@@ -286,16 +467,41 @@ def test_check_mode_predicts_update_without_writing(api, run_module):
 
 
 def test_check_mode_predicts_host_action_without_writing(api, run_module):
-    service = api(query_combined_host_groups=["query_by_name"])
+    service = api(query_combined_host_groups=["query_by_name"], query_group_members=["member_ids_empty"])
 
     result = run_module(
         host_group,
-        {"name": NAME, "hosts": ["00000000000000000000000000000009"], "host_action": "add"},
+        {"name": NAME, "hosts": [HOST_1], "host_action": "add", "_ansible_diff": True},
         check_mode=True,
     )
 
     assert result["changed"] is True
-    assert methods(service) == ["query_combined_host_groups"]
+    assert result["action_results"] == {"successful_hosts": [HOST_1], "failed_hosts": []}
+    assert result["diff"]["before"]["hosts"] == []
+    assert result["diff"]["after"]["hosts"] == [HOST_1]
+    assert methods(service) == ["query_combined_host_groups", "query_group_members"]
+
+
+def test_check_mode_hosts_in_group_are_not_changed(api, members, run_module):
+    service = api(query_combined_host_groups=["query_by_name"], query_group_members=[members(HOST_1)])
+
+    result = run_module(host_group, {"name": NAME, "hosts": [HOST_1]}, check_mode=True)
+
+    assert result["changed"] is False
+    assert methods(service) == ["query_combined_host_groups", "query_group_members"]
+
+
+def test_check_mode_predicts_purge_without_writing(api, members, run_module):
+    service = api(query_combined_host_groups=["query_by_name"], query_group_members=[members(HOST_1, HOST_2)])
+
+    result = run_module(
+        host_group, {"name": NAME, "hosts": [HOST_1], "purge_hosts": True, "_ansible_diff": True}, check_mode=True
+    )
+
+    assert result["changed"] is True
+    assert result["action_results"]["successful_hosts"] == [HOST_2]
+    assert result["diff"]["after"]["hosts"] == [HOST_1]
+    assert methods(service) == ["query_combined_host_groups", "query_group_members"]
 
 
 def test_check_mode_predicts_delete_without_deleting(api, run_module):
@@ -356,10 +562,16 @@ def test_no_diff_without_diff_mode(api, run_module):
         ({}, "Either 'name' (for new groups) or 'group_id'"),
         ({"state": "absent"}, "Either 'group_id' or 'name' is required"),
         ({"name": NAME, "group_type": "dynamic"}, "'assignment_rule' is required"),
-        ({"name": NAME, "hosts": ["x"]}, "'host_action' is required"),
         ({"name": NAME, "host_action": "add"}, "'hosts' is required"),
+        ({"name": NAME, "hosts": [], "host_action": "add"}, "'hosts' is required"),
+        ({"name": NAME, "hosts": [" "]}, "'hosts' must not contain an empty ID"),
+        (
+            {"name": NAME, "hosts": [HOST_1], "host_action": "add", "purge_hosts": True},
+            "mutually exclusive: purge_hosts, host_action",
+        ),
     ],
-    ids=["no-name", "absent-no-name", "dynamic-no-rule", "hosts-no-action", "action-no-hosts"],
+    ids=["no-name", "absent-no-name", "dynamic-no-rule", "action-no-hosts", "action-empty-hosts", "empty-host",
+         "purge-and-action"],
 )
 def test_invalid_arguments_fail_before_api_calls(api, run_module, args, message):
     service = api()

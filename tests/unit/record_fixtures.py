@@ -383,6 +383,19 @@ def record_host_group(rec, creds):
             "add_hosts_missing_host", "perform_group_action", falcon.perform_group_action,
             action_name="add-hosts", ids=[group_id], filter='device_id:["%s"]' % ("f" * 32),
         )
+        # The host IDs of a group: the hosts option reads them first.
+        rec.call(
+            "member_ids_empty", "query_group_members", falcon.query_group_members,
+            id=group_id, limit=5000, offset=0,
+        )
+        rec.call(
+            "member_ids_missing_group", "query_group_members", falcon.query_group_members,
+            id="f" * 32, limit=5000, offset=0,
+        )
+        rec.call(
+            "remove_hosts_missing_host", "perform_group_action", falcon.perform_group_action,
+            action_name="remove-hosts", ids=[group_id], filter='device_id:["%s"]' % ("f" * 32),
+        )
         rec.call("delete", "delete_host_groups", falcon.delete_host_groups, ids=[group_id])
         rec.call("get_missing", "get_host_groups", falcon.get_host_groups, ids=[group_id])
     finally:
@@ -391,9 +404,11 @@ def record_host_group(rec, creds):
 
 def record_sensor_update_policy(rec, creds):
     """Record the SensorUpdatePolicy calls used by the sensor update modules and the maintenance_token lookup."""
-    from falconpy import SensorUpdatePolicy
+    from falconpy import HostGroup, SensorUpdatePolicy
 
     falcon = SensorUpdatePolicy(**creds)
+    groups = HostGroup(**creds)
+    group_name = "%s-sup-a" % PREFIX
     names = ["%s-%s" % (PREFIX, suffix) for suffix in ("a", "b", "c")]
     name_filter = "name.raw:[%s]+platform_name:'Linux'" % ",".join("'%s'" % name for name in names)
     scheduler = {
@@ -410,6 +425,9 @@ def record_sensor_update_policy(rec, creds):
             if policy.get("enabled"):
                 falcon.perform_policies_action(action_name="disable", ids=[policy["id"]])
             falcon.delete_policies(ids=[policy["id"]])
+        group_ids = [g["id"] for g in resources(groups.query_combined_host_groups(filter="name:'%s'" % group_name))]
+        if group_ids:
+            groups.delete_host_groups(ids=group_ids)
 
     if rec.cleanup_only:
         cleanup()
@@ -508,6 +526,26 @@ def record_sensor_update_policy(rec, creds):
             "add_host_group_missing", "perform_policies_action", falcon.perform_policies_action,
             action_name="add-host-group", ids=[policy_id],
             action_parameters=[{"name": "group_id", "value": missing_id}],
+        )
+        # host_groups: one new static group, found by name, added to and removed from the policy.
+        group_id = "1" * 32
+        if not rec.dry_run:
+            group_id = resources(groups.create_host_groups(name=group_name, group_type="static"))[0]["id"]
+        rec.call("hg_get_found", "get_host_groups", groups.get_host_groups, ids=[group_id])
+        rec.call(
+            "hg_search_by_name", "query_combined_host_groups", groups.query_combined_host_groups,
+            filter="name:['%s']" % group_name, limit=500, offset=0,
+        )
+        rec.call(
+            "add_host_group", "perform_policies_action", falcon.perform_policies_action,
+            action_name="add-host-group", ids=[policy_id],
+            action_parameters=[{"name": "group_id", "value": group_id}],
+        )
+        rec.call("get_with_group", "get_policies_v2", falcon.get_policies_v2, ids=[policy_id])
+        rec.call(
+            "remove_host_group", "perform_policies_action", falcon.perform_policies_action,
+            action_name="remove-host-group", ids=[policy_id],
+            action_parameters=[{"name": "group_id", "value": group_id}],
         )
         rec.call(
             "disable", "perform_policies_action", falcon.perform_policies_action,
@@ -675,6 +713,11 @@ def record_prevention_policy(rec, creds):
         rec.call("hg_get_some_missing", "get_host_groups", groups.get_host_groups, ids=[group_ids[0], missing_id])
         rec.call("hg_get_all_missing", "get_host_groups", groups.get_host_groups, ids=[missing_id])
         rec.call("hg_get_bad_id", "get_host_groups", groups.get_host_groups, ids=["abcdefg"])
+        # The host_groups name search: one group that exists and one that does not, in lowercase.
+        rec.call(
+            "hg_search_by_name", "query_combined_host_groups", groups.query_combined_host_groups,
+            filter="name:['%s-pp-a','%s-pp-missing']" % (PREFIX, PREFIX), limit=500, offset=0,
+        )
         action = drop_long_setting_ids(falcon.perform_policies_action)
         rec.call(
             "add_groups", "perform_policies_action", action, action_name="add-host-group", ids=[crud_id],
@@ -2025,6 +2068,11 @@ def record_response_policy(rec, creds):
         rec.call("hg_get_some_missing", "get_host_groups", groups.get_host_groups, ids=[group_ids[0], missing_id])
         rec.call("hg_get_all_missing", "get_host_groups", groups.get_host_groups, ids=[missing_id])
         rec.call("hg_get_bad_id", "get_host_groups", groups.get_host_groups, ids=["abcdefg"])
+        # The host_groups name search: one group that exists and one that does not, in lowercase.
+        rec.call(
+            "hg_search_by_name", "query_combined_host_groups", groups.query_combined_host_groups,
+            filter="name:['%s-rp-a','%s-rp-missing']" % (PREFIX, PREFIX), limit=500, offset=0,
+        )
         rec.call(
             "add_groups", "perform_policies_action", falcon.perform_policies_action,
             action_name="add-host-group", ids=[crud_id],

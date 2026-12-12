@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 404,
+        "message": "Group not found"
+      }
+    ],
+    "meta": {
+      "query_time": 0.058457068
+    },
+    "resources": []
+  },
+  "method": "query_group_members",
+  "status_code": 404
+}
