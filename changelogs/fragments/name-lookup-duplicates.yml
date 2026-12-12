@@ -1,7 +1,0 @@
----
-bugfixes:
-  - correlation_rule - fail when the search for the rule name fails, instead of creating a second rule with the same name. The module now escapes quotes and backslashes in the name filter, reads all the search results, and fails when two rules have the name.
-  - sensor_update_policy - fail when the search for the policy name fails, instead of creating a second policy with the same name. The module now reads all the search results and fails when two policies have the name on the platform.
-  - host_group - fail when the search for the group name fails, instead of creating a second group with the same name. The module also fails when it cannot read a group by ID, instead of reporting that the group does not exist.
-  - ngsiem_data_connection - fail when the search for the connection name fails, instead of creating a second connection with the same name. The module now finds a connection whose name has a quote or a backslash.
-  - correlation_rule, sensor_update_policy, ngsiem_data_connection - fail when the module cannot read the object by ID, instead of reporting that it does not exist.

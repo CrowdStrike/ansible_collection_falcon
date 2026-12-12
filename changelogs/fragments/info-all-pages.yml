@@ -1,9 +1,0 @@
----
-minor_changes:
-  - host_group_info, correlation_rule_info, ngsiem_data_connection_info, ngsiem_data_connector_info, ngsiem_parser_info - return all the results that match when neither ``limit`` nor ``offset`` is set. Before this change, the modules returned only the first 100 results. When ``limit`` or ``offset`` is set, the modules return one page as before, with ``100`` as the default ``limit`` and ``0`` as the default ``offset``.
-bugfixes:
-  - sensor_download_info - return all the installers that match. Before this fix, the module returned only the first 100 installers.
-  - host_group_info - read all the members of each group when ``include_members`` is set, and fail when the member list cannot be read. Before this fix, the module returned at most 5000 members, and an empty list on any error.
-  - ngsiem_data_connection_info - fail when ``include_status`` is set and the status of a connection cannot be read, instead of returning an empty status.
-  - ngsiem_parser_info - fail when the definition of a parser cannot be read for a reason other than a missing parser, instead of returning the parser without its definition.
-  - ngsiem_data_connector_info - return each connector once. The API can return a connector on two pages.
