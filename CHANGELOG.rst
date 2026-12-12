@@ -4,6 +4,117 @@ Ansible CrowdStrike Falcon Collection Release Notes
 
 .. contents:: Topics
 
+v4.16.0
+=======
+
+Release Summary
+---------------
+
+| Release Date: 2026-12-12
+| `Release Notes: <https://github.com/CrowdStrike/ansible_collection_falcon/releases/tag/4.16.0>`__
+
+Minor Changes
+-------------
+
+- case - add the ``case_id`` option for the ID of the case. The old name ``id`` stays as an alias.
+- case_info - add the ``case_ids`` option for the case IDs. The old name ``ids`` stays as an alias.
+- collection - turn on the ``no-log-password`` ansible-lint rule in ``.ansible-lint``.
+- correlation_rule - support diff mode. With ``--diff``, the module shows the compared rule fields before and after a create, update or delete.
+- correlation_rule_info - add the ``name`` option to get the correlation rules with an exact, case-sensitive name. It can be combined with ``filter``.
+- falcon_install - the default of ``falcon_install_tmp_dir`` is now empty. With an empty value, the role creates a new private directory (owned by root, mode ``0700``) on Linux and macOS hosts, and removes it after the install. Root now creates the directory and copies the installer files into it.
+- falcon_install, falcon_configure, falcon_uninstall - add role argument specs (``meta/argument_specs.yml``). ansible-core now checks the role variables before the role runs, for example the ``falcon_install_method`` choices, and ``ansible-doc -t role`` shows the role options.
+- falcon_install, falcon_configure, falcon_uninstall - set ``min_ansible_version`` in the role metadata to ``2.16``, the minimum version of the collection.
+- host_group - add the ``group_id`` option for the ID of the host group. The old name ``host_group`` stays as an alias.
+- host_group - support diff mode. With ``--diff``, the module shows the name, description, group type and assignment rule before and after a create, update or delete.
+- host_group_info - add the ``group_ids`` option for the host group IDs. The old name ``host_groups`` stays as an alias.
+- host_group_info - add the ``name`` option to get a host group by its exact name, compared without regard to case. It can be combined with ``filter``.
+- host_group_info, correlation_rule_info, ngsiem_data_connection_info, ngsiem_data_connector_info, ngsiem_parser_info - return all the results that match when neither ``limit`` nor ``offset`` is set. Before this change, the modules returned only the first 100 results. When ``limit`` or ``offset`` is set, the modules return one page as before, with ``100`` as the default ``limit`` and ``0`` as the default ``offset``.
+- ngsiem_data_connection - support diff mode. With ``--diff``, the module shows the name, parser, vendor fields and enabled state before and after a create, update, pause, resume or delete. The API does not return the other options, so the diff does not show them. In check mode, the diff of a create does not show the vendor fields, because some connectors store their own values.
+- ngsiem_data_connection_info - add the ``name`` option to get a data connection by its exact name, compared without regard to case. It can be combined with ``filter``.
+- ngsiem_parser - support diff mode. With ``--diff``, the module shows the parser name as the API stores it, and its script lines, tag fields and test cases before and after a create, update or delete.
+- sensor_update_policy - add the ``policy_id`` option for the ID of the policy, the same name as in ``prevention_policy`` and ``response_policy``. The old name ``sensor_update_policy`` stays as an alias.
+- sensor_update_policy - support diff mode. With ``--diff``, the module shows the name, platform, description, enabled state, settings and host groups before and after a create, update or delete.
+- sensor_update_policy_info - add the ``name`` option to get the policies with an exact name, compared without regard to case, and the ``policy_ids`` option to get policies by ID.
+
+Security Fixes
+--------------
+
+- API modules - hide the value of the ``ext_headers`` option in the task output and logs, because a header can hold a token.
+- ngsiem_data_connection - hide the value of the ``config`` option in the task output and logs, because it can hold credentials of the data source.
+
+Bugfixes
+--------
+
+- API modules - fail when the Falcon API returns a status that is not ``2xx``, also when the response has no error message. Before this fix, some modules reported success for such a response. An error entry with no ``message`` key no longer stops the module with a ``KeyError``.
+- API modules - retry a read call after the API answers with ``429`` (rate limit, with the wait from the ``X-Ratelimit-RetryAfter`` header, at most 30 seconds) or with ``500``, ``502``, ``503`` or ``504``. Each call is retried a few times only.
+- auth - do not revoke the token in check mode with ``action=revoke``. Before this fix, check mode revoked the token. With ``action=generate``, check mode still gets a token, because later tasks need it.
+- case - accept a ``case_id`` with spaces around it. Before, the API returned an error.
+- case_info - remove spaces around each ID, and send each ID once also when the same ID is given in upper and lower case. Before, the module did not keep the order of an upper-case ID.
+- cid_info - fail with a clear message when the API returns no CID. Before this fix, an empty result stopped with an ``IndexError`` traceback.
+- collection - remove ``.gitignore`` from ``ignore-from-file`` in ``.yamllint``. The built collection does not include ``.gitignore``, so ansible-lint failed to load the yamllint configuration when it linted the collection artifact.
+- collection - update the ``repository``, ``documentation``, ``homepage`` and ``issues`` URLs in ``galaxy.yml`` to the current ``ansible_collection_falcon`` repository name.
+- collection - use full URLs for the links to ``tests/README.md`` in the README, so that the links work on Automation Hub.
+- correlation_rule - fail when the search for the rule name fails, instead of creating a second rule with the same name. The module now escapes quotes and backslashes in the name filter, reads all the search results, and fails when two rules have the name.
+- correlation_rule, sensor_update_policy, ngsiem_data_connection - fail when the module cannot read the object by ID, instead of reporting that it does not exist.
+- eventstream - keep reading the other partitions when one partition fails with an error that can go away. Before this fix, the first such error stopped all partitions.
+- eventstream - reconnect after the stream ends, the connection drops, or the API answers with ``404``, ``408``, ``409``, ``429`` or a ``5xx`` status, and continue after the last event that was read. Before this fix, the event source stopped without an error message. The wait before each reconnect starts at 1 second and doubles up to 60 seconds, and the ``X-Ratelimit-RetryAfter`` header of a rate limit response is honored.
+- eventstream - skip a stream line that is not valid JSON or has no ``metadata.offset`` or ``metadata.eventType``, and log a warning. Before this fix, one malformed line stopped the event source.
+- eventstream - stop with a clear error that has the HTTP status when authentication, the stream list or the stream connection fails with ``400``, ``401``, ``403`` or another client error status, and retry the statuses above. Before this fix, a failed request stopped the event source with an unclear error when the response body was not JSON.
+- eventstream event source - after an expired stream session, continue the stream after the last event that the plugin read. Before this fix, the plugin sent the last event again. With ``latest=true``, it lost the events that the stream received while it reconnected.
+- eventstream event source - close the HTTP session when authentication fails. Before this fix, aiohttp logged ``Unclosed client session`` and ``Unclosed connector``.
+- eventstream event source - close the stream connection before the plugin gets a new stream session. Before this fix, a reconnect could fail with ``Partition 0 not found in stream resources``, because the API does not list a partition that has an open connection.
+- eventstream event source - read all partitions of a stream at the same time. Before this fix, the plugin read only the first partition, because the connection to a partition stays open.
+- eventstream event source - reject ``offset=0`` together with ``latest=true``. Before this fix, the plugin accepted this pair because ``0`` is false, and ignored ``offset``.
+- eventstream event source - remove the ``RETURN`` documentation block and describe the event in ``description``. antsibull-docs 2.29 does not accept a ``RETURN`` block for EDA event sources.
+- eventstream event source - send the collection version in the ``crowdstrike-ansible/eda/<version>`` user agent. Before this fix, the user agent always sent ``4.2.1``. A unit test now makes sure that this version is the same as the ``galaxy.yml`` version.
+- eventstream event source - wait for the TLS connections to close when the plugin stops. Before this fix, Python could report an unclosed socket (``ResourceWarning``) when the rulebook stopped.
+- falcon_configure - do not leave the macOS sensor unloaded. Before this fix, with ``falcon_maintenance_token`` set, the role unloaded the sensor on every run, but loaded it again only when the grouping tags changed. The role now gives the maintenance token to the grouping tags commands and to ``unload``, and runs ``load`` also when ``unload`` fails.
+- falcon_configure - remove the ``AG`` registry value on Windows when ``falcon_remove_aid`` is ``true``. Before this fix, the role tried to delete a registry key named ``AG``, which does not exist, so clones of a master image kept the same Agent ID.
+- falcon_configure - set and clear the Windows grouping tags without a PowerShell script. The tags go to ``CsSensorSettings.exe`` as one argument and the maintenance token goes in on stdin, so special characters in these values cannot change the command.
+- falcon_discover inventory - raise an error with the status code and the first API error message when the asset details call fails, and when the asset query fails with no error message. Before this fix, a failed details call stopped with a ``TypeError`` or left hosts out of the inventory.
+- falcon_hosts inventory - raise an error with the status code and the first API error message when the host details call fails, and when the host query fails with no error message. Before this fix, a failed details call stopped with a ``TypeError`` or left hosts out of the inventory.
+- falcon_install - copy the RPM GPG key files also in check mode. Before this fix, check mode did not copy them, so the key import failed with ``Not a valid key``. It also creates a ``falcon_install_tmp_dir`` that does not exist in check mode. The role removes the files and the directory that it created after the run, as in a normal run.
+- falcon_install - fail with a clear message when no sensor update policy has the name in ``falcon_sensor_update_policy_name``, or when the API returns no sensor installer. Before this fix, the role failed later with ``list object has no element 0``.
+- falcon_install - on macOS, show a message when the package is older than the installed sensor and ``falcon_allow_downgrade`` is ``false``. The message names both versions. Before this change, the role kept the installed sensor with no message.
+- falcon_install - upgrade the macOS sensor when the package is newer than the installed sensor, and downgrade it only with ``falcon_allow_downgrade``. Before this fix, the role did not install a package on a macOS host that had the sensor.
+- falcon_install - use ``ansible_facts['os_family']`` instead of the ``ansible_os_family`` top-level fact, which shows a deprecation warning on ansible-core 2.22.
+- falcon_install - when ``falcon_install_tmp_dir`` or ``falcon_windows_tmp_dir`` is a directory that existed before the run, keep it and remove only the files that the role put there. Before this fix, the role removed the whole directory and all its content.
+- falcon_install, falcon_configure, falcon_uninstall - accept string values such as ``"false"`` for the bool variables, for example from ``-e`` or an AAP survey. Before this fix, ansible-core 2.19 and later failed with ``Conditionals must have a boolean result``, and the string ``"false"`` in ``falcon_option_set`` set the options instead of deleting them.
+- falcon_uninstall - read the macOS Agent ID correctly when ``falcon_remove_host`` is ``true``. Before this fix, the role ran a shell pipe with the ``command`` module, which does not use a shell.
+- falcon_uninstall - use ``falcon_maintenance_token`` on Windows. The role adds ``MAINTENANCE_TOKEN=<token>`` to the uninstall arguments unless ``falcon_windows_uninstall_args`` already has a token. Before this fix, only ``falcon_windows_uninstall_args`` could give the token.
+- falcon_uninstall - with ``falcon_remove_host`` on macOS, fail with a clear message when the sensor reports an all-zero Agent ID. A sensor that is not registered with the CrowdStrike cloud reports this value. Before this fix, the role tried to hide a host with that ID.
+- falconctl - fail when ``falconctl -s`` or ``falconctl -d`` exits with a non-zero code, with the first line of its output and the exit code in the message. Before this fix, the module reported success when the command failed without printing ``ERROR``, ``not a valid`` or ``unrecognized`` on stderr. An unrecognized option still only warns, and deleting an option that is not set (``falconctl -d`` with ``not set`` in its output) still passes.
+- falconctl_info - show a warning with the exit code and the first line of output when ``falconctl -g`` fails for an option, instead of silently returning no value. An option that is not set, or that the sensor version does not have, still returns no value and no warning.
+- host_group - fail when the search for the group name fails, instead of creating a second group with the same name. The module also fails when it cannot read a group by ID, instead of reporting that the group does not exist.
+- host_group - support check mode. Before this fix, the module exited with ``changed=false`` before it read the group. Now it reads the group and reports the create, update, host action or delete that a real run would make.
+- host_group, sensor_update_policy, correlation_rule, ngsiem_data_connection - accept an object ID in upper case or with spaces around it. sensor_update_policy also accepts the host group IDs in this form. Before, the API did not find such an ID, and the module failed with "not found".
+- host_group_info - read all the members of each group when ``include_members`` is set, and fail when the member list cannot be read. Before this fix, the module returned at most 5000 members, and an empty list on any error.
+- host_group_info, correlation_rule_info, ngsiem_data_connection_info, ngsiem_parser_info - accept IDs in upper case or with spaces, and send each ID once. Before, an upper-case ID was not found, and a repeated ID gave the object twice (or an error for data connections).
+- ngsiem_data_connection - fail when the search for the connection name fails, instead of creating a second connection with the same name. The module now finds a connection whose name has a quote or a backslash.
+- ngsiem_data_connection, ngsiem_data_connection_info, ngsiem_data_connector_info - require FalconPy 1.6.1 or later, the first version that has the NG-SIEM data connection methods. Before this fix, the modules accepted FalconPy 1.5.0 and failed later with an ``AttributeError``.
+- ngsiem_data_connection_info - fail when ``include_status`` is set and the status of a connection cannot be read, instead of returning an empty status.
+- ngsiem_data_connector_info - return each connector once. The API can return a connector on two pages.
+- ngsiem_parser - accept a ``parser_id`` in upper case or with spaces around it. Before, the module did not find the parser.
+- ngsiem_parser - in check mode, fail with the same message as a real run when the parser does not exist and none of ``parser_yaml``, ``clone_from`` or ``extension_of`` is given. Before this fix, check mode reported ``changed=true``.
+- ngsiem_parser_info - fail when the definition of a parser cannot be read for a reason other than a missing parser, instead of returning the parser without its definition.
+- prevention_policy, response_policy - remove spaces around the ID option and the host group IDs. Before, an ID with spaces failed.
+- prevention_policy_info, response_policy_info - remove spaces around each ID.
+- sensor_download_info - return all the installers that match. Before this fix, the module returned only the first 100 installers.
+- sensor_update_policy - fail when the search for the policy name fails, instead of creating a second policy with the same name. The module now reads all the search results and fails when two policies have the name on the platform.
+
+New Modules
+-----------
+
+- crowdstrike.falcon.ioa_exclusion - Manage Falcon IOA exclusions
+- crowdstrike.falcon.ioa_exclusion_info - Get information about Falcon IOA exclusions
+- crowdstrike.falcon.ml_exclusion - Manage Falcon machine learning exclusions
+- crowdstrike.falcon.ml_exclusion_info - Get information about Falcon machine learning exclusions
+- crowdstrike.falcon.prevention_policy_precedence - Set the precedence of Falcon prevention policies
+- crowdstrike.falcon.response_policy_precedence - Set the precedence of Falcon Real Time Response policies
+- crowdstrike.falcon.sensor_update_policy_precedence - Set the precedence of Falcon sensor update policies
+- crowdstrike.falcon.sensor_visibility_exclusion - Manage Falcon sensor visibility exclusions
+- crowdstrike.falcon.sensor_visibility_exclusion_info - Get information about Falcon sensor visibility exclusions
+
 v4.15.0
 =======
 

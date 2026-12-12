@@ -1,3 +1,0 @@
----
-bugfixes:
-  - ngsiem_data_connection, ngsiem_data_connection_info, ngsiem_data_connector_info - require FalconPy 1.6.1 or later, the first version that has the NG-SIEM data connection methods. Before this fix, the modules accepted FalconPy 1.5.0 and failed later with an ``AttributeError``.

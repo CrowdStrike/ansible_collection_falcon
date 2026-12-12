@@ -1,3 +1,0 @@
----
-bugfixes:
-  - cid_info - fail with a clear message when the API returns no CID. Before this fix, an empty result stopped with an ``IndexError`` traceback.
