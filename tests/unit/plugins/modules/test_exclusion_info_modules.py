@@ -225,20 +225,62 @@ def test_get_real_and_missing_id_fails_with_found_exclusion(kind, api, run_modul
 def test_get_by_more_than_500_ids_splits_the_calls(kind, api, fixture, run_module):
     """Send at most 500 IDs in each get call.
 
-    The recorder does not make 501 exclusions, so both calls return the
-    recorded get_one response. The test checks the IDs of each call.
+    The recorder does not make 501 exclusions, so this copies get_one with
+    the ID of each call. The test checks the IDs of each call.
+    """
+    ids = ["%032x" % i for i in range(1, 502)]
+    first = copy.deepcopy(fixture(kind.fixture + "/get_one"))
+    item = first["body"]["resources"][0]
+    first["body"]["resources"] = [dict(item, id=i) for i in ids[:500]]
+    second = copy.deepcopy(fixture(kind.fixture + "/get_one"))
+    second["body"]["resources"][0]["id"] = ids[500]
+    service = api(get_exclusions=[first, second])
+
+    result = run_module(kind.module, {"ids": ids})
+
+    assert not result.get("failed"), result.get("msg")
+    assert ids_of(kind, result) == ids
+    assert service.calls == [
+        ("get_exclusions", {"ids": ids[:500]}),
+        ("get_exclusions", {"ids": ids[500:]}),
+    ]
+
+
+def test_get_by_ids_not_found_in_any_call_fails(kind, api, run_module):
+    """Missing IDs are the requested IDs that no get returned.
+
+    Both calls return the recorded get_one response, so every ID but A_ID
+    is missing.
     """
     ids = ["%032x" % i for i in range(1, 502)]
     service = api(get_exclusions=["get_one", "get_one"])
 
     result = run_module(kind.module, {"ids": ids})
 
-    assert not result.get("failed"), result.get("msg")
+    assert result["failed"] is True
+    assert result["msg"] == "%s not found: %s" % (kind.label, ", ".join(ids[1:]))
     assert ids_of(kind, result) == [A_ID, A_ID]
     assert service.calls == [
         ("get_exclusions", {"ids": ids[:500]}),
         ("get_exclusions", {"ids": ids[500:]}),
     ]
+
+
+def test_get_route_404_fails(kind, api, fixture, run_module):
+    """A get 404 that names no requested ID fails, also with resources.
+
+    The tenant cannot give a route 404 on demand, so this copies
+    get_one_missing and names an ID that the module did not ask for.
+    """
+    response = copy.deepcopy(fixture(kind.fixture + "/get_one_missing"))
+    response["body"]["errors"] = [{"code": 404, "id": LETTERS_ID, "message": "Not Found"}]
+    service = api(get_exclusions=[response])
+
+    result = run_module(kind.module, {"ids": [A_ID, MISSING_ID]})
+
+    assert result["failed"] is True
+    assert result["msg"] == "Not Found"
+    assert service.calls == [("get_exclusions", {"ids": [A_ID, MISSING_ID]})]
 
 
 def test_exception_after_first_get_keeps_found_exclusions(kind, api, run_module):

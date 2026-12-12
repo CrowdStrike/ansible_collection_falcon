@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "pagination": {
+        "limit": 500,
+        "offset": 0,
+        "total": 0
+      },
+      "query_time": 0.010767996
+    },
+    "resources": []
+  },
+  "method": "query_ss_exclusions",
+  "status_code": 200
+}

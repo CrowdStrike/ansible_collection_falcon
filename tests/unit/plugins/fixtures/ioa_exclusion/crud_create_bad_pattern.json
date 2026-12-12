@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 404,
+        "message": "pattern_id: The pattern_id '99999999' not found."
+      }
+    ],
+    "meta": {
+      "query_time": 0.054729368
+    },
+    "resources": []
+  },
+  "method": "create_ss_exclusions",
+  "status_code": 404
+}

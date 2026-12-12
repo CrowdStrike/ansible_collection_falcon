@@ -1,0 +1,34 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 3.121882549
+    },
+    "resources": [
+      {
+        "applied_globally": false,
+        "cl_regex": ".*ansible-unit-fixture-ioae-cr.*",
+        "comment": "Fixture rename",
+        "created_by": "api-client-id:fixture-client-3",
+        "created_on": "2026-12-11T21:29:59.329641445Z",
+        "description": "",
+        "grandparent_cl_regex": "",
+        "grandparent_ifn_regex": "",
+        "host_groups": [
+          "00000000000000000000000000000002"
+        ],
+        "id": "00000000000000000000000000000017",
+        "ifn_regex": ".*/tmp/ansible-unit-fixture-ioae/cr",
+        "last_modified": "2026-12-11T21:30:30.736146404Z",
+        "modified_by": "api-client-id:fixture-client-3",
+        "name": "ansible-unit-fixture-ioae-crud-r",
+        "parent_cl_regex": "",
+        "parent_ifn_regex": "",
+        "pattern_id": "30220",
+        "pattern_name": "ExecutionLin"
+      }
+    ]
+  },
+  "method": "delete_ss_exclusions",
+  "status_code": 200
+}

@@ -1,0 +1,29 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 2.951774655
+    },
+    "resources": [
+      {
+        "applied_globally": true,
+        "cl_regex": ".*ansible-unit-fixture-ioae-g.*",
+        "created_by": "api-client-id:fixture-client-3",
+        "created_on": "2026-12-11T21:30:39.610359859Z",
+        "grandparent_cl_regex": "",
+        "grandparent_ifn_regex": "",
+        "id": "00000000000000000000000000000019",
+        "ifn_regex": ".*/tmp/ansible-unit-fixture-ioae/g",
+        "last_modified": "2026-12-11T21:30:39.610359859Z",
+        "modified_by": "api-client-id:fixture-client-3",
+        "name": "ansible-unit-fixture-ioae-crud-g",
+        "parent_cl_regex": "",
+        "parent_ifn_regex": "",
+        "pattern_id": "30113",
+        "pattern_name": "ExecutionLin"
+      }
+    ]
+  },
+  "method": "create_ss_exclusions",
+  "status_code": 201
+}

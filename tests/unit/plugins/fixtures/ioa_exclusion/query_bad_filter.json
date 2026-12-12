@@ -1,0 +1,13 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 500,
+        "message": "Internal Server Error: Please provide trace-id='00000000-0000-0000-0000-000000000001' to support"
+      }
+    ],
+    "meta": {}
+  },
+  "method": "query_ss_exclusions",
+  "status_code": 500
+}
