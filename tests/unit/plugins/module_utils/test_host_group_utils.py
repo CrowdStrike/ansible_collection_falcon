@@ -145,6 +145,16 @@ def test_check_host_groups_some_missing_fails(client):
     assert error.value.kwargs["msg"] == "Host groups not found: %s" % missing
 
 
+def test_check_host_groups_normalizes_the_ids(client):
+    service = client(get_host_groups=["prevention_policy/hg_get_found"])
+
+    host_group_utils.check_host_groups(
+        FakeModule(), {}, lambda: service, [" %s " % GROUP_ID.upper(), OTHER_ID, GROUP_ID], "policy"
+    )
+
+    assert service.calls == [("get_host_groups", {"ids": [GROUP_ID, OTHER_ID]})]
+
+
 def test_check_host_groups_empty_makes_no_call():
     def no_client():
         raise AssertionError("the client must not be built for no groups")
@@ -186,8 +196,9 @@ def test_group_member_ids_missing_group_fails(client):
         (["a", "b"], {"a", "c"}, {"action": "add"}, (["b"], [])),
         (["a", "b"], {"a", "c"}, {"action": "remove"}, ([], ["a"])),
         (["a"], {"a"}, {}, ([], [])),
+        ([" %s " % ("A" * 32)], {"a" * 32}, {"purge": True}, ([], [])),
     ],
-    ids=["not-set", "add-missing", "purge", "purge-all", "action-add", "action-remove", "no-change"],
+    ids=["not-set", "add-missing", "purge", "purge-all", "action-add", "action-remove", "no-change", "normalized"],
 )
 def test_membership_changes(wanted, current, kwargs, expected):
     assert host_group_utils.membership_changes(wanted, current, **kwargs) == expected

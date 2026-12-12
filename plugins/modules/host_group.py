@@ -354,16 +354,13 @@ action_results:
       elements: str
       sample: ["d78cd791785442a98ec75249d8c385dd"]
     failed_hosts:
-      description: List of host IDs that failed to be added or removed.
+      description:
+        - The errors that the API returned with a successful host action.
+        - When a host action fails, the module fails.
       type: list
-      returned: when some hosts fail
+      returned: success
       elements: dict
       contains:
-        id:
-          description: The host ID that failed.
-          type: str
-          returned: success
-          sample: "a1b2c3d4e5f6789012345678901234ab"
         code:
           description: The error code returned by the API.
           type: int
@@ -569,11 +566,11 @@ def host_changes(falcon, module, result, current_group):
     return current, changes
 
 
-def change_hosts(falcon, result, group_id, changes):
+def change_hosts(falcon, module, result, group_id, changes):
     """Remove, then add hosts of a group, with one call for each action.
 
     changes is the tuple of the sorted host IDs to add and to remove.
-    Returns the action_results value.
+    Returns the action_results value. The module fails when a call fails.
     """
     to_add, to_remove = changes
     successful_hosts = []
@@ -582,14 +579,15 @@ def change_hosts(falcon, result, group_id, changes):
         if not host_ids:
             continue
         quoted_ids = '","'.join(host_ids)
+        # Set before the call: a call that fails or raises can still change the group.
+        result["changed"] = True
         api_result = falcon.perform_group_action(
             action_name=f"{action}-hosts", ids=[group_id], filter=f'device_id:["{quoted_ids}"]'
         )
-        # As before, a failed host action does not fail the module: the
-        # errors go to failed_hosts.
-        if api_result["status_code"] == 200:
-            result["changed"] = True
-            successful_hosts.extend(host_ids)
+        if api_result["status_code"] != 200:
+            result["action_results"] = {"successful_hosts": successful_hosts, "failed_hosts": failed_hosts}
+            handle_return_errors(module, result, api_result, f"trying to {action} hosts")
+        successful_hosts.extend(host_ids)
         for error in (api_result.get("body") or {}).get("errors") or []:
             failed_hosts.append(
                 {
@@ -732,7 +730,7 @@ def main():
                         }
                     else:
                         result["action_results"] = change_hosts(
-                            falcon, result, current_group["id"], changes
+                            falcon, module, result, current_group["id"], changes
                         )
 
             elif module.check_mode:
@@ -756,7 +754,7 @@ def main():
                     # A new group has no hosts, so add all of them
                     if hosts_change:
                         result["action_results"] = change_hosts(
-                            falcon, result, new_group_id, changes
+                            falcon, module, result, new_group_id, changes
                         )
 
         elif state == "absent":

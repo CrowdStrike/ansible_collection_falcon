@@ -28,7 +28,9 @@ def api(falcon_api, fixture):
         return falcon_api(
             host_group,
             {
-                method: [case if isinstance(case, dict) else fixture("host_group/" + case) for case in cases]
+                method: [
+                    case if isinstance(case, (dict, Exception)) else fixture("host_group/" + case) for case in cases
+                ]
                 for method, cases in responses.items()
             },
         )
@@ -364,22 +366,39 @@ def test_member_read_error_fails_with_api_message(api, run_module):
     assert result["msg"] == "Group not found"
 
 
-def test_host_action_error_goes_to_failed_hosts(api, run_module):
-    # As before, a failed host action does not fail the module.
-    error = {"status_code": 400, "body": {"errors": [{"code": 400, "message": "bad filter"}], "resources": None}}
-    api(
+def test_host_action_error_fails_and_reports_changed(api, fixture, members, run_module):
+    # The API gives no error for a host filter, so the test changes the
+    # status of a recorded response. The remove worked, so changed is true.
+    error = copy.deepcopy(fixture("host_group/add_hosts_missing_host"))
+    error["status_code"] = 500
+    error["body"]["errors"] = [{"code": 500, "message": "Internal server error"}]
+    service = api(
+        query_combined_host_groups=["query_by_name"],
+        query_group_members=[members(HOST_1)],
+        perform_group_action=["remove_hosts_missing_host", error],
+    )
+
+    result = run_module(host_group, {"name": NAME, "hosts": [HOST_2], "purge_hosts": True})
+
+    assert result["failed"] is True
+    assert result["changed"] is True
+    assert result["msg"] == "Internal server error"
+    assert result["action_results"] == {"successful_hosts": [HOST_1], "failed_hosts": []}
+    assert service.calls[1:] == [members_call(), hosts_call("remove", HOST_1), hosts_call("add", HOST_2)]
+
+
+def test_host_action_raise_reports_changed(api, run_module):
+    service = api(
         query_combined_host_groups=["query_by_name"],
         query_group_members=["member_ids_empty"],
-        perform_group_action=[error],
+        perform_group_action=[TimeoutError("read timed out")],
     )
 
     result = run_module(host_group, {"name": NAME, "hosts": [HOST_1]})
 
-    assert result["changed"] is False
-    assert result["action_results"] == {
-        "successful_hosts": [],
-        "failed_hosts": [{"code": 400, "message": "bad filter"}],
-    }
+    assert result["failed"] is True
+    assert result["changed"] is True
+    assert service.calls[-1] == hosts_call("add", HOST_1)
 
 
 def test_new_group_adds_hosts_without_member_read(api, run_module):

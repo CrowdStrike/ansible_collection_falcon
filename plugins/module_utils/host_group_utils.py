@@ -81,9 +81,10 @@ def check_host_groups(module, result, host_group, group_ids, label):
         module: The AnsibleModule instance.
         result: The module result, for the failure output.
         host_group: A function that returns a FalconPy HostGroup client.
-        group_ids: The host group IDs to add, in lower case.
+        group_ids: The host group IDs to add.
         label: The policy type for messages, for example "prevention policy".
     """
+    group_ids = normalize_ids(group_ids)
     if not group_ids:
         return
     api_result = host_group().get_host_groups(ids=group_ids)
@@ -119,8 +120,8 @@ def membership_changes(wanted, current, *, action=None, purge=False):
     """Return the sorted IDs to add and to remove.
 
     Args:
-        wanted: The IDs that the user gave, in lower case, or None.
-        current: The set of current IDs, in lower case.
+        wanted: The IDs that the user gave, or None.
+        current: The current IDs, in lower case.
         action: "add" or "remove" for the old imperative options, or None
             for the declarative form (add the missing IDs).
         purge: With the declarative form, also remove the IDs that are not
@@ -131,7 +132,8 @@ def membership_changes(wanted, current, *, action=None, purge=False):
     """
     if wanted is None:
         return [], []
-    wanted = set(wanted)
+    wanted = set(normalize_ids(wanted))
+    current = set(current)
     if action == "remove":
         return [], sorted(wanted & current)
     to_add = sorted(wanted - current)

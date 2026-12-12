@@ -423,6 +423,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args imp
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.host_group_utils import (
     check_host_groups as shared_check_host_groups,
+    membership_changes,
     resolve_host_groups,
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
@@ -520,14 +521,6 @@ def find_by_name(falcon, module, result, name, platform_name):
     return matches[0] if matches else None
 
 
-def wanted_group_ids(module):
-    """Return the set of wanted host group IDs, or None when host_groups is not set."""
-    if module.params["host_groups"] is None:
-        return None
-    # resolve_group_names gave the IDs in lower case.
-    return set(module.params["host_groups"])
-
-
 def current_group_ids(policy):
     """Return the set of host group IDs that the policy is assigned to."""
     return {(group.get("id") or "").lower() for group in policy.get("groups") or []}
@@ -535,13 +528,12 @@ def current_group_ids(policy):
 
 def group_changes(module, policy):
     """Return the sorted host group IDs to add and to remove."""
-    wanted = wanted_group_ids(module)
-    if wanted is None:
-        return [], []
-    current = current_group_ids(policy) if policy else set()
-    to_add = sorted(wanted - current)
-    to_remove = sorted(current - wanted) if module.params["purge_host_groups"] else []
-    return to_add, to_remove
+    # normalize_id_params lowercased the IDs, and resolve_group_names gave the IDs of the names.
+    return membership_changes(
+        module.params["host_groups"],
+        current_group_ids(policy) if policy else set(),
+        purge=module.params["purge_host_groups"],
+    )
 
 
 def check_host_groups(module, result, group_ids):

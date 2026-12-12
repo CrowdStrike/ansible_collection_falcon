@@ -52,7 +52,8 @@ def api(falcon_api, fixture):
             sensor_update_policy,
             {
                 method: [
-                    case if isinstance(case, dict) else fixture("sensor_update_policy/" + case) for case in cases
+                    case if isinstance(case, (dict, Exception)) else fixture("sensor_update_policy/" + case)
+                    for case in cases
                 ]
                 for method, cases in responses.items()
             },
@@ -617,3 +618,35 @@ def test_host_group_ids_are_sent_in_lower_case_without_spaces(api, run_module):
             "action_parameters": [{"name": "group_id", "value": group_id}],
         }
     ]
+
+
+def test_host_group_action_raise_reports_changed(api, run_module):
+    service = api(
+        query_combined_policies_v2=["query_by_name"],
+        get_host_groups=["hg_get_found"],
+        perform_policies_action=[TimeoutError("read timed out")],
+    )
+
+    result = run_module(sensor_update_policy, dict(MATCHING, host_groups=[GROUP_ID]))
+
+    assert result["failed"] is True
+    assert result["changed"] is True
+    assert service.calls[-1] == group_action("add", GROUP_ID)
+
+
+def test_host_group_action_error_reports_changed(api, fixture, with_groups, run_module):
+    # The remove worked, so a failed add must still report changed.
+    error = copy.deepcopy(fixture("sensor_update_policy/add_host_group"))
+    error["status_code"] = 500
+    error["body"]["errors"] = [{"code": 500, "message": "Internal server error"}]
+    api(
+        query_combined_policies_v2=[with_groups(OTHER_ID)],
+        get_host_groups=["hg_get_found"],
+        perform_policies_action=["remove_host_group", error],
+    )
+
+    result = run_module(sensor_update_policy, dict(MATCHING, host_groups=[GROUP_ID], purge_host_groups=True))
+
+    assert result["failed"] is True
+    assert result["changed"] is True
+    assert result["msg"] == "Internal server error"

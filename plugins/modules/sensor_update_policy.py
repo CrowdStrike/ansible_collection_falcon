@@ -649,6 +649,8 @@ def change_groups(falcon, module, result, policy_id, changes):
     for action, group_ids in (("remove", to_remove), ("add", to_add)):
         if not group_ids:
             continue
+        # Set before the call: a call that fails or raises can still change the policy.
+        result["changed"] = True
         api_result = falcon.perform_policies_action(
             action_name=f"{action}-host-group",
             ids=[policy_id],
@@ -656,7 +658,6 @@ def change_groups(falcon, module, result, policy_id, changes):
         )
         if api_result["status_code"] != 200:
             handle_return_errors(module, result, api_result)
-        result["changed"] = True
         successful_groups.extend(group_ids)
         for error in api_result["body"].get("errors") or []:
             failed_groups.append(
