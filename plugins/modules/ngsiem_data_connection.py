@@ -40,6 +40,7 @@ options:
   connection_id:
     description:
       - The ID of an existing data connection.
+      - The ID is compared without regard to case.
       - Preferred for identifying existing connections during update, delete, or
         pause/resume operations.
       - Either I(connection_id) or I(name) is required.
@@ -345,6 +346,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     find_by_exact_name,
     get_one_by_id,
     handle_return_errors,
+    normalize_id_params,
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.diff_utils import (
     diff_view,
@@ -803,6 +805,7 @@ def main():
         )
 
     check_falconpy_version(module, minimum_version=MINIMUM_FALCONPY_VERSION)
+    normalize_id_params(module, "connection_id")
     validate_params(module)
 
     result = dict(

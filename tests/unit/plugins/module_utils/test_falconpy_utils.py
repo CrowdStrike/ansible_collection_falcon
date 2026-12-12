@@ -574,3 +574,31 @@ def test_check_falconpy_version_compares_numbers(monkeypatch):
     with pytest.raises(Failed) as error:
         falconpy_utils.check_falconpy_version(FakeModule(), "1.6.1")
     assert error.value.kwargs["msg"] == "Unsupported FalconPy version: 1.6.0. Upgrade to 1.6.1 or higher."
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("ABCDEF1234567890ABCDEF1234567890", "abcdef1234567890abcdef1234567890"),
+        ("  abcdef1234567890abcdef1234567890\n", "abcdef1234567890abcdef1234567890"),
+        ("ABCDEF1234567890ABCDEF1234567890:1.2.0", "abcdef1234567890abcdef1234567890:1.2.0"),
+        (" 1B2C3D4E-5F60-4A7B-8C9D-0E1F2A3B4C5D ", "1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d"),
+        # Not a hex ID or a UUID: only the spaces go.
+        ("1B2C3D4E-5F60-4A7B-8C9D", "1B2C3D4E-5F60-4A7B-8C9D"),
+        ("ABCDEF1234567890ABCDEF123456789", "ABCDEF1234567890ABCDEF123456789"),
+        ("Not-An-ID", "Not-An-ID"),
+        (None, None),
+    ],
+)
+def test_normalize_id(value, expected):
+    assert falconpy_utils.normalize_id(value) == expected
+
+
+def test_normalize_ids_keeps_the_order_and_drops_repeats():
+    ids = ["BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", " aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "Case-1"]
+
+    assert falconpy_utils.normalize_ids(ids) == [
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "Case-1",
+    ]
+    assert falconpy_utils.normalize_ids([]) == []
+    assert falconpy_utils.normalize_ids(None) is None

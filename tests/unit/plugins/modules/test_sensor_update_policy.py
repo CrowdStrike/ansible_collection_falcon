@@ -136,7 +136,7 @@ def test_present_enables_disabled_policy(api, run_module):
 def test_present_enabled_policy_by_id_is_not_changed(api, run_module):
     service = api(get_policies_v2=["get_after_enable"])
 
-    result = run_module(sensor_update_policy, {"sensor_update_policy": POLICY_ID, "enabled": True})
+    result = run_module(sensor_update_policy, {"policy_id": POLICY_ID, "enabled": True})
 
     assert result["changed"] is False
     assert methods(service) == ["get_policies_v2", "get_policies_v2"]
@@ -172,7 +172,7 @@ def test_absent_disables_enabled_policy_before_delete(api, run_module):
         delete_policies=["delete"],
     )
 
-    result = run_module(sensor_update_policy, {"sensor_update_policy": POLICY_ID, "state": "absent"})
+    result = run_module(sensor_update_policy, {"policy_id": POLICY_ID, "state": "absent"})
 
     assert result["changed"] is True
     assert methods(service) == ["get_policies_v2", "perform_policies_action", "delete_policies"]
@@ -192,7 +192,7 @@ def test_absent_missing_policy_is_not_changed(api, run_module):
 def test_absent_by_id_that_does_not_exist_fails(api, run_module):
     api(get_policies_v2=["get_missing"])
 
-    result = run_module(sensor_update_policy, {"sensor_update_policy": POLICY_ID, "state": "absent"})
+    result = run_module(sensor_update_policy, {"policy_id": POLICY_ID, "state": "absent"})
 
     assert result["failed"] is True
     assert result["msg"] == "Sensor update policy with ID '%s' not found" % POLICY_ID
@@ -241,9 +241,9 @@ def test_add_host_group_sends_group_parameters(api, run_module):
     [
         ({"name": NAME}, "'platform_name' is required when creating"),
         ({"name": NAME, "state": "absent"}, "'platform_name' is required when using 'name'"),
-        ({"state": "absent"}, "Either 'sensor_update_policy'"),
-        ({"sensor_update_policy": POLICY_ID, "host_groups": ["x"]}, "'host_group_action' is required"),
-        ({"sensor_update_policy": POLICY_ID, "host_group_action": "add"}, "'host_groups' is required"),
+        ({"state": "absent"}, "Either 'policy_id'"),
+        ({"policy_id": POLICY_ID, "host_groups": ["x"]}, "'host_group_action' is required"),
+        ({"policy_id": POLICY_ID, "host_group_action": "add"}, "'host_groups' is required"),
     ],
     ids=["create-no-platform", "absent-no-platform", "absent-no-id", "groups-no-action", "action-no-groups"],
 )
@@ -360,3 +360,40 @@ def test_failed_read_after_create_reports_changed(falcon_api, fixture, fake_cloc
     assert result["failed"] is True
     assert result["changed"] is True
     assert result["msg"] == "Internal server error"
+
+
+def test_old_option_name_sensor_update_policy_still_works(api, run_module):
+    service = api(get_policies_v2=["get_after_enable"])
+
+    result = run_module(sensor_update_policy, {"sensor_update_policy": POLICY_ID, "enabled": True})
+
+    assert result["changed"] is False
+    assert methods(service) == ["get_policies_v2", "get_policies_v2"]
+    assert service.called("get_policies_v2")[0] == {"ids": [POLICY_ID]}
+
+
+def test_host_group_ids_are_sent_in_lower_case_without_spaces(api, run_module):
+    group_id = "abcdef1234567890abcdef1234567890"
+    service = api(
+        query_combined_policies_v2=["query_by_name"],
+        perform_policies_action=["add_host_group_missing"],
+        get_policies_v2=["get_one"],
+    )
+
+    run_module(
+        sensor_update_policy,
+        {
+            "name": NAME,
+            "platform_name": "Linux",
+            "host_groups": [" %s " % group_id.upper(), group_id],
+            "host_group_action": "add",
+        },
+    )
+
+    assert service.called("perform_policies_action") == [
+        {
+            "action_name": "add-host-group",
+            "ids": [POLICY_ID],
+            "action_parameters": [{"name": "group_id", "value": group_id}],
+        }
+    ]

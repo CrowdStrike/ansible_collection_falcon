@@ -646,7 +646,7 @@
 
     - name: "CLEANUP | Delete each host group of this run by ID"
       crowdstrike.falcon.host_group:
-        host_group: "{{ item.id }}"
+        group_id: "{{ item.id }}"
         state: absent
       loop: "{{ mle_hg_cleanup_info.host_groups | default([]) | selectattr('name', 'match', '^' ~ (mle_prefix | regex_escape)) | list }}"
       loop_control:

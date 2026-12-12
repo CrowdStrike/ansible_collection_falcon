@@ -58,6 +58,7 @@ options:
   parser_id:
     description:
       - The version-suffixed ID of an existing parser (e.g. C(abc123:1.0.0)).
+      - The ID is compared without regard to case.
       - Each update gives the parser a new version and ID. An ID with an
         earlier version, or an ID without a version, also finds the parser.
       - Preferred for identifying an existing parser during update or delete.
@@ -217,6 +218,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     authenticate,
     check_falconpy_version,
     handle_return_errors,
+    normalize_id_params,
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.diff_utils import (
     diff_view,
@@ -695,6 +697,7 @@ def main():
         )
 
     check_falconpy_version(module, minimum_version=MINIMUM_FALCONPY_VERSION)
+    normalize_id_params(module, "parser_id")
     validate_params(module)
 
     result = dict(

@@ -180,7 +180,7 @@
 
     - name: "UPDATE | Update with a build that does not exist"
       crowdstrike.falcon.sensor_update_policy:
-        sensor_update_policy: "{{ sup_id }}"
+        policy_id: "{{ sup_id }}"
         build: "0|n-9|tagged|0"
       register: sup_bad_build
       ignore_errors: true
@@ -193,7 +193,7 @@
 
     - name: "UPDATE | Update a policy ID that does not exist"
       crowdstrike.falcon.sensor_update_policy:
-        sensor_update_policy: "{{ sup_missing_id }}"
+        policy_id: "{{ sup_missing_id }}"
         description: "Should fail"
       register: sup_update_missing
       ignore_errors: true
@@ -211,19 +211,33 @@
 
     - name: "ENABLE | Enable the policy by ID"
       crowdstrike.falcon.sensor_update_policy:
-        sensor_update_policy: "{{ sup_id }}"
+        policy_id: "{{ sup_id }}"
         enabled: true
       register: sup_enable
 
-    - name: "ENABLE | Enable it again"
+    # The old option name sensor_update_policy is an alias of policy_id.
+    - name: "ENABLE | Enable it again, with the old option name"
       crowdstrike.falcon.sensor_update_policy:
         sensor_update_policy: "{{ sup_id }}"
         enabled: true
       register: sup_enable_again
 
+    - name: "ENABLE | Enable it again, by the upper-case ID with spaces"
+      crowdstrike.falcon.sensor_update_policy:
+        policy_id: " {{ sup_id | upper }} "
+        enabled: true
+      register: sup_enable_upper
+
+    - name: "ENABLE | Verify the upper-case ID found the policy"
+      ansible.builtin.assert:
+        that:
+          - sup_enable_upper is not changed
+          - sup_enable_upper.sensor_update_policy.id == sup_id
+        fail_msg: "The upper-case policy ID did not find the policy"
+
     - name: "ENABLE | Disable the policy"
       crowdstrike.falcon.sensor_update_policy:
-        sensor_update_policy: "{{ sup_id }}"
+        policy_id: "{{ sup_id }}"
         enabled: false
       register: sup_disable
 
@@ -249,7 +263,7 @@
 
     - name: "GROUPS | Add the group to the policy"
       crowdstrike.falcon.sensor_update_policy:
-        sensor_update_policy: "{{ sup_id }}"
+        policy_id: "{{ sup_id }}"
         host_groups:
           - "{{ sup_group.host_group.id }}"
         host_group_action: add
@@ -264,7 +278,7 @@
 
     - name: "GROUPS | Remove the group from the policy"
       crowdstrike.falcon.sensor_update_policy:
-        sensor_update_policy: "{{ sup_id }}"
+        policy_id: "{{ sup_id }}"
         host_groups:
           - "{{ sup_group.host_group.id }}"
         host_group_action: remove
@@ -299,6 +313,59 @@
             | map(attribute='sensor_version') | select('search', 'LTS') | list | length == 0
         fail_msg: "sensor_update_policy_info returned unexpected data"
 
+    - name: "READ | Find the policy by its exact name, in another case, on Linux"
+      crowdstrike.falcon.sensor_update_policy_info:
+        name: "{{ sup_name | upper }}"
+        filter: "platform_name:'Linux'"
+      register: sup_info_name
+
+    - name: "READ | Find the policy by name with a filter that excludes it"
+      crowdstrike.falcon.sensor_update_policy_info:
+        name: "{{ sup_name }}"
+        filter: "platform_name:'Windows'"
+      register: sup_info_name_windows
+
+    # The API name:~ filter matches whole words, so it also finds the policy
+    # for its name without the first word. The name option must keep only
+    # the exact name.
+    - name: "READ | Find the policy with the name:~ filter on a part of its name"
+      crowdstrike.falcon.sensor_update_policy_info:
+        filter: "name:~'{{ sup_name[8:] }}'"
+      register: sup_info_tilde_part
+
+    - name: "READ | Find a name that is only a part of the policy name"
+      crowdstrike.falcon.sensor_update_policy_info:
+        name: "{{ sup_name[8:] }}"
+      register: sup_info_name_part
+
+    - name: "READ | Get the policy by ID, in upper case, two times"
+      crowdstrike.falcon.sensor_update_policy_info:
+        policy_ids:
+          - "{{ sup_id | upper }}"
+          - "{{ sup_id }}"
+      register: sup_info_ids
+
+    - name: "READ | Get a policy ID that does not exist"
+      crowdstrike.falcon.sensor_update_policy_info:
+        policy_ids:
+          - "{{ sup_id }}"
+          - "{{ sup_missing_id }}"
+      register: sup_info_missing
+      ignore_errors: true
+
+    - name: "READ | Verify the name and policy_ids options"
+      ansible.builtin.assert:
+        that:
+          - sup_info_name.policies | map(attribute='id') | list == [sup_id]
+          - sup_info_name_windows.policies == []
+          - sup_info_tilde_part.policies | map(attribute='id') | list == [sup_id]
+          - sup_info_name_part.policies == []
+          - sup_info_ids.policies | map(attribute='id') | list == [sup_id]
+          - sup_info_missing is failed
+          - "sup_info_missing.msg == 'Sensor update policy not found: ' ~ sup_missing_id"
+          - sup_info_missing.policies | map(attribute='id') | list == [sup_id]
+        fail_msg: "The name or policy_ids option returned unexpected data"
+
     # =====================================================================
     # Phase 7: DELETE
     # =====================================================================
@@ -313,7 +380,7 @@
 
     - name: "DELETE | Enable the policy, so that delete must disable it first"
       crowdstrike.falcon.sensor_update_policy:
-        sensor_update_policy: "{{ sup_id }}"
+        policy_id: "{{ sup_id }}"
         enabled: true
 
     - name: "DELETE | Delete the policy by name"
@@ -357,7 +424,7 @@
 
     - name: "CLEANUP | Delete the test host group"
       crowdstrike.falcon.host_group:
-        host_group: "{{ sup_group.host_group.id }}"
+        group_id: "{{ sup_group.host_group.id }}"
         state: absent
       when: sup_group.host_group.id is defined
       failed_when: false

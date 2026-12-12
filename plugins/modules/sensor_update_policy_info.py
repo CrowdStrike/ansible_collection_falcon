@@ -18,10 +18,31 @@ version_added: "4.0.0"
 
 description:
   - Returns a set of Sensor Update Policies which match the filter criteria.
+  - Gets sensor update policies by ID, by name, or searches for them with an FQL filter.
   - See the L(FalconPy documentation,https://falconpy.io/Service-Collections/Sensor-Update-Policy.html#queryCombinedSensorUpdatePoliciesV2)
     for more information about the available filters and sort options.
 
 options:
+  policy_ids:
+    description:
+      - The IDs of the sensor update policies to get.
+      - An empty list returns no policies.
+      - The module fails when an ID does not exist.
+        Then the failed result has the policies that were found in RV(policies), and the API errors.
+      - The IDs are compared without regard to case. Each ID is sent once.
+      - Mutually exclusive with I(name), I(filter) and I(sort).
+    type: list
+    elements: str
+    version_added: "4.16.0"
+  name:
+    description:
+      - The exact name of the sensor update policies to get, compared without regard to case.
+      - A name is unique only for each platform, so more than one policy can match.
+        Add I(filter) with C(platform_name:'Windows') to get the policy of one platform.
+      - Can be combined with I(filter).
+      - Mutually exclusive with I(policy_ids).
+    type: str
+    version_added: "4.16.0"
   filter:
     description:
       - The filter expression that should be used to limit the results using FQL (Falcon Query Language) syntax.
@@ -58,12 +79,22 @@ EXAMPLES = r"""
 - name: Get all Sensor Policies
   crowdstrike.falcon.sensor_update_policy_info:
 
+- name: Get Sensor Policies by ID
+  crowdstrike.falcon.sensor_update_policy_info:
+    policy_ids:
+      - "12345678901234567890abcdef123456"
+
+- name: Get the Sensor Policy with a name for one platform
+  crowdstrike.falcon.sensor_update_policy_info:
+    name: platform_default
+    filter: "platform_name:'Windows'"
+
 - name: Get enabled windows Sensor Policies
-  crowdstike.falcon.sensor_update_policy_info:
+  crowdstrike.falcon.sensor_update_policy_info:
     filter: "platform_name:'Windows'+enabled:'true'"
 
 - name: Get Sensor Policies and sort ascending by platform_name
-  crowdstike.falcon.sensor_update_policy_info:
+  crowdstrike.falcon.sensor_update_policy_info:
     sort: "platform_name.asc"
 """
 
@@ -195,7 +226,12 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args imp
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
     check_falconpy_version,
+    escape_fql_value,
     get_paginated_results_info,
+    handle_return_errors,
+    name_and_filter,
+    normalize_id_params,
+    same_name,
     sanitize_sensor_version,
 )
 
@@ -212,6 +248,14 @@ POLICY_ARGS = {
     "filter": {"type": "str", "required": False},
     "sort": {"type": "str", "required": False},
 }
+
+INFO_ARGS = dict(
+    POLICY_ARGS,
+    policy_ids={"type": "list", "elements": "str", "required": False},
+    name={"type": "str", "required": False},
+)
+
+MAX_LIMIT = 5000
 
 
 def _sanitize_policy_versions(policies):
@@ -239,9 +283,75 @@ def _sanitize_policy_versions(policies):
 def argspec():
     """Define the module's argument spec."""
     args = falconpy_arg_spec()
-    args.update(POLICY_ARGS)
+    args.update(INFO_ARGS)
 
     return args
+
+
+def validate_params(module):
+    """Validate module parameters before any API call."""
+    if module.params["name"] is not None and not module.params["name"].strip():
+        module.fail_json(msg="Parameter 'name' must not be empty")
+
+    policy_ids = module.params["policy_ids"]
+    if policy_ids is not None and any(not pid for pid in policy_ids):
+        module.fail_json(msg="Parameter 'policy_ids' must not contain an empty ID")
+
+
+def get_by_ids(falcon, module, policy_ids):
+    """Get sensor update policies by ID and fail when an ID does not exist."""
+    result = dict(changed=False, policies=[])
+
+    query_result = falcon.get_policies_v2(ids=policy_ids)
+    body = query_result["body"]
+    # A missing ID gives 404, and the policies that exist are in resources.
+    result["policies"] = _sanitize_policy_versions(body.get("resources") or [])
+
+    errors = body.get("errors") or []
+    missing = [err.get("id") for err in errors if err.get("code") == 404 and err.get("id")]
+    if missing:
+        result["errors"] = errors
+        module.fail_json(
+            msg=f"Sensor update policy not found: {', '.join(missing)}",
+            **result,
+        )
+
+    if query_result["status_code"] != 200:
+        handle_return_errors(module, result, query_result, "getting sensor update policies")
+
+    return result
+
+
+def search(falcon, module):
+    """Search for sensor update policies and read every page."""
+    args = {key: module.params[key] for key in POLICY_ARGS}
+    name = module.params["name"]
+    if name is not None:
+        name = name.strip()
+        # name:~'x' finds the policies with the full name and ignores case.
+        # name:'x' matches only some words, and name.raw:'x' is
+        # case-sensitive.
+        args["filter"] = name_and_filter(f"name:~'{escape_fql_value(name)}'", args["filter"])
+
+    result = get_paginated_results_info(
+        module,
+        args,
+        MAX_LIMIT,
+        falcon.query_combined_policies_v2,
+        list_name="policies"
+    )
+
+    if name is not None:
+        # name:~ also finds other names with the same words, so keep only
+        # the exact names. The API does not allow two policies of one
+        # platform whose names differ only in case.
+        result["policies"] = [
+            policy for policy in result["policies"]
+            if same_name(policy.get("name"), name, casefold=True)
+        ]
+
+    result["policies"] = _sanitize_policy_versions(result.get("policies", []))
+    return result
 
 
 def main():
@@ -249,6 +359,11 @@ def main():
     module = AnsibleModule(
         argument_spec=argspec(),
         supports_check_mode=True,
+        mutually_exclusive=[
+            ("policy_ids", "name"),
+            ("policy_ids", "filter"),
+            ("policy_ids", "sort"),
+        ],
     )
 
     if not HAS_FALCONPY:
@@ -257,26 +372,21 @@ def main():
         )
 
     check_falconpy_version(module)
+    normalize_id_params(module, "policy_ids")
+    validate_params(module)
 
-    args = {}
-    for key, value in module.params.items():
-        if key in POLICY_ARGS:
-            args[key] = value
-
-    max_limit = 5000
+    policy_ids = module.params["policy_ids"]
+    # An empty list from a playbook means "no IDs", not "all policies".
+    if policy_ids is not None and not policy_ids:
+        module.exit_json(changed=False, policies=[])
 
     falcon = authenticate(module, SensorUpdatePolicy)
 
-    result = get_paginated_results_info(
-        module,
-        args,
-        max_limit,
-        falcon.query_combined_policies_v2,
-        list_name="policies"
-    )
-
-    # Sanitize sensor_version fields to handle LTS suffixes
-    result["policies"] = _sanitize_policy_versions(result.get("policies", []))
+    if policy_ids is not None:
+        # normalize_id_params made each ID lowercase and unique, in order.
+        result = get_by_ids(falcon, module, policy_ids)
+    else:
+        result = search(falcon, module)
 
     module.exit_json(**result)
 

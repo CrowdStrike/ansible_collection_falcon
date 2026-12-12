@@ -415,6 +415,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     check_falconpy_version,
     check_status as shared_check_status,
     escape_fql_value,
+    normalize_id_params,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -694,6 +695,7 @@ def main():
         )
 
     check_falconpy_version(module)
+    normalize_id_params(module, "policy_id", "host_groups")
     validate_params(module)
 
     result = dict(changed=False)
@@ -702,8 +704,6 @@ def main():
     try:
         policy_id = module.params["policy_id"]
         if policy_id is not None:
-            # The API IDs are lower case.
-            policy_id = policy_id.lower()
             current = get_by_id(falcon, module, result, policy_id)
             if current is None and module.params["state"] == "present":
                 module.fail_json(msg=f"Prevention policy not found: {policy_id}", **result)

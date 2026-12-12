@@ -343,6 +343,12 @@ def record_host_group(rec, creds):
             "query_by_name_missing", "query_combined_host_groups", falcon.query_combined_host_groups,
             filter="name:'%s-missing'" % PREFIX, limit=1,
         )
+        # The host_group_info name search: the lowercase name, joined with
+        # the user filter, with the largest page size.
+        rec.call(
+            "info_by_name", "query_combined_host_groups", falcon.query_combined_host_groups,
+            filter="name:'%s'+(group_type:'static')" % names[0], limit=500, offset=0,
+        )
         rec.call(
             "query_page1", "query_combined_host_groups", falcon.query_combined_host_groups,
             filter=name_filter, limit=2, offset=0, sort="name.asc",
@@ -465,6 +471,15 @@ def record_sensor_update_policy(rec, creds):
         rec.call(
             "query_by_name_missing", "query_combined_policies_v2", falcon.query_combined_policies_v2,
             filter="name.raw:'%s-missing'+platform_name:'Linux'" % PREFIX, limit=1,
+        )
+        # The sensor_update_policy_info name search. name:~ also finds the
+        # other fixture policies, and the module keeps the exact name.
+        rec.call(
+            "info_by_name", "query_combined_policies_v2", falcon.query_combined_policies_v2,
+            filter="name:~'%s'+(platform_name:'Linux')" % names[0], offset=None, limit=5000,
+        )
+        rec.call(
+            "get_partial", "get_policies_v2", falcon.get_policies_v2, ids=[policy_id, missing_id],
         )
         page1 = rec.call(
             "query_page1", "query_combined_policies_v2", falcon.query_combined_policies_v2,

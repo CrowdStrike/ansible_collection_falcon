@@ -27,11 +27,21 @@ options:
   connection_ids:
     description:
       - A list of data connection IDs to get information about.
+      - The IDs are compared without regard to case. Each ID is sent once.
       - If not provided, connections will be returned based on filter and pagination settings.
-      - Cannot be used together with I(filter).
+      - Cannot be used together with I(filter) or I(name).
     type: list
     elements: str
     required: false
+  name:
+    description:
+      - The exact name of the data connection to get, compared without regard to case.
+      - The API does not allow two data connections whose names differ only in case,
+        so the module returns one data connection or none.
+      - Can be combined with I(filter).
+      - Mutually exclusive with I(connection_ids), I(limit) and I(offset).
+    type: str
+    version_added: "4.16.0"
   filter:
     description:
       - FQL (Falcon Query Language) filter expression to limit results.
@@ -214,10 +224,13 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args imp
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
-    check_falconpy_version,
     call_with_retries,
+    check_falconpy_version,
+    escape_fql_value,
     handle_return_errors,
+    normalize_id_params,
     search_info,
+    text_before_special,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -234,6 +247,7 @@ MINIMUM_FALCONPY_VERSION = "1.6.1"
 
 NGSIEM_DATA_CONNECTION_INFO_ARGS = {
     "connection_ids": {"type": "list", "elements": "str", "required": False},
+    "name": {"type": "str", "required": False},
     "filter": {"type": "str", "required": False},
     "limit": {"type": "int", "required": False},
     "offset": {"type": "int", "required": False},
@@ -256,6 +270,9 @@ def validate_params(module):
         module.fail_json(
             msg="Parameters 'connection_ids' and 'filter' are mutually exclusive"
         )
+
+    if module.params["name"] is not None and not module.params["name"].strip():
+        module.fail_json(msg="Parameter 'name' must not be empty")
 
     limit = module.params["limit"]
     if limit is not None and (limit < 1 or limit > 500):
@@ -282,9 +299,22 @@ def search_connections(falcon, module, result):
     if module.params.get("sort"):
         params["sort"] = module.params["sort"]
 
+    name = module.params.get("name")
+    name_fql = None
+    if name is not None:
+        name = name.strip()
+        # name:'x' is a substring match that ignores case. It finds no
+        # connection whose name holds a quote or a backslash, so search with
+        # the part of the name before them. A name that starts with one of
+        # them gets no name filter, and the names are compared in Python.
+        value = text_before_special(name)
+        if value:
+            name_fql = f"name:'{escape_fql_value(value)}'"
+
     return search_info(
         module, result, falcon.list_data_connections, params, 500,
         action="searching for data connections",
+        name=name, name_fql=name_fql, casefold=True,
     )
 
 
@@ -309,6 +339,11 @@ def main():
     module = AnsibleModule(
         argument_spec=argspec(),
         supports_check_mode=True,
+        mutually_exclusive=[
+            ("connection_ids", "name"),
+            ("name", "limit"),
+            ("name", "offset"),
+        ],
     )
 
     if not HAS_FALCONPY:
@@ -317,6 +352,7 @@ def main():
         )
 
     check_falconpy_version(module, minimum_version=MINIMUM_FALCONPY_VERSION)
+    normalize_id_params(module, "connection_ids")
     validate_params(module)
 
     start_time = time.time()

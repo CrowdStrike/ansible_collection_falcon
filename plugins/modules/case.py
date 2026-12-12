@@ -23,24 +23,28 @@ description:
   - Closing a case does not change the alerts in it. Use the alerts API to close them.
 
 options:
-  id:
+  case_id:
     description:
       - The ID of the case to update.
       - The module fails when no case has this ID.
-      - With I(id), I(name) is the new name of the case.
+      - With I(case_id), I(name) is the new name of the case.
+      - The alias I(id) is the name of this option before version 4.16.0.
     type: str
+    aliases:
+      - id
+    version_added: "4.16.0"
   name:
     description:
       - The name of the case.
       - Required to create a case.
-      - With no I(id), the module finds the case by this exact, case-sensitive name.
+      - With no I(case_id), the module finds the case by this exact, case-sensitive name.
         It creates the case when no case has this name, and updates it when one case has it.
-        It fails when more than one case has this name; give I(id) in that case.
+        It fails when more than one case has this name; give I(case_id) in that case.
       - For a name with a single quote or a backslash, the module searches with the
         part of the name before that character, then compares the full names.
-        It fails when the name starts with one of these characters; give I(id) in that case.
+        It fails when the name starts with one of these characters; give I(case_id) in that case.
       - The name search does not see a new case for about 20 seconds.
-        A later task in the same play that changes this case should use the I(id)
+        A later task in the same play that changes this case should use the I(case_id)
         from the C(case) return value.
     type: str
   description:
@@ -122,24 +126,24 @@ EXAMPLES = r"""
 
 - name: Set the status to in_progress and add tags, by ID
   crowdstrike.falcon.case:
-    id: "{{ new_case.case.id }}"
+    case_id: "{{ new_case.case.id }}"
     status: in_progress
     tags:
       - finance
 
 - name: Assign the case to a user
   crowdstrike.falcon.case:
-    id: "{{ new_case.case.id }}"
+    case_id: "{{ new_case.case.id }}"
     assigned_to_user_uuid: "9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d"
 
 - name: Remove the assignee of the case
   crowdstrike.falcon.case:
-    id: "{{ new_case.case.id }}"
+    case_id: "{{ new_case.case.id }}"
     assigned_to_user_uuid: ""
 
 - name: Close the case
   crowdstrike.falcon.case:
-    id: "{{ new_case.case.id }}"
+    case_id: "{{ new_case.case.id }}"
     status: closed
 """
 
@@ -362,6 +366,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     authenticate,
     check_falconpy_version,
     check_status,
+    normalize_id_params,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -383,7 +388,7 @@ NAME_SEARCH_LIMIT = 100
 SCALAR_FIELDS = ("name", "description", "status", "severity")
 
 CASE_ARGS = {
-    "id": {"type": "str", "required": False},
+    "case_id": {"type": "str", "required": False, "aliases": ["id"]},
     "name": {"type": "str", "required": False},
     "description": {"type": "str", "required": False},
     "status": {
@@ -409,7 +414,7 @@ def argspec():
 
 def validate_params(module):
     """Validate module parameters before any API call."""
-    for key in ("id", "name"):
+    for key in ("case_id", "name"):
         if module.params[key] is not None and not module.params[key]:
             module.fail_json(msg=f"Parameter '{key}' must not be empty")
 
@@ -454,7 +459,7 @@ def name_filter(module, name):
         module.fail_json(
             msg=(
                 "The case API cannot search for a name that starts with a single quote "
-                "or a backslash. Use 'id' to choose the case."
+                "or a backslash. Use 'case_id' to choose the case."
             )
         )
     return f"name:*'{prefix}*'"
@@ -490,7 +495,7 @@ def find_by_name(falcon, module, name):
             module.fail_json(
                 msg=(
                     f"More than one case has the name '{name}', for example "
-                    f"{', '.join(c['id'] for c in matches)}. Use 'id' to choose the case."
+                    f"{', '.join(c['id'] for c in matches)}. Use 'case_id' to choose the case."
                 )
             )
     return matches[0] if matches else None
@@ -664,7 +669,7 @@ def main():
     module = AnsibleModule(
         argument_spec=argspec(),
         supports_check_mode=True,
-        required_one_of=[("id", "name")],
+        required_one_of=[("case_id", "name")],
     )
 
     if not HAS_FALCONPY:
@@ -673,13 +678,14 @@ def main():
         )
 
     check_falconpy_version(module, minimum_version=MINIMUM_FALCONPY_VERSION)
+    normalize_id_params(module, "case_id")
     validate_params(module)
 
     result = dict(changed=False)
     falcon = authenticate(module, CaseManagement)
 
     try:
-        case_id = module.params["id"]
+        case_id = module.params["case_id"]
         if case_id:
             current = get_by_id(falcon, module, case_id)
         else:

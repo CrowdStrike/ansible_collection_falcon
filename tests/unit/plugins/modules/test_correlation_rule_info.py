@@ -100,3 +100,62 @@ def test_invalid_arguments_fail(api, run_module, args, message):
     assert result["failed"] is True
     assert message in result["msg"]
     assert service.calls == []
+
+
+def test_name_is_exact_case_sensitive_match_with_filter(api, run_module):
+    service = api(get_rules_combined=["query_by_name"])
+
+    result = run_module(
+        correlation_rule_info, {"name": "ansible-unit-fixture-a", "filter": "status:'inactive',status:'active'"}
+    )
+
+    assert service.called("get_rules_combined") == [
+        {
+            "filter": "name:'ansible-unit-fixture-a'+(status:'inactive',status:'active')",
+            "limit": 500,
+            "offset": 0,
+        }
+    ]
+    assert [r["name"] for r in result["correlation_rules"]] == ["ansible-unit-fixture-a"]
+
+
+def test_name_escapes_quote_and_keeps_case(api, run_module):
+    service = api(get_rules_combined=["query_by_name"])
+
+    result = run_module(correlation_rule_info, {"name": "Ansible-Unit-Fixture-A"})
+
+    # The API name filter is case-sensitive, so the module compares the
+    # names with case too.
+    assert result["correlation_rules"] == []
+    assert service.called("get_rules_combined")[0]["filter"] == "name:'Ansible-Unit-Fixture-A'"
+
+    run_module(correlation_rule_info, {"name": "it's"})
+    assert service.called("get_rules_combined")[1]["filter"] == "name:'it\\'s'"
+
+
+def test_name_not_found_returns_empty_list(api, run_module):
+    api(get_rules_combined=["query_by_name_missing"])
+
+    result = run_module(correlation_rule_info, {"name": "ansible-unit-fixture-missing"})
+
+    assert result["correlation_rules"] == []
+    assert result["meta"]["pagination"]["total"] == 0
+
+
+@pytest.mark.parametrize(
+    "args, message",
+    [
+        ({"name": "x", "rule_ids": [RULE_ID]}, "parameters are mutually exclusive: rule_ids|name"),
+        ({"name": "x", "limit": 1}, "parameters are mutually exclusive: name|limit"),
+        ({"name": "x", "offset": 1}, "parameters are mutually exclusive: name|offset"),
+        ({"name": ""}, "Parameter 'name' must not be empty"),
+    ],
+)
+def test_name_validation(api, run_module, args, message):
+    service = api()
+
+    result = run_module(correlation_rule_info, args)
+
+    assert result["failed"] is True
+    assert result["msg"] == message
+    assert service.calls == []

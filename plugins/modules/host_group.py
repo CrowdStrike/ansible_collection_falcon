@@ -36,20 +36,25 @@ options:
       - The name of the host group.
       - Required when I(state=present) and creating a new group.
       - Can be used for I(state=absent) to delete by name (supports true idempotency).
-      - Cannot be used to rename existing groups (use I(host_group) to identify the group).
+      - Cannot be used to rename existing groups (use I(group_id) to identify the group).
       - The name match is not case-sensitive, because the API does not allow two groups
         whose names differ only in case. If the case of an existing group name is
         different, I(state=present) changes the name to the case given here.
     type: str
     required: false
-  host_group:
+  group_id:
     description:
       - The ID of an existing host group.
+      - The ID is compared without regard to case.
       - Can be used with I(state=absent) for deletion by ID.
       - If provided with I(state=present), the module will update the existing group.
-      - "B(Note): Either I(name) or I(host_group) is required for I(state=absent)."
+      - "B(Note): Either I(name) or I(group_id) is required for I(state=absent)."
+      - The alias I(host_group) is the name of this option before version 4.16.0.
     type: str
     required: false
+    aliases:
+      - host_group
+    version_added: "4.16.0"
   description:
     description:
       - A description for the host group.
@@ -193,7 +198,7 @@ EXAMPLES = r"""
 
 - name: Add hosts to the database group
   crowdstrike.falcon.host_group:
-    host_group: "{{ db_group_result.host_group.id }}"
+    group_id: "{{ db_group_result.host_group.id }}"
     hosts:
       - "15dbb9d8f06b45fe9f61eb46e829d986"
       - "2ae94761f78e4a6d9e2f8b5c4d1a7b3e"
@@ -201,7 +206,7 @@ EXAMPLES = r"""
 
 - name: Remove specific hosts from the group
   crowdstrike.falcon.host_group:
-    host_group: "{{ db_group_result.host_group.id }}"
+    group_id: "{{ db_group_result.host_group.id }}"
     hosts:
       - "15dbb9d8f06b45fe9f61eb46e829d986"
     host_action: remove
@@ -220,12 +225,12 @@ EXAMPLES = r"""
 
 - name: Update existing group using ID (when you have the group ID)
   crowdstrike.falcon.host_group:
-    host_group: "a1b2c3d4e5f6789012345678901234ab"
+    group_id: "a1b2c3d4e5f6789012345678901234ab"
     description: "Updated description using group ID"
 
 - name: Delete a host group using ID (legacy approach)
   crowdstrike.falcon.host_group:
-    host_group: "a1b2c3d4e5f6789012345678901234ab"
+    group_id: "a1b2c3d4e5f6789012345678901234ab"
     state: absent
 
 # ADVANCED PATTERNS: Complex Assignment Rules and Error Handling
@@ -355,6 +360,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     find_by_exact_name,
     get_one_by_id,
     handle_return_errors,
+    normalize_id_params,
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.diff_utils import (
     diff_view,
@@ -373,7 +379,7 @@ except ImportError:
 HOST_GROUP_ARGS = {
     "state": {"type": "str", "choices": ["present", "absent"], "default": "present"},
     "name": {"type": "str", "required": False},
-    "host_group": {"type": "str", "required": False},
+    "group_id": {"type": "str", "required": False, "aliases": ["host_group"]},
     "description": {"type": "str", "required": False},
     "group_type": {
         "type": "str",
@@ -410,7 +416,7 @@ def validate_params(module):
     """Validate module parameters."""
     state = module.params["state"]
     name = module.params.get("name")
-    host_group = module.params.get("host_group")
+    group_id = module.params.get("group_id")
     group_type = module.params["group_type"]
     assignment_rule = module.params.get("assignment_rule")
     hosts = module.params.get("hosts")
@@ -418,14 +424,14 @@ def validate_params(module):
 
     # Validate required parameters for different states
     if state == "present":
-        if not host_group and not name:
+        if not group_id and not name:
             module.fail_json(
-                msg="Either 'name' (for new groups) or 'host_group' (for existing groups) is required when state=present"
+                msg="Either 'name' (for new groups) or 'group_id' (for existing groups) is required when state=present"
             )
     elif state == "absent":
-        if not host_group and not name:
+        if not group_id and not name:
             module.fail_json(
-                msg="Either 'host_group' (ID) or 'name' is required when state=absent"
+                msg="Either 'group_id' or 'name' is required when state=absent"
             )
 
     # Validate dynamic group requirements
@@ -608,10 +614,11 @@ def main():
         )
 
     check_falconpy_version(module)
+    normalize_id_params(module, "group_id")
     validate_params(module)
 
     state = module.params["state"]
-    host_group = module.params.get("host_group")
+    group_id = module.params.get("group_id")
     name = module.params.get("name")
 
     result = dict(
@@ -625,10 +632,10 @@ def main():
             current_group = None
 
             # Find existing group
-            if host_group:
-                current_group = get_existing_group(falcon, module, result, host_group)
+            if group_id:
+                current_group = get_existing_group(falcon, module, result, group_id)
                 if not current_group:
-                    module.fail_json(msg=f"Host group with ID '{host_group}' not found")
+                    module.fail_json(msg=f"Host group with ID '{group_id}' not found")
             elif name:
                 current_group = find_group_by_name(falcon, module, result, name)
 
@@ -717,10 +724,10 @@ def main():
             current_group = None
 
             # Find existing group by ID or name
-            if host_group:
-                current_group = get_existing_group(falcon, module, result, host_group)
+            if group_id:
+                current_group = get_existing_group(falcon, module, result, group_id)
                 if not current_group:
-                    module.fail_json(msg=f"Host group with ID '{host_group}' not found")
+                    module.fail_json(msg=f"Host group with ID '{group_id}' not found")
             elif name:
                 current_group = find_group_by_name(falcon, module, result, name)
 

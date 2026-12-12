@@ -65,8 +65,8 @@ def update(fields, version, case_id=CASE_ID):
         ({"name": NAME, "severity": 101}, "Parameter 'severity' must be from 1 to 100"),
         ({"name": NAME, "tags": ["a", ""]}, "Parameter 'tags' must not contain an empty value"),
         ({"name": NAME, "alerts": [""]}, "Parameter 'alerts' must not contain an empty value"),
-        ({"description": "x"}, "one of the following is required: id, name"),
-        ({"id": ""}, "Parameter 'id' must not be empty"),
+        ({"description": "x"}, "one of the following is required: case_id, name"),
+        ({"case_id": ""}, "Parameter 'case_id' must not be empty"),
         ({"name": "", "severity": 30}, "Parameter 'name' must not be empty"),
     ],
 )
@@ -181,7 +181,7 @@ def test_name_that_starts_with_quote_or_backslash_fails(api, run_module, name):
     result = run_module(case, {"name": name, "severity": 30})
 
     assert result["failed"] is True
-    assert "Use 'id' to choose the case" in result["msg"]
+    assert "Use 'case_id' to choose the case" in result["msg"]
     assert service.calls == []
 
 
@@ -240,7 +240,7 @@ def test_name_search_stops_at_the_second_exact_match(api, fixture, run_module):
 
     assert result["failed"] is True
     assert result["msg"] == (
-        "More than one case has the name '%s', for example %s, %s. Use 'id' to choose the case."
+        "More than one case has the name '%s', for example %s, %s. Use 'case_id' to choose the case."
         % (NAME, ids[0], ids[1])
     )
     assert service.calls == [search(), get(ids[0]), search(offset=1), get(ids[1])]
@@ -272,7 +272,7 @@ def test_duplicate_name_fails_and_lists_ids(api, run_module):
 
     assert result["failed"] is True
     assert result["msg"] == (
-        "More than one case has the name '%s', for example %s, %s. Use 'id' to choose the case."
+        "More than one case has the name '%s', for example %s, %s. Use 'case_id' to choose the case."
         % (NAME, CASE_ID, DUP_ID)
     )
     assert service.calls == [search(), get(DUP_ID, CASE_ID)]
@@ -281,7 +281,7 @@ def test_duplicate_name_fails_and_lists_ids(api, run_module):
 def test_unknown_id_fails_before_any_write(api, run_module):
     service = api(get_cases=["get_missing"])
 
-    result = run_module(case, {"id": MISSING_ID, "severity": 60})
+    result = run_module(case, {"case_id": MISSING_ID, "severity": 60})
 
     assert result["failed"] is True
     assert result["msg"] == "Case not found: %s" % MISSING_ID
@@ -325,7 +325,7 @@ def test_update_one_field(api, run_module):
 def test_update_several_fields_by_id(api, run_module):
     service = api(get_cases=["get_after_description", "get_after_several"], update_case_fields=["update_several"])
 
-    result = run_module(case, {"id": CASE_ID, "status": "in_progress", "severity": 50})
+    result = run_module(case, {"case_id": CASE_ID, "status": "in_progress", "severity": 50})
 
     assert result["changed"] is True
     assert service.calls == [
@@ -336,7 +336,7 @@ def test_update_several_fields_by_id(api, run_module):
 def test_update_close(api, run_module):
     service = api(get_cases=["get_two", "get_after_close"], update_case_fields=["update_close"])
 
-    result = run_module(case, {"id": CASE_ID, "status": "closed"})
+    result = run_module(case, {"case_id": CASE_ID, "status": "closed"})
 
     assert result["case"]["status"] == "closed"
     assert service.calls == [get(CASE_ID), update({"status": "closed"}, 6), get(CASE_ID)]
@@ -345,7 +345,7 @@ def test_update_close(api, run_module):
 def test_id_and_name_renames(api, run_module):
     service = api(get_cases=["get_created", "get_created"], update_case_fields=["update_description"])
 
-    result = run_module(case, {"id": CASE_ID, "name": "renamed"})
+    result = run_module(case, {"case_id": CASE_ID, "name": "renamed"})
 
     assert result["changed"] is True
     assert service.calls == [get(CASE_ID), update({"name": "renamed"}, 1), get(CASE_ID)]
@@ -354,7 +354,7 @@ def test_id_and_name_renames(api, run_module):
 def test_update_conflict_fails(api, run_module):
     service = api(get_cases=["get_created"], update_case_fields=["update_conflict"])
 
-    result = run_module(case, {"id": CASE_ID, "severity": 60})
+    result = run_module(case, {"case_id": CASE_ID, "severity": 60})
 
     assert result["failed"] is True
     assert result["msg"] == "The case changed since the module read it; run again"
@@ -365,7 +365,7 @@ def test_update_not_found_fails(api, run_module):
     """get_cases found the case, then it was gone: a 404 from the PATCH."""
     service = api(get_cases=["get_created"], update_case_fields=["update_missing"])
 
-    result = run_module(case, {"id": CASE_ID, "severity": 60})
+    result = run_module(case, {"case_id": CASE_ID, "severity": 60})
 
     assert result["failed"] is True
     assert result["msg"] == "Case not found: %s" % CASE_ID
@@ -375,7 +375,7 @@ def test_update_not_found_fails(api, run_module):
 def test_unknown_assignee_fails_with_api_error(api, run_module):
     service = api(get_cases=["get_after_unassign"], update_case_fields=["update_bad_assignee"])
 
-    result = run_module(case, {"id": CASE_ID, "assigned_to_user_uuid": MISSING_ID})
+    result = run_module(case, {"case_id": CASE_ID, "assigned_to_user_uuid": MISSING_ID})
 
     assert result["failed"] is True
     assert result["msg"] == 'resolve assignee "00000000-0000-0000-0000-000000000000": invalid user ID'
@@ -395,7 +395,7 @@ def assigned(fixture):
 def test_remove_assignee(api, fixture, run_module):
     service = api(get_cases=[assigned(fixture), "get_after_unassign"], update_case_fields=["update_unassign"])
 
-    result = run_module(case, {"id": CASE_ID, "assigned_to_user_uuid": ""})
+    result = run_module(case, {"case_id": CASE_ID, "assigned_to_user_uuid": ""})
 
     assert result["changed"] is True
     assert service.calls == [get(CASE_ID), update({"remove_user_assignment": True}, 6), get(CASE_ID)]
@@ -404,7 +404,7 @@ def test_remove_assignee(api, fixture, run_module):
 def test_set_assignee(api, fixture, run_module):
     service = api(get_cases=["get_after_unassign", assigned(fixture)], update_case_fields=["update_unassign"])
 
-    result = run_module(case, {"id": CASE_ID, "assigned_to_user_uuid": USER_UUID})
+    result = run_module(case, {"case_id": CASE_ID, "assigned_to_user_uuid": USER_UUID})
 
     assert result["changed"] is True
     assert service.calls == [get(CASE_ID), update({"assigned_to_user_uuid": USER_UUID}, 6), get(CASE_ID)]
@@ -413,7 +413,7 @@ def test_set_assignee(api, fixture, run_module):
 def test_same_assignee_in_upper_case_makes_no_write(api, fixture, run_module):
     service = api(get_cases=[assigned(fixture)])
 
-    result = run_module(case, {"id": CASE_ID, "assigned_to_user_uuid": USER_UUID.upper()})
+    result = run_module(case, {"case_id": CASE_ID, "assigned_to_user_uuid": USER_UUID.upper()})
 
     assert result["changed"] is False
     assert service.calls == [get(CASE_ID)]
@@ -428,7 +428,7 @@ def test_add_only_missing_tags(api, run_module):
         add_case_tags=["add_tags"],
     )
 
-    result = run_module(case, {"id": CASE_ID, "tags": ["ansible-dev-t1", "ansible-dev-t2"]})
+    result = run_module(case, {"case_id": CASE_ID, "tags": ["ansible-dev-t1", "ansible-dev-t2"]})
 
     assert result["changed"] is True
     assert service.calls == [
@@ -442,7 +442,7 @@ def test_purge_tags_removes_only_extra_tags(api, run_module):
         delete_case_tags=["delete_tag"],
     )
 
-    result = run_module(case, {"id": CASE_ID, "tags": ["ansible-dev-t2"], "purge_tags": True, "_ansible_diff": True})
+    result = run_module(case, {"case_id": CASE_ID, "tags": ["ansible-dev-t2"], "purge_tags": True, "_ansible_diff": True})
 
     assert result["changed"] is True
     assert service.calls == [
@@ -455,7 +455,7 @@ def test_purge_tags_removes_only_extra_tags(api, run_module):
 def test_tags_without_purge_keep_extra_tags(api, run_module):
     service = api(get_cases=["get_after_add_tags"])
 
-    result = run_module(case, {"id": CASE_ID, "tags": ["ansible-dev-t2"]})
+    result = run_module(case, {"case_id": CASE_ID, "tags": ["ansible-dev-t2"]})
 
     assert result["changed"] is False
     assert service.calls == [get(CASE_ID)]
@@ -464,7 +464,7 @@ def test_tags_without_purge_keep_extra_tags(api, run_module):
 def test_add_only_missing_alerts(api, run_module):
     service = api(get_cases=["get_plain", "get_after_add_alerts"], add_case_alert_evidence=["add_alerts"])
 
-    result = run_module(case, {"id": DUP_ID, "alerts": [ALERT_ID, ALERT_ID]})
+    result = run_module(case, {"case_id": DUP_ID, "alerts": [ALERT_ID, ALERT_ID]})
 
     assert result["changed"] is True
     assert service.calls == [
@@ -477,7 +477,7 @@ def test_add_only_missing_alerts(api, run_module):
 def test_alert_in_case_makes_no_write(api, run_module):
     service = api(get_cases=["get_after_add_alerts"])
 
-    result = run_module(case, {"id": DUP_ID, "alerts": [ALERT_ID]})
+    result = run_module(case, {"case_id": DUP_ID, "alerts": [ALERT_ID]})
 
     assert result["changed"] is False
     assert service.calls == [get(DUP_ID)]
@@ -507,10 +507,19 @@ def test_update_writes_fields_then_tags_then_alerts(api, run_module):
         add_case_tags=["add_tags"], add_case_alert_evidence=["add_alerts"],
     )
 
-    result = run_module(case, {"id": DUP_ID, "severity": 40, "tags": ["t"], "alerts": [ALERT_ID]})
+    result = run_module(case, {"case_id": DUP_ID, "severity": 40, "tags": ["t"], "alerts": [ALERT_ID]})
 
     assert result["changed"] is True
     assert [method for method, _kwargs in service.calls] == [
         "get_cases", "update_case_fields", "add_case_tags", "add_case_alert_evidence", "get_cases",
     ]
     assert service.calls[1] == update({"severity": 40}, 1, DUP_ID)
+
+
+def test_old_option_name_id_still_works(api, run_module):
+    service = api(get_cases=["get_two", "get_after_close"], update_case_fields=["update_close"])
+
+    result = run_module(case, {"id": CASE_ID, "status": "closed"})
+
+    assert result["case"]["status"] == "closed"
+    assert service.calls == [get(CASE_ID), update({"status": "closed"}, 6), get(CASE_ID)]

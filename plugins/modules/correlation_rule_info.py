@@ -27,11 +27,20 @@ options:
   rule_ids:
     description:
       - A list of correlation rule IDs to get information about.
+      - The IDs are compared without regard to case. Each ID is sent once.
       - If not provided, rules will be returned based on filter and pagination settings.
-      - Cannot be used together with I(filter).
+      - Cannot be used together with I(filter) or I(name).
     type: list
     elements: str
     required: false
+  name:
+    description:
+      - The exact name of the correlation rules to get. The match is case-sensitive.
+      - The API allows more than one rule with the same name, so more than one rule can match.
+      - Can be combined with I(filter).
+      - Mutually exclusive with I(rule_ids), I(limit) and I(offset).
+    type: str
+    version_added: "4.16.0"
   filter:
     description:
       - FQL (Falcon Query Language) filter expression to limit results.
@@ -238,7 +247,9 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args imp
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
     check_falconpy_version,
+    escape_fql_value,
     handle_return_errors,
+    normalize_id_params,
     search_info,
 )
 
@@ -256,6 +267,7 @@ MAX_LIMIT = 500
 
 CORRELATION_RULE_INFO_ARGS = {
     "rule_ids": {"type": "list", "elements": "str", "required": False},
+    "name": {"type": "str", "required": False},
     "filter": {"type": "str", "required": False},
     "limit": {"type": "int", "required": False},
     "offset": {"type": "int", "required": False},
@@ -278,6 +290,9 @@ def validate_params(module):
         module.fail_json(
             msg="Parameters 'rule_ids' and 'filter' are mutually exclusive"
         )
+
+    if module.params["name"] is not None and not module.params["name"].strip():
+        module.fail_json(msg="Parameter 'name' must not be empty")
 
     limit = module.params["limit"]
     if limit is not None and (limit < 1 or limit > MAX_LIMIT):
@@ -303,9 +318,18 @@ def search_rules(falcon, module, result):
     if module.params.get("sort"):
         params["sort"] = module.params["sort"]
 
+    name = module.params.get("name")
+    name_fql = None
+    if name is not None:
+        name = name.strip()
+        # name:'x' is an exact, case-sensitive match, also with an escaped
+        # quote or backslash.
+        name_fql = f"name:'{escape_fql_value(name)}'"
+
     return search_info(
         module, result, falcon.get_rules_combined, params, MAX_LIMIT,
         action="searching for correlation rules",
+        name=name, name_fql=name_fql,
     )
 
 
@@ -319,6 +343,11 @@ def main():
     module = AnsibleModule(
         argument_spec=argspec(),
         supports_check_mode=True,
+        mutually_exclusive=[
+            ("rule_ids", "name"),
+            ("name", "limit"),
+            ("name", "offset"),
+        ],
     )
 
     if not HAS_FALCONPY:
@@ -327,6 +356,7 @@ def main():
         )
 
     check_falconpy_version(module)
+    normalize_id_params(module, "rule_ids")
     validate_params(module)
 
     start_time = time.time()

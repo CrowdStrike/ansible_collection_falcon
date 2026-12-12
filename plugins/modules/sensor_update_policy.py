@@ -39,13 +39,18 @@ options:
       - Cannot be used to rename existing policies.
     type: str
     required: false
-  sensor_update_policy:
+  policy_id:
     description:
       - The ID of an existing sensor update policy.
+      - The ID is compared without regard to case.
       - Alternative to I(name) + I(platform_name) for identifying existing policies.
-      - Provided for backward compatibility and when the policy ID is already known.
+      - Use it when the policy ID is already known.
+      - The alias I(sensor_update_policy) is the name of this option before version 4.16.0.
     type: str
     required: false
+    aliases:
+      - sensor_update_policy
+    version_added: "4.16.0"
   description:
     description:
       - A description for the sensor update policy.
@@ -138,8 +143,8 @@ notes:
     current state differs from the desired state.
   - B(Preferred Pattern:) Use I(name) + I(platform_name) for true Ansible idempotency.
     The same task definition can handle create, update, and delete operations by changing only the I(state) parameter.
-  - B(Alternative Pattern:) Use I(sensor_update_policy) ID for direct policy identification
-    when the policy ID is already known or for backward compatibility.
+  - B(Alternative Pattern:) Use the I(policy_id) option for direct policy identification
+    when the policy ID is already known.
   - B(Platform Types:) The platform type cannot be changed after creation. To change
     a policy's platform, delete the existing policy and create a new one.
   - B(Policy Deletion:) Policies must be disabled before they can be deleted.
@@ -206,23 +211,23 @@ EXAMPLES = r"""
     # Omit 'build' parameter to disable sensor updates
     state: present
 
-# ALTERNATIVE PATTERNS (using sensor_update_policy ID)
+# ALTERNATIVE PATTERNS (using policy_id)
 # These examples show the alternative approach using policy IDs
-# for backward compatibility or when the ID is already known.
+# when the ID is already known.
 
 - name: Update an existing policy by ID
   crowdstrike.falcon.sensor_update_policy:
-    sensor_update_policy: "12345678901234567890abcdef123456"
+    policy_id: "12345678901234567890abcdef123456"
     description: "Updated description for production policy"
 
 - name: Enable a sensor update policy by ID
   crowdstrike.falcon.sensor_update_policy:
-    sensor_update_policy: "12345678901234567890abcdef123456"
+    policy_id: "12345678901234567890abcdef123456"
     enabled: true
 
 - name: Delete a sensor update policy by ID
   crowdstrike.falcon.sensor_update_policy:
-    sensor_update_policy: "12345678901234567890abcdef123456"
+    policy_id: "12345678901234567890abcdef123456"
     state: absent
 
 # HOST GROUP MANAGEMENT
@@ -239,7 +244,7 @@ EXAMPLES = r"""
 
 - name: Remove host groups from a policy (using ID)
   crowdstrike.falcon.sensor_update_policy:
-    sensor_update_policy: "12345678901234567890abcdef123456"
+    policy_id: "12345678901234567890abcdef123456"
     host_groups:
       - "d78cd791785442a98ec75249d8c385dd"
     host_group_action: remove
@@ -356,6 +361,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     find_by_exact_name,
     get_one_by_id,
     handle_return_errors,
+    normalize_id_params,
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.diff_utils import (
     diff_view,
@@ -416,7 +422,7 @@ def argspec():
         dict(
             state=dict(type="str", choices=["present", "absent"], default="present"),
             name=dict(type="str", required=False),
-            sensor_update_policy=dict(type="str", required=False),
+            policy_id=dict(type="str", required=False, aliases=["sensor_update_policy"]),
             description=dict(type="str", required=False),
             platform_name=dict(
                 type="str",
@@ -444,28 +450,28 @@ def validate_parameters(module):
     """Validate module parameters based on the desired state and actions."""
     state = module.params["state"]
     name = module.params.get("name")
-    sensor_update_policy = module.params.get("sensor_update_policy")
+    policy_id = module.params.get("policy_id")
     platform_name = module.params.get("platform_name")
     host_groups = module.params.get("host_groups")
     host_group_action = module.params.get("host_group_action")
 
     # Validate required parameters for different states
     if state == "present":
-        if not sensor_update_policy and not name:
+        if not policy_id and not name:
             module.fail_json(
-                msg="Either 'name' (for new policies) or 'sensor_update_policy' (for existing policies) is required when state=present"
+                msg="Either 'name' (for new policies) or 'policy_id' (for existing policies) is required when state=present"
             )
-        # If creating a new policy (name provided but no sensor_update_policy), platform_name is required
-        if name and not sensor_update_policy and not platform_name:
+        # If creating a new policy (name provided but no policy_id), platform_name is required
+        if name and not policy_id and not platform_name:
             module.fail_json(
                 msg="Parameter 'platform_name' is required when creating a new policy with 'name'"
             )
     elif state == "absent":
-        if not sensor_update_policy and not name:
+        if not policy_id and not name:
             module.fail_json(
-                msg="Either 'sensor_update_policy' (for ID-based deletion) or 'name' (for name-based deletion) is required when state=absent"
+                msg="Either 'policy_id' (for ID-based deletion) or 'name' (for name-based deletion) is required when state=absent"
             )
-        if name and not sensor_update_policy and not platform_name:
+        if name and not policy_id and not platform_name:
             module.fail_json(
                 msg="Parameter 'platform_name' is required when using 'name' for deletion"
             )
@@ -687,10 +693,7 @@ def main():
         supports_check_mode=True,
         required_if=[
             # Platform name is required when creating new policy
-            ("state", "present", ("name", "sensor_update_policy"), True),
-        ],
-        mutually_exclusive=[
-            # Cannot specify both name and sensor_update_policy for creation
+            ("state", "present", ("name", "policy_id"), True),
         ],
     )
 
@@ -700,6 +703,7 @@ def main():
         )
 
     check_falconpy_version(module)
+    normalize_id_params(module, "policy_id", "host_groups")
 
     # Validate parameters
     validate_parameters(module)
@@ -707,7 +711,7 @@ def main():
     # Extract parameters
     state = module.params["state"]
     name = module.params.get("name")
-    sensor_update_policy = module.params.get("sensor_update_policy")
+    policy_id_param = module.params.get("policy_id")
     platform_name = module.params.get("platform_name")
     host_groups = module.params.get("host_groups")
     host_group_action = module.params.get("host_group_action")
@@ -720,9 +724,9 @@ def main():
     try:
         if state == "present":
             current_policy = None
-            policy_id = sensor_update_policy
+            policy_id = policy_id_param
 
-            # If sensor_update_policy ID provided, get existing policy
+            # If a policy ID is given, get the existing policy
             if policy_id:
                 current_policy = get_existing_policy(falcon, module, result, policy_id)
                 if not current_policy:
@@ -824,9 +828,9 @@ def main():
         elif state == "absent":
             # Delete policy - support both ID and name-based lookup
             current_policy = None
-            policy_id = sensor_update_policy
+            policy_id = policy_id_param
 
-            # If sensor_update_policy ID provided, get existing policy
+            # If a policy ID is given, get the existing policy
             if policy_id:
                 current_policy = get_existing_policy(falcon, module, result, policy_id)
                 if not current_policy:

@@ -159,11 +159,12 @@
 
     - name: "UPDATE | Update the description by ID"
       crowdstrike.falcon.host_group:
-        host_group: "{{ hg_static_id }}"
+        group_id: "{{ hg_static_id }}"
         description: "Ansible integration test - by ID"
       register: hg_update_id
 
-    - name: "UPDATE | Re-run the update by ID"
+    # The old option name host_group is an alias of group_id.
+    - name: "UPDATE | Re-run the update by ID with the old option name"
       crowdstrike.falcon.host_group:
         host_group: "{{ hg_static_id }}"
         description: "Ansible integration test - by ID"
@@ -176,6 +177,19 @@
           - hg_update_id.host_group.description == 'Ansible integration test - by ID'
           - hg_update_id_again is not changed
         fail_msg: "Updating the description by ID failed or was not idempotent"
+
+    - name: "UPDATE | Run the update by ID again, in upper case with spaces"
+      crowdstrike.falcon.host_group:
+        group_id: " {{ hg_static_id | upper }} "
+        description: "Ansible integration test - by ID"
+      register: hg_update_id_upper
+
+    - name: "UPDATE | Verify the upper-case ID found the group"
+      ansible.builtin.assert:
+        that:
+          - hg_update_id_upper is not changed
+          - hg_update_id_upper.host_group.id == hg_static_id
+        fail_msg: "The upper-case group ID did not find the group"
 
     - name: "UPDATE | Update the dynamic group rule"
       crowdstrike.falcon.host_group:
@@ -193,7 +207,7 @@
 
     - name: "UPDATE | Update a group ID that does not exist"
       crowdstrike.falcon.host_group:
-        host_group: "{{ hg_missing_group }}"
+        group_id: "{{ hg_missing_group }}"
         description: "Should fail"
       register: hg_update_missing
       ignore_errors: true
@@ -232,11 +246,12 @@
     # Phase 5: READ - host_group_info
     # =====================================================================
 
-    - name: "READ | Get groups by ID"
+    - name: "READ | Get groups by ID, one in upper case and one repeated"
       crowdstrike.falcon.host_group_info:
-        host_groups:
-          - "{{ hg_static_id }}"
+        group_ids:
+          - "{{ hg_static_id | upper }}"
           - "{{ hg_dynamic.host_group.id }}"
+          - "{{ hg_static_id }}"
       register: hg_info_ids
 
     - name: "READ | Verify the groups by ID"
@@ -257,6 +272,31 @@
           - hg_info_name.host_groups | length == 1
           - hg_info_name.host_groups[0].id == hg_static_id
         fail_msg: "The exact name filter did not find the group"
+
+    - name: "READ | Find the static group by its exact name, in another case"
+      crowdstrike.falcon.host_group_info:
+        name: "{{ hg_static_name | upper }}"
+      register: hg_info_exact
+
+    - name: "READ | Find the static group by name with a filter that excludes it"
+      crowdstrike.falcon.host_group_info:
+        name: "{{ hg_static_name }}"
+        filter: "group_type:'dynamic'"
+      register: hg_info_exact_filtered
+
+    # The name hg_prefix is part of every test group name, but no group has it.
+    - name: "READ | Find a name that only part of the group names has"
+      crowdstrike.falcon.host_group_info:
+        name: "{{ hg_prefix }}"
+      register: hg_info_exact_part
+
+    - name: "READ | Verify the name option"
+      ansible.builtin.assert:
+        that:
+          - hg_info_exact.host_groups | map(attribute='id') | list == [hg_static_id]
+          - hg_info_exact_filtered.host_groups == []
+          - hg_info_exact_part.host_groups == []
+        fail_msg: "The name option returned unexpected data"
 
     - name: "READ | Find all test groups with a wildcard filter, sorted by name"
       crowdstrike.falcon.host_group_info:
@@ -306,7 +346,7 @@
 
     - name: "READ | Get the dynamic group with its members"
       crowdstrike.falcon.host_group_info:
-        host_groups:
+        group_ids:
           - "{{ hg_dynamic.host_group.id }}"
         include_members: true
       register: hg_info_members
@@ -317,7 +357,8 @@
           - hg_info_members.host_groups[0].members == []
         fail_msg: "The test group should have no members"
 
-    - name: "READ | Get a group ID that does not exist"
+    # The old option name host_groups is an alias of group_ids.
+    - name: "READ | Get a group ID that does not exist, with the old option name"
       crowdstrike.falcon.host_group_info:
         host_groups:
           - "{{ hg_missing_group }}"
@@ -375,7 +416,7 @@
 
     - name: "CHECK | Read the static group after check mode"
       crowdstrike.falcon.host_group_info:
-        host_groups:
+        group_ids:
           - "{{ hg_static_id }}"
       register: hg_check_after
 
@@ -410,7 +451,7 @@
 
     - name: "DELETE | Delete the dynamic group by ID"
       crowdstrike.falcon.host_group:
-        host_group: "{{ hg_dynamic.host_group.id }}"
+        group_id: "{{ hg_dynamic.host_group.id }}"
         state: absent
       register: hg_delete_id
 
@@ -439,7 +480,7 @@
     # absent with a name that does not exist is a no-op
     - name: "DELETE | Delete a group ID that does not exist"
       crowdstrike.falcon.host_group:
-        host_group: "{{ hg_missing_group }}"
+        group_id: "{{ hg_missing_group }}"
         state: absent
       register: hg_delete_missing
       ignore_errors: true
@@ -524,7 +565,7 @@
 
     - name: "CLEANUP | Delete leftover test groups by ID"
       crowdstrike.falcon.host_group:
-        host_group: "{{ item.id }}"
+        group_id: "{{ item.id }}"
         state: absent
       loop: "{{ hg_leftover.host_groups | default([]) }}"
       loop_control:

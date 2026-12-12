@@ -127,3 +127,90 @@ def test_kernel_support_info_api_error_fails(api, run_module):
 
     assert result["failed"] is True
     assert result["msg"] == "Invalid filter expression supplied"
+
+
+POLICY_ID = "00000000000000000000000000000004"
+MISSING_POLICY_ID = "00000000000000000000000000000003"
+
+
+def test_policy_info_by_ids_sends_each_id_once_in_lower_case(api, run_module):
+    service = api(sensor_update_policy_info, get_policies_v2=["get_one"])
+
+    result = run_module(
+        sensor_update_policy_info, {"policy_ids": [" %s" % POLICY_ID.upper(), POLICY_ID]}
+    )
+
+    assert service.called("get_policies_v2") == [{"ids": [POLICY_ID]}]
+    assert [p["id"] for p in result["policies"]] == [POLICY_ID]
+    assert result["changed"] is False
+
+
+def test_policy_info_missing_id_fails_with_found_policies(api, run_module):
+    api(sensor_update_policy_info, get_policies_v2=["get_partial"])
+
+    result = run_module(sensor_update_policy_info, {"policy_ids": [POLICY_ID, MISSING_POLICY_ID]})
+
+    assert result["failed"] is True
+    assert result["msg"] == "Sensor update policy not found: %s" % MISSING_POLICY_ID
+    assert [p["id"] for p in result["policies"]] == [POLICY_ID]
+
+
+def test_policy_info_empty_id_list_makes_no_call(api, run_module):
+    service = api(sensor_update_policy_info)
+
+    result = run_module(sensor_update_policy_info, {"policy_ids": []})
+
+    assert result["policies"] == []
+    assert service.calls == []
+
+
+def test_policy_info_name_uses_tilde_filter_and_keeps_exact_name(api, run_module):
+    service = api(sensor_update_policy_info, query_combined_policies_v2=["info_by_name"])
+
+    result = run_module(
+        sensor_update_policy_info,
+        {"name": "ANSIBLE-unit-fixture-a", "filter": "platform_name:'Linux'"},
+    )
+
+    assert service.called("query_combined_policies_v2") == [
+        {
+            "filter": "name:~'ANSIBLE-unit-fixture-a'+(platform_name:'Linux')",
+            "sort": None,
+            "offset": None,
+            "limit": 5000,
+        }
+    ]
+    assert [p["name"] for p in result["policies"]] == ["ansible-unit-fixture-a"]
+
+
+def test_policy_info_name_leaves_out_other_names(api, run_module):
+    # name:~ matches words, so the API can return names that only hold the name.
+    service = api(sensor_update_policy_info, query_combined_policies_v2=["query_page1", "query_page2"])
+
+    result = run_module(sensor_update_policy_info, {"name": "ansible-unit-fixture-b"})
+
+    assert [p["name"] for p in result["policies"]] == ["ansible-unit-fixture-b"]
+    assert service.called("query_combined_policies_v2") == [
+        {"filter": "name:~'ansible-unit-fixture-b'", "sort": None, "offset": None, "limit": 5000},
+        {"filter": "name:~'ansible-unit-fixture-b'", "sort": None, "offset": 2, "limit": 5000},
+    ]
+
+
+@pytest.mark.parametrize(
+    "args, message",
+    [
+        ({"policy_ids": [POLICY_ID], "name": "x"}, "parameters are mutually exclusive: policy_ids|name"),
+        ({"policy_ids": [POLICY_ID], "filter": "x"}, "parameters are mutually exclusive: policy_ids|filter"),
+        ({"policy_ids": [POLICY_ID], "sort": "x"}, "parameters are mutually exclusive: policy_ids|sort"),
+        ({"policy_ids": [""]}, "Parameter 'policy_ids' must not contain an empty ID"),
+        ({"name": ""}, "Parameter 'name' must not be empty"),
+    ],
+)
+def test_policy_info_validation(api, run_module, args, message):
+    service = api(sensor_update_policy_info)
+
+    result = run_module(sensor_update_policy_info, args)
+
+    assert result["failed"] is True
+    assert result["msg"] == message
+    assert service.calls == []

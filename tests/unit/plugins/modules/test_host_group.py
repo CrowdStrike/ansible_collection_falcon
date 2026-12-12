@@ -176,7 +176,7 @@ def test_present_updates_changed_description(api, run_module):
 def test_present_by_id_that_does_not_exist_fails(api, run_module):
     api(get_host_groups=["get_missing"])
 
-    result = run_module(host_group, {"host_group": GROUP_ID})
+    result = run_module(host_group, {"group_id": GROUP_ID})
 
     assert result["failed"] is True
     assert result["msg"] == "Host group with ID '%s' not found" % GROUP_ID
@@ -353,8 +353,8 @@ def test_no_diff_without_diff_mode(api, run_module):
 @pytest.mark.parametrize(
     "args, message",
     [
-        ({}, "Either 'name' (for new groups) or 'host_group'"),
-        ({"state": "absent"}, "Either 'host_group' (ID) or 'name' is required"),
+        ({}, "Either 'name' (for new groups) or 'group_id'"),
+        ({"state": "absent"}, "Either 'group_id' or 'name' is required"),
         ({"name": NAME, "group_type": "dynamic"}, "'assignment_rule' is required"),
         ({"name": NAME, "hosts": ["x"]}, "'host_action' is required"),
         ({"name": NAME, "host_action": "add"}, "'hosts' is required"),
@@ -369,3 +369,13 @@ def test_invalid_arguments_fail_before_api_calls(api, run_module, args, message)
     assert result["failed"] is True
     assert message in result["msg"]
     assert service.calls == []
+
+
+def test_old_option_name_host_group_still_works(api, run_module):
+    service = api(get_host_groups=["get_one"])
+
+    result = run_module(host_group, {"host_group": GROUP_ID})
+
+    assert result["changed"] is False
+    assert result["host_group"]["id"] == GROUP_ID
+    assert service.called("get_host_groups") == [{"ids": [GROUP_ID]}]
