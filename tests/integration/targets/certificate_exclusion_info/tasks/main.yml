@@ -1,0 +1,398 @@
+---
+# Integration tests for the certificate_exclusion_info module
+#
+# Requirements:
+#   FALCON_CLIENT_ID     - API client ID
+#   FALCON_CLIENT_SECRET - API client secret
+#   FALCON_CLOUD         - Falcon cloud region (optional, defaults to us-1)
+#
+# API scopes: Machine Learning Exclusions [READ]
+#
+# The test only reads. It changes nothing in the tenant and makes no objects,
+# so it has no cleanup. It reads all certificate based exclusions once and
+# derives every ID, name and expected list from that read, so it names no
+# tenant object. When the tenant lacks the data for a check, the check is
+# skipped with a debug message. Exclusion data is tenant data, so the tasks
+# that return it use no_log and the asserts use quiet. The prefix is only used
+# for values that must not exist.
+
+- name: Gather minimal facts for timestamp
+  ansible.builtin.setup:
+    gather_subset:
+      - date_time
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: Set test variables
+  ansible.builtin.set_fact:
+    cbe_prefix: "ansible-int-cbe-{{ ansible_facts.date_time.iso8601_basic_short | lower }}"
+    cbe_missing_id: "ffffffffffffffffffffffffffffffff"
+    cbe_str_keys:
+      - id
+      - cid
+      - name
+      - status
+      - created_by
+      - created_on
+      - modified_by
+      - modified_on
+    cbe_cert_keys:
+      - issuer
+      - subject
+      - serial
+      - thumbprint
+      - valid_from
+      - valid_to
+
+- name: Run read-only certificate based exclusion tests
+  block:
+    # =====================================================================
+    # Phase 1: all exclusions
+    # =====================================================================
+
+    - name: "EXAMPLE | Get all certificate based exclusions"
+      crowdstrike.falcon.certificate_exclusion_info:
+      register: cbe_all_info
+      no_log: true
+
+    - name: "READ | Derive the expected values from the first read"
+      ansible.builtin.set_fact:
+        cbe_all: "{{ cbe_all_info.certificate_exclusions }}"
+        cbe_has_item: "{{ cbe_all_info.certificate_exclusions | length > 0 }}"
+        cbe_has_two: "{{ cbe_all_info.certificate_exclusions | length > 1 }}"
+        cbe_item: "{{ cbe_all_info.certificate_exclusions | first | default({}) }}"
+        cbe_enabled_ids: >-
+          {{ cbe_all_info.certificate_exclusions | selectattr('status', 'equalto', 'enabled')
+             | map(attribute='id') | sort }}
+        cbe_disabled_ids: >-
+          {{ cbe_all_info.certificate_exclusions | selectattr('status', 'equalto', 'disabled')
+             | map(attribute='id') | sort }}
+        # Byte order: Python sort of the names with no casefold.
+        cbe_names_asc: "{{ cbe_all_info.certificate_exclusions | map(attribute='name') | sort(case_sensitive=true) }}"
+        cbe_names_desc: >-
+          {{ cbe_all_info.certificate_exclusions | map(attribute='name') | sort(case_sensitive=true, reverse=true) }}
+      no_log: true
+
+    - name: "READ | Verify that the result is a list of exclusions with unique IDs"
+      ansible.builtin.assert:
+        that:
+          - cbe_all_info is not changed
+          - cbe_all_info.certificate_exclusions | type_debug == 'list'
+          - cbe_all | map(attribute='id') | unique | length == cbe_all | length
+        fail_msg: "Get all did not return a list of exclusions with unique IDs"
+        quiet: true
+
+    - name: "READ | Verify that each exclusion has every always-returned string key"
+      ansible.builtin.assert:
+        that:
+          - cbe_all | selectattr(item, 'defined') | list | length == cbe_all | length
+          - cbe_all | map(attribute=item) | select('string') | list | length == cbe_all | length
+        fail_msg: "An exclusion has no '{{ item }}' key, or it is not a string"
+        quiet: true
+      loop: "{{ cbe_str_keys }}"
+      loop_control:
+        label: "{{ item }}"
+
+    - name: "READ | Verify the status, host_groups and certificate keys"
+      ansible.builtin.assert:
+        that:
+          - cbe_all | map(attribute='status') | reject('in', ['enabled', 'disabled']) | list == []
+          - cbe_all | selectattr('host_groups', 'defined') | list | length == cbe_all | length
+          - cbe_all | map(attribute='host_groups') | map('type_debug') | reject('equalto', 'list') | list == []
+          - cbe_all | selectattr('certificate', 'defined') | list | length == cbe_all | length
+          - cbe_all | map(attribute='certificate') | map('type_debug') | reject('equalto', 'dict') | list == []
+        fail_msg: "An exclusion has a status, host_groups or certificate of an unexpected value or type"
+        quiet: true
+
+    - name: "READ | Verify that each certificate has every key as a string"
+      ansible.builtin.assert:
+        that:
+          - cbe_all | map(attribute='certificate') | selectattr(item, 'defined') | list | length == cbe_all | length
+          - >-
+            cbe_all | map(attribute='certificate') | map(attribute=item) | select('string') | list | length
+            == cbe_all | length
+        fail_msg: "A certificate has no '{{ item }}' key, or it is not a string"
+        quiet: true
+      loop: "{{ cbe_cert_keys }}"
+      loop_control:
+        label: "{{ item }}"
+
+    - name: "READ | Verify the types of the optional keys"
+      ansible.builtin.assert:
+        that:
+          # The API returns description, comment and applied_globally only for some exclusions.
+          - >-
+            cbe_all | selectattr('description', 'defined') | map(attribute='description')
+            | reject('string') | list == []
+          - >-
+            cbe_all | selectattr('comment', 'defined') | map(attribute='comment')
+            | reject('string') | list == []
+          - >-
+            cbe_all | selectattr('applied_globally', 'defined') | map(attribute='applied_globally')
+            | map('type_debug') | reject('equalto', 'bool') | list == []
+        fail_msg: "An exclusion has an optional key of an unexpected type"
+        quiet: true
+
+    # =====================================================================
+    # Phase 2: checks that need no tenant data
+    # =====================================================================
+
+    - name: "BY ID | Get exclusions with an empty ID list"
+      crowdstrike.falcon.certificate_exclusion_info:
+        ids: []
+      register: cbe_by_no_ids
+
+    - name: "BY ID | Verify that an empty ID list gives no exclusions"
+      ansible.builtin.assert:
+        that:
+          - cbe_by_no_ids is not changed
+          - cbe_by_no_ids.certificate_exclusions == []
+        fail_msg: "An empty ID list returned exclusions"
+
+    - name: "BY ID | Get an exclusion that does not exist"
+      crowdstrike.falcon.certificate_exclusion_info:
+        ids:
+          - "{{ cbe_missing_id }}"
+      register: cbe_by_missing_id
+      ignore_errors: true
+
+    - name: "BY ID | Verify that a missing ID fails"
+      ansible.builtin.assert:
+        that:
+          - cbe_by_missing_id is failed
+          - >-
+            cbe_by_missing_id.msg == 'Certificate exclusion not found: ' ~ cbe_missing_id
+          - cbe_by_missing_id.certificate_exclusions == []
+        fail_msg: "A missing ID did not fail with the expected message"
+
+    - name: "BY NAME | Get a name that does not exist"
+      crowdstrike.falcon.certificate_exclusion_info:
+        name: "{{ cbe_prefix }}-missing"
+      register: cbe_by_missing_name
+
+    - name: "BY NAME | Verify that a missing name gives no exclusions"
+      ansible.builtin.assert:
+        that:
+          - cbe_by_missing_name is not failed
+          - cbe_by_missing_name.certificate_exclusions == []
+        fail_msg: "A name that does not exist returned exclusions or failed"
+
+    # The example values are not tenant objects, so these only check that
+    # each example ran and its result matches it.
+    - name: "EXAMPLE | Get certificate based exclusions by ID"
+      crowdstrike.falcon.certificate_exclusion_info:
+        ids:
+          - "12345678901234567890abcdef123456"
+      register: cbe_example_id
+      ignore_errors: true
+
+    - name: "EXAMPLE | Get the certificate based exclusions with a name"
+      crowdstrike.falcon.certificate_exclusion_info:
+        name: "ansible-dev-certificate-exclusion"
+      register: cbe_example_name
+      no_log: true
+
+    - name: "EXAMPLE | Get the disabled certificate based exclusions, sorted by name"
+      crowdstrike.falcon.certificate_exclusion_info:
+        filter: "status:'disabled'"
+        sort: name.asc
+      register: cbe_example_disabled
+      no_log: true
+
+    - name: "EXAMPLE | Get the certificate based exclusions of a certificate thumbprint"
+      crowdstrike.falcon.certificate_exclusion_info:
+        filter: "certificate.thumbprint:'0123456789abcdef0123456789abcdef01234567'"
+      register: cbe_example_thumbprint
+      no_log: true
+
+    - name: "EXAMPLE | Verify the results of the examples"
+      ansible.builtin.assert:
+        that:
+          - cbe_example_id is failed
+          - >-
+            cbe_example_id.msg == 'Certificate exclusion not found: 12345678901234567890abcdef123456'
+          - cbe_example_name is not failed
+          - cbe_example_name.certificate_exclusions | type_debug == 'list'
+          - >-
+            cbe_example_name.certificate_exclusions
+            | rejectattr('name', 'equalto', 'ansible-dev-certificate-exclusion') | list == []
+          - cbe_example_disabled is not failed
+          - cbe_example_disabled.certificate_exclusions | map(attribute='id') | sort == cbe_disabled_ids
+          - >-
+            cbe_example_disabled.certificate_exclusions | map(attribute='name') | list
+            == cbe_example_disabled.certificate_exclusions | map(attribute='name') | sort(case_sensitive=true)
+          - cbe_example_thumbprint is not failed
+          - cbe_example_thumbprint.certificate_exclusions | type_debug == 'list'
+          - >-
+            cbe_example_thumbprint.certificate_exclusions | map(attribute='certificate')
+            | rejectattr('thumbprint', 'equalto', '0123456789abcdef0123456789abcdef01234567') | list == []
+        fail_msg: "An example failed or returned exclusions that do not match it"
+        quiet: true
+
+    - name: "SKIP | Skip the checks that need an exclusion"
+      ansible.builtin.debug:
+        msg: >-
+          The tenant has no certificate based exclusion, so the ID, name,
+          sort and filter checks are skipped
+      when: not cbe_has_item
+
+    # =====================================================================
+    # Phase 3: by ID, by name, the sorts and the filters
+    # =====================================================================
+
+    - name: Run the checks that need an exclusion
+      when: cbe_has_item
+      block:
+        - name: "BY ID | Get one exclusion by its ID in upper case"
+          crowdstrike.falcon.certificate_exclusion_info:
+            ids:
+              - "{{ cbe_item.id | upper }}"
+          register: cbe_by_upper_id
+          no_log: true
+
+        - name: "BY ID | Verify that the ID in upper case gives the exclusion of the first read"
+          ansible.builtin.assert:
+            that:
+              - cbe_by_upper_id is not changed
+              - cbe_by_upper_id.certificate_exclusions | map(attribute='id') | list == [cbe_item.id]
+              - cbe_by_upper_id.certificate_exclusions[0].name == cbe_item.name
+            fail_msg: "The ID in upper case did not return the exclusion"
+            quiet: true
+
+        - name: "BY ID | Get a found and a missing exclusion"
+          crowdstrike.falcon.certificate_exclusion_info:
+            ids:
+              - "{{ cbe_item.id }}"
+              - "{{ cbe_missing_id }}"
+          register: cbe_by_found_and_missing_id
+          ignore_errors: true
+          no_log: true
+
+        - name: "BY ID | Verify that the failed result keeps the found exclusion"
+          ansible.builtin.assert:
+            that:
+              - cbe_by_found_and_missing_id is failed
+              - >-
+                cbe_by_found_and_missing_id.msg == 'Certificate exclusion not found: ' ~ cbe_missing_id
+              - cbe_by_found_and_missing_id.certificate_exclusions | map(attribute='id') | list == [cbe_item.id]
+            fail_msg: "A found and a missing ID did not fail with the found exclusion"
+            quiet: true
+
+        - name: "BY NAME | Get the exclusions with the name of the first read"
+          crowdstrike.falcon.certificate_exclusion_info:
+            name: "{{ cbe_item.name }}"
+          register: cbe_by_name
+          no_log: true
+
+        - name: "BY NAME | Verify that the name is an exact match"
+          ansible.builtin.assert:
+            that:
+              - cbe_by_name is not changed
+              - cbe_expected_ids | length > 0
+              - cbe_item.id in cbe_by_name.certificate_exclusions | map(attribute='id')
+              - cbe_by_name.certificate_exclusions | rejectattr('name', 'equalto', cbe_item.name) | list == []
+              - cbe_by_name.certificate_exclusions | map(attribute='id') | sort == cbe_expected_ids
+            fail_msg: "The name search did not return the exclusions with that name"
+            quiet: true
+          vars:
+            cbe_expected_ids: "{{ cbe_all | selectattr('name', 'equalto', cbe_item.name) | map(attribute='id') | sort }}"
+
+        - name: "FILTER | Get the exclusions with the name and the status of the first read"
+          crowdstrike.falcon.certificate_exclusion_info:
+            name: "{{ cbe_item.name }}"
+            filter: "status:'{{ cbe_item.status }}'"
+          register: cbe_by_name_status
+          no_log: true
+
+        - name: "FILTER | Verify that the name and the filter join"
+          ansible.builtin.assert:
+            that:
+              - cbe_expected_ids | length > 0
+              - cbe_by_name_status.certificate_exclusions | map(attribute='id') | sort == cbe_expected_ids
+            fail_msg: "The name and the filter did not return the exclusions with that name and status"
+            quiet: true
+          vars:
+            cbe_expected_ids: >-
+              {{ cbe_all | selectattr('name', 'equalto', cbe_item.name)
+                 | selectattr('status', 'equalto', cbe_item.status) | map(attribute='id') | sort }}
+
+        - name: "FILTER | Get the enabled exclusions"
+          crowdstrike.falcon.certificate_exclusion_info:
+            filter: "status:'enabled'"
+          register: cbe_enabled
+          no_log: true
+
+        - name: "FILTER | Verify that the status filter returns the enabled exclusions"
+          ansible.builtin.assert:
+            that:
+              - cbe_enabled is not failed
+              - cbe_enabled.certificate_exclusions | map(attribute='id') | sort == cbe_enabled_ids
+            fail_msg: "The status filter did not return the enabled exclusions"
+            quiet: true
+
+        - name: "SKIP | Skip the empty-list check of the enabled filter"
+          ansible.builtin.debug:
+            msg: "The tenant has no enabled exclusion, so the enabled filter compares two empty lists"
+          when: cbe_enabled_ids | length == 0
+
+        - name: "SKIP | Skip the check of a disabled exclusion"
+          ansible.builtin.debug:
+            msg: "The tenant has no disabled exclusion, so the disabled filter example returns only an empty list"
+          when: cbe_disabled_ids | length == 0
+
+        - name: "SKIP | Skip the sort order checks"
+          ansible.builtin.debug:
+            msg: "The tenant has fewer than two exclusions, so a sort cannot show an order"
+          when: not cbe_has_two
+
+        - name: "SORT | Get all exclusions with each sort value"
+          crowdstrike.falcon.certificate_exclusion_info:
+            sort: "{{ item }}"
+          loop:
+            - name.asc
+            - name.desc
+            - modified_on.asc
+          loop_control:
+            label: "{{ item }}"
+          register: cbe_sorted
+          no_log: true
+
+        - name: "SORT | Verify that each sort value returns all exclusions"
+          ansible.builtin.assert:
+            that:
+              - item is not failed
+              - item.certificate_exclusions | map(attribute='id') | sort == cbe_all | map(attribute='id') | sort
+            fail_msg: "The sort {{ item.item }} did not return all exclusions"
+            quiet: true
+          loop: "{{ cbe_sorted.results }}"
+          loop_control:
+            label: "{{ item.item }}"
+
+        - name: "SORT | Verify the name order"
+          ansible.builtin.assert:
+            that:
+              - cbe_names_asc | length == cbe_all | length
+              - cbe_sorted.results[0].certificate_exclusions | map(attribute='name') | list == cbe_names_asc
+              - cbe_sorted.results[1].certificate_exclusions | map(attribute='name') | list == cbe_names_desc
+            fail_msg: "The name sort did not return the names in byte order"
+            quiet: true
+          when: cbe_has_two
+
+        - name: "SORT | Verify the modified_on order"
+          ansible.builtin.assert:
+            that:
+              - cbe_values | length == cbe_all | length
+              # The API can drop trailing zeros of the fraction, so compare to the second.
+              - cbe_values == cbe_values | sort
+            fail_msg: "The modified_on sort returned another order"
+            quiet: true
+          vars:
+            cbe_values: >-
+              {{ cbe_sorted.results[2].certificate_exclusions | map(attribute='modified_on')
+                 | map('regex_replace', '[.Z].*$', '') | list }}
+          when: cbe_has_two
