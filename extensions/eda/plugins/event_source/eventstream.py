@@ -97,7 +97,7 @@ REGIONS: dict[str, str] = {
 
 # Keep this in sync with the version in galaxy.yml. The user agent uses it.
 # tests/unit/plugins/module_utils/test_version.py fails if they differ.
-VERSION = "4.15.0"
+VERSION = "4.16.0"
 
 # Maximum seconds to wait for stream data before checking token expiry.
 # Ensures timely token refresh even when no events or heartbeats arrive.
