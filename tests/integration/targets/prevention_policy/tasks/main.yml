@@ -569,6 +569,53 @@
           - pp_hg_missing_info.prevention_policies[0].groups | map(attribute='id') | list == [pp_hg_b_id]
         fail_msg: "A missing host group did not fail, or the policy groups changed"
 
+    - name: "EXAMPLE | Assign the policy to host groups by name"
+      crowdstrike.falcon.prevention_policy:
+        name: "{{ pp_hg_policy_name }}"
+        platform_name: Windows
+        host_groups:
+          - "{{ pp_hg_a_name | upper }}"
+          - "{{ pp_hg_b_name }}"
+      register: pp_hg_names
+
+    - name: "HOST GROUPS | Assign the same host groups by name and ID again"
+      crowdstrike.falcon.prevention_policy:
+        name: "{{ pp_hg_policy_name }}"
+        platform_name: Windows
+        host_groups:
+          - "{{ pp_hg_a_name }}"
+          - "{{ pp_hg_a_id }}"
+          - "{{ pp_hg_b_id }}"
+        purge_host_groups: true
+      register: pp_hg_names_again
+
+    - name: "HOST GROUPS | Assign a host group name that does not exist"
+      crowdstrike.falcon.prevention_policy:
+        name: "{{ pp_hg_policy_name }}"
+        platform_name: Windows
+        host_groups:
+          - "{{ pp_prefix }}-hg-missing"
+        purge_host_groups: true
+      register: pp_hg_name_missing
+      ignore_errors: true
+
+    - name: "HOST GROUPS | Read the policy after the names"
+      crowdstrike.falcon.prevention_policy_info:
+        policy_ids:
+          - "{{ pp_hg_create.prevention_policy.id }}"
+      register: pp_hg_names_info
+
+    - name: "HOST GROUPS | Verify the names, the second run and the missing name"
+      ansible.builtin.assert:
+        that:
+          - pp_hg_names is changed
+          - pp_hg_names_again is not changed
+          - pp_hg_name_missing is failed
+          - pp_hg_name_missing is not changed
+          - "pp_hg_name_missing.msg == 'Host groups not found: ' ~ pp_prefix ~ '-hg-missing'"
+          - pp_hg_names_info.prevention_policies[0].groups | map(attribute='id') | sort == [pp_hg_a_id, pp_hg_b_id] | sort
+        fail_msg: "Host group names did not resolve, or a missing name changed the policy"
+
     - name: "HOST GROUPS | Remove all host groups"
       crowdstrike.falcon.prevention_policy:
         name: "{{ pp_hg_policy_name }}"

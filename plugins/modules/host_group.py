@@ -19,7 +19,8 @@ version_added: "4.10.0"
 description:
   - Create, update, delete, and manage Falcon host groups.
   - Supports static, dynamic, and staticByID group types.
-  - Can manage host group membership by adding or removing hosts.
+  - Can manage host group membership by adding or removing hosts, or by setting the exact
+    list of hosts.
   - Provides idempotent operations that only make changes when necessary.
 
 options:
@@ -81,18 +82,38 @@ options:
     required: false
   hosts:
     description:
-      - List of host IDs (AIDs) to add to or remove from the host group.
-      - Use with I(host_action) to specify the operation.
-      - Only applicable for existing groups and when I(state=present).
+      - List of host IDs (AIDs) of the host group.
+      - The IDs are compared without regard to case. An ID that is in the list more than once
+        counts once.
+      - Without I(host_action), the module adds the hosts that are not in the group yet. With
+        I(purge_hosts=true), it also removes the hosts of the group that are not in the list.
+      - With I(host_action), the module adds or removes the hosts in the list.
+      - The module reads the current hosts of the group first, and adds or removes only the
+        hosts that need a change, so a second run reports no change.
+      - The API does not add a host ID that does not exist, and it does not report an error.
+        Then the module reports a change on each run.
+      - When not set, the module does not change the hosts of the group.
+      - Ignored with I(state=absent).
     type: list
     elements: str
     required: false
+  purge_hosts:
+    description:
+      - If I(purge_hosts=true) and I(hosts) is set, the module removes the hosts of the group
+        that are not in I(hosts).
+      - If I(hosts) is not set, the module does not change the hosts, even if I(purge_hosts=true).
+      - With I(hosts=[]) and I(purge_hosts=true), the module removes all the hosts of the group.
+      - Mutually exclusive with I(host_action).
+    type: bool
+    default: false
+    version_added: "4.16.0"
   host_action:
     description:
       - The action to perform with the hosts specified in I(hosts).
-      - C(add) adds hosts to the group.
+      - C(add) adds hosts to the group. Without this option, I(hosts) also adds the hosts.
       - C(remove) removes hosts from the group.
-      - Requires I(hosts) to be specified.
+      - Requires I(hosts) to be specified, with at least one host.
+      - Mutually exclusive with I(purge_hosts).
     type: str
     choices: ["add", "remove"]
     required: false
@@ -123,8 +144,9 @@ notes:
     a group's type, delete the existing group and create a new one.
   - B(Dynamic Groups:) Assignment rules for dynamic groups are evaluated by
     CrowdStrike's backend and may take some time to reflect membership changes.
-  - B(Host Management:) Adding or removing hosts only works with existing groups.
-    Host operations are performed after group creation/update operations.
+  - B(Host Management:) Host changes are made after the group is created or updated.
+    Use I(hosts) with static and staticByID groups. The assignment rule of a dynamic group
+    selects its hosts.
 
 requirements:
   - Host Groups [B(READ), B(WRITE)] API scope
@@ -202,7 +224,13 @@ EXAMPLES = r"""
     hosts:
       - "15dbb9d8f06b45fe9f61eb46e829d986"
       - "2ae94761f78e4a6d9e2f8b5c4d1a7b3e"
-    host_action: add
+
+- name: Set the exact hosts of the group and remove the others
+  crowdstrike.falcon.host_group:
+    group_id: "{{ db_group_result.host_group.id }}"
+    hosts:
+      - "15dbb9d8f06b45fe9f61eb46e829d986"
+    purge_hosts: true
 
 - name: Remove specific hosts from the group
   crowdstrike.falcon.host_group:
@@ -219,7 +247,6 @@ EXAMPLES = r"""
     description: "All Windows hosts in production environment"
     group_type: static
     hosts: "{{ lookup('crowdstrike.falcon.host_ids', 'platform_name:\"Windows\"+tags:\"production\"') }}"
-    host_action: add
 
 # ID-BASED OPERATIONS: When Working with Existing Groups
 
@@ -316,25 +343,24 @@ action_results:
   description:
     - Results of host management actions (add/remove hosts).
   type: dict
-  returned: when host_action is performed
+  returned: when hosts changes the hosts of the group
   contains:
     successful_hosts:
-      description: List of host IDs that were successfully added or removed.
+      description:
+        - List of host IDs that the module sent to add or remove, with no error from the API.
+        - In check mode, the host IDs that the module would add or remove.
       type: list
       returned: success
       elements: str
       sample: ["d78cd791785442a98ec75249d8c385dd"]
     failed_hosts:
-      description: List of host IDs that failed to be added or removed.
+      description:
+        - The errors that the API returned with a successful host action.
+        - When a host action fails, the module fails.
       type: list
-      returned: when some hosts fail
+      returned: success
       elements: dict
       contains:
-        id:
-          description: The host ID that failed.
-          type: str
-          returned: success
-          sample: "a1b2c3d4e5f6789012345678901234ab"
         code:
           description: The error code returned by the API.
           type: int
@@ -366,6 +392,10 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.diff_utils impo
     diff_view,
     set_diff,
 )
+from ansible_collections.crowdstrike.falcon.plugins.module_utils.host_group_utils import (
+    group_member_ids,
+    membership_changes,
+)
 
 FALCONPY_IMPORT_ERROR = None
 try:
@@ -388,6 +418,7 @@ HOST_GROUP_ARGS = {
     },
     "assignment_rule": {"type": "str", "required": False},
     "hosts": {"type": "list", "elements": "str", "required": False},
+    "purge_hosts": {"type": "bool", "default": False},
     "host_action": {"type": "str", "choices": ["add", "remove"], "required": False},
 }
 
@@ -446,10 +477,12 @@ def validate_params(module):
             msg="Parameter 'hosts' is required when 'host_action' is specified"
         )
 
-    if hosts and not host_action:
-        module.fail_json(
-            msg="Parameter 'host_action' is required when 'hosts' is specified"
-        )
+    if hosts is not None and not all(hosts):
+        module.fail_json(msg="Parameter 'hosts' must not contain an empty ID")
+
+    # Only purge_hosts=true conflicts: false is the default.
+    if host_action and module.params["purge_hosts"]:
+        module.fail_json(msg="Parameters are mutually exclusive: purge_hosts, host_action")
 
 
 def get_existing_group(falcon, module, result, host_group_id):
@@ -516,44 +549,60 @@ def delete_host_group(falcon, host_group_id):
     return falcon.delete_host_groups(ids=[host_group_id])
 
 
-def perform_host_action(falcon, module, group_id):
-    """Add or remove hosts from a group."""
-    action_name = (
-        "add-hosts" if module.params["host_action"] == "add" else "remove-hosts"
+def host_changes(falcon, module, result, current_group):
+    """Return the current host IDs and the sorted host IDs to add and to remove.
+
+    A group that does not exist yet has no hosts, so there is no read.
+    """
+    if module.params["hosts"] is None:
+        return set(), ([], [])
+    current = group_member_ids(module, result, falcon, current_group["id"]) if current_group else set()
+    changes = membership_changes(
+        module.params["hosts"],
+        current,
+        action=module.params["host_action"],
+        purge=module.params["purge_hosts"],
     )
-
-    # Create filter for the hosts
-    host_ids = module.params["hosts"]
-    quoted_ids = '","'.join(host_ids)
-    device_filter = f'device_id:["{quoted_ids}"]'
-
-    return falcon.perform_group_action(
-        action_name=action_name, ids=[group_id], filter=device_filter
-    )
+    return current, changes
 
 
-def process_host_action_results(result):
-    """Process the results of a host action to separate successful and failed hosts."""
+def change_hosts(falcon, module, result, group_id, changes):
+    """Remove, then add hosts of a group, with one call for each action.
+
+    changes is the tuple of the sorted host IDs to add and to remove.
+    Returns the action_results value. The module fails when a call fails.
+    """
+    to_add, to_remove = changes
     successful_hosts = []
     failed_hosts = []
-
-    # Extract successful operations
-    if "resources" in result["body"] and result["body"]["resources"]:
-        for resource in result["body"]["resources"]:
-            if "id" in resource:
-                successful_hosts.append(resource["id"])
-
-    # Extract failed operations
-    if "errors" in result["body"] and result["body"]["errors"]:
-        for error in result["body"]["errors"]:
+    for action, host_ids in (("remove", to_remove), ("add", to_add)):
+        if not host_ids:
+            continue
+        quoted_ids = '","'.join(host_ids)
+        # Set before the call: a call that fails or raises can still change the group.
+        result["changed"] = True
+        api_result = falcon.perform_group_action(
+            action_name=f"{action}-hosts", ids=[group_id], filter=f'device_id:["{quoted_ids}"]'
+        )
+        if api_result["status_code"] != 200:
+            result["action_results"] = {"successful_hosts": successful_hosts, "failed_hosts": failed_hosts}
+            handle_return_errors(module, result, api_result, f"trying to {action} hosts")
+        successful_hosts.extend(host_ids)
+        for error in (api_result.get("body") or {}).get("errors") or []:
             failed_hosts.append(
                 {
                     "code": error.get("code", 0),
                     "message": error.get("message", "Unknown error"),
                 }
             )
-
     return {"successful_hosts": successful_hosts, "failed_hosts": failed_hosts}
+
+
+def hosts_view(module, view, hosts):
+    """Add the hosts key to a diff view when hosts is set."""
+    if module.params["hosts"] is not None:
+        view = dict(view, hosts=sorted(hosts))
+    return view
 
 
 def group_needs_update(current_group, module):
@@ -614,7 +663,7 @@ def main():
         )
 
     check_falconpy_version(module)
-    normalize_id_params(module, "group_id")
+    normalize_id_params(module, "group_id", "hosts")
     validate_params(module)
 
     state = module.params["state"]
@@ -639,21 +688,22 @@ def main():
             elif name:
                 current_group = find_group_by_name(falcon, module, result, name)
 
+            current_hosts, changes = host_changes(falcon, module, result, current_group)
+            hosts_change = bool(changes[0] or changes[1])
+            after_hosts = (current_hosts - set(changes[1])) | set(changes[0])
+
             if current_group:
                 # Update existing group if needed
                 needs_update = group_needs_update(current_group, module)
-                if needs_update:
+                if needs_update or hosts_change:
                     set_diff(
                         module,
                         result,
-                        diff_view(current_group, DIFF_FIELDS),
-                        planned_view(module, current_group),
+                        hosts_view(module, diff_view(current_group, DIFF_FIELDS), current_hosts),
+                        hosts_view(module, planned_view(module, current_group), after_hosts),
                     )
                 if module.check_mode:
-                    # A real run also reports a change for each host action.
-                    result["changed"] = needs_update or bool(
-                        module.params.get("hosts") and module.params.get("host_action")
-                    )
+                    result["changed"] = needs_update or hosts_change
                     result["host_group"] = current_group
                 elif needs_update:
                     update_result = update_host_group(
@@ -671,35 +721,27 @@ def main():
                 else:
                     result["host_group"] = current_group
 
-                # Perform host actions if specified
-                if (
-                    not module.check_mode
-                    and module.params.get("hosts")
-                    and module.params.get("host_action")
-                ):
-                    action_result = perform_host_action(
-                        falcon, module, current_group["id"]
-                    )
-                    if action_result["status_code"] != 200:
-                        # For host actions, we may have partial success, so process the results
-                        result["action_results"] = process_host_action_results(
-                            action_result
-                        )
-                        if result["action_results"]["successful_hosts"]:
-                            result["changed"] = True
+                # Add and remove only the hosts that need a change
+                if hosts_change:
+                    if module.check_mode:
+                        result["action_results"] = {
+                            "successful_hosts": changes[1] + changes[0],
+                            "failed_hosts": [],
+                        }
                     else:
-                        result["action_results"] = process_host_action_results(
-                            action_result
+                        result["action_results"] = change_hosts(
+                            falcon, module, result, current_group["id"], changes
                         )
-                        result["changed"] = True
 
             elif module.check_mode:
                 result["changed"] = True
-                set_diff(module, result, {}, planned_view(module, None))
+                set_diff(module, result, {}, hosts_view(module, planned_view(module, None), after_hosts))
+                if hosts_change:
+                    result["action_results"] = {"successful_hosts": changes[0], "failed_hosts": []}
 
             else:
                 # Create new group
-                set_diff(module, result, {}, planned_view(module, None))
+                set_diff(module, result, {}, hosts_view(module, planned_view(module, None), after_hosts))
                 create_result = create_host_group(falcon, module)
                 if create_result["status_code"] != 201:
                     handle_return_errors(module, result, create_result)
@@ -709,16 +751,11 @@ def main():
                     result["host_group"] = create_result["body"]["resources"][0]
                     result["changed"] = True
 
-                    # Perform host actions if specified for new group
-                    if module.params.get("hosts") and module.params.get("host_action"):
-                        action_result = perform_host_action(
-                            falcon, module, new_group_id
+                    # A new group has no hosts, so add all of them
+                    if hosts_change:
+                        result["action_results"] = change_hosts(
+                            falcon, module, result, new_group_id, changes
                         )
-                        result["action_results"] = process_host_action_results(
-                            action_result
-                        )
-                        if result["action_results"]["successful_hosts"]:
-                            result["changed"] = True
 
         elif state == "absent":
             current_group = None

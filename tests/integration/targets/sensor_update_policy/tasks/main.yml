@@ -261,7 +261,7 @@
         description: "Ansible integration test"
       register: sup_group
 
-    - name: "GROUPS | Add the group to the policy"
+    - name: "GROUPS | Add the group to the policy with the old host_group_action option"
       crowdstrike.falcon.sensor_update_policy:
         policy_id: "{{ sup_id }}"
         host_groups:
@@ -269,14 +269,24 @@
         host_group_action: add
       register: sup_add_group
 
-    - name: "GROUPS | Verify the group was added"
+    - name: "GROUPS | Add the same group again with host_group_action"
+      crowdstrike.falcon.sensor_update_policy:
+        policy_id: "{{ sup_id }}"
+        host_groups:
+          - "{{ sup_group.host_group.id | upper }}"
+        host_group_action: add
+      register: sup_add_group_again
+
+    - name: "GROUPS | Verify the group was added once"
       ansible.builtin.assert:
         that:
           - sup_add_group is changed
           - sup_group.host_group.id in sup_add_group.sensor_update_policy.groups | map(attribute='id')
-        fail_msg: "Adding the host group failed"
+          - sup_add_group.host_group_results.successful_groups == [sup_group.host_group.id]
+          - sup_add_group_again is not changed
+        fail_msg: "Adding the host group failed or was not idempotent"
 
-    - name: "GROUPS | Remove the group from the policy"
+    - name: "GROUPS | Remove the group from the policy with host_group_action"
       crowdstrike.falcon.sensor_update_policy:
         policy_id: "{{ sup_id }}"
         host_groups:
@@ -284,13 +294,115 @@
         host_group_action: remove
       register: sup_remove_group
 
-    # current behavior: host group actions always report a change
-    - name: "GROUPS | Verify the group was removed"
+    - name: "GROUPS | Remove the group again"
+      crowdstrike.falcon.sensor_update_policy:
+        policy_id: "{{ sup_id }}"
+        host_groups:
+          - "{{ sup_group.host_group.id }}"
+        host_group_action: remove
+      register: sup_remove_group_again
+
+    - name: "GROUPS | Verify the group was removed once"
       ansible.builtin.assert:
         that:
           - sup_remove_group is changed
           - sup_group.host_group.id not in (sup_remove_group.sensor_update_policy.groups | default([], true) | map(attribute='id'))
-        fail_msg: "Removing the host group failed"
+          - sup_remove_group_again is not changed
+        fail_msg: "Removing the host group failed or was not idempotent"
+
+    - name: "GROUPS | Assign the policy to the group by name in check mode"
+      crowdstrike.falcon.sensor_update_policy:
+        policy_id: "{{ sup_id }}"
+        host_groups:
+          - "{{ sup_group_name | upper }}"
+      check_mode: true
+      diff: true
+      register: sup_name_check
+
+    - name: "EXAMPLE | Assign the policy to host groups, by ID or by name"
+      crowdstrike.falcon.sensor_update_policy:
+        policy_id: "{{ sup_id }}"
+        host_groups:
+          - "{{ sup_group_name }}"
+      register: sup_name_add
+
+    - name: "GROUPS | Assign the policy to the group by ID and name again"
+      crowdstrike.falcon.sensor_update_policy:
+        policy_id: "{{ sup_id }}"
+        host_groups:
+          - "{{ sup_group.host_group.id }}"
+          - "{{ sup_group_name | upper }}"
+        purge_host_groups: true
+      register: sup_name_again
+
+    - name: "GROUPS | Verify the name, check mode and the second run"
+      ansible.builtin.assert:
+        that:
+          - sup_name_check is changed
+          - sup_name_check.diff.before.groups == []
+          - sup_name_check.diff.after.groups == [sup_group.host_group.id]
+          - sup_name_add is changed
+          - sup_group.host_group.id in sup_name_add.sensor_update_policy.groups | map(attribute='id')
+          - sup_name_again is not changed
+        fail_msg: "The host group name did not resolve, or a second run changed the policy"
+
+    - name: "GROUPS | Assign a host group name that does not exist"
+      crowdstrike.falcon.sensor_update_policy:
+        policy_id: "{{ sup_id }}"
+        host_groups:
+          - "{{ sup_group_name }}-missing"
+      register: sup_name_missing
+      ignore_errors: true
+
+    - name: "GROUPS | Use purge_host_groups with host_group_action"
+      crowdstrike.falcon.sensor_update_policy:
+        policy_id: "{{ sup_id }}"
+        host_groups:
+          - "{{ sup_group.host_group.id }}"
+        host_group_action: add
+        purge_host_groups: true
+      register: sup_purge_and_action
+      ignore_errors: true
+
+    - name: "GROUPS | Verify a missing name and the mutually exclusive options fail"
+      ansible.builtin.assert:
+        that:
+          - sup_name_missing is failed
+          - "sup_name_missing.msg == 'Host groups not found: ' ~ sup_group_name ~ '-missing'"
+          - sup_purge_and_action is failed
+          - "'mutually exclusive' in sup_purge_and_action.msg"
+        fail_msg: "A missing name or purge with host_group_action did not fail"
+
+    - name: "GROUPS | Remove all host groups in check mode"
+      crowdstrike.falcon.sensor_update_policy:
+        policy_id: "{{ sup_id }}"
+        host_groups: []
+        purge_host_groups: true
+      check_mode: true
+      register: sup_purge_check
+
+    - name: "GROUPS | Remove all host groups"
+      crowdstrike.falcon.sensor_update_policy:
+        policy_id: "{{ sup_id }}"
+        host_groups: []
+        purge_host_groups: true
+      register: sup_purge
+
+    - name: "GROUPS | Remove all host groups again"
+      crowdstrike.falcon.sensor_update_policy:
+        policy_id: "{{ sup_id }}"
+        host_groups: []
+        purge_host_groups: true
+      register: sup_purge_again
+
+    - name: "GROUPS | Verify the purge"
+      ansible.builtin.assert:
+        that:
+          - sup_purge_check is changed
+          - sup_purge is changed
+          - sup_purge.sensor_update_policy.groups | default([], true) | length == 0
+          - sup_purge_again is not changed
+        fail_msg: "The purge did not remove all host groups, or was not idempotent"
 
     # =====================================================================
     # Phase 6: READ - sensor_update_policy_info

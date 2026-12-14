@@ -1,0 +1,39 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.238503914
+    },
+    "resources": [
+      {
+        "cid": "00000000000000000000000000000005",
+        "created_by": "api-client-id:fixture-client-6",
+        "created_timestamp": "2026-12-12T03:56:40.021018004Z",
+        "description": "Fixture policy, updated",
+        "enabled": true,
+        "groups": [
+          {
+            "created_by": "api-client-id:fixture-client-6",
+            "created_timestamp": "2026-12-12T03:56:50.95169813Z",
+            "description": "",
+            "group_type": "static",
+            "id": "00000000000000000000000000000009",
+            "modified_by": "api-client-id:fixture-client-6",
+            "modified_timestamp": "2026-12-12T03:56:50.95169813Z",
+            "name": "ansible-unit-fixture-sup-a"
+          }
+        ],
+        "id": "00000000000000000000000000000004",
+        "modified_by": "api-client-id:fixture-client-6",
+        "modified_timestamp": "2026-12-12T03:56:48.348370184Z",
+        "name": "ansible-unit-fixture-a",
+        "platform_name": "Linux",
+        "settings": {
+          "build": "19609|n-1|tagged|5"
+        }
+      }
+    ]
+  },
+  "method": "perform_policies_action",
+  "status_code": 200
+}

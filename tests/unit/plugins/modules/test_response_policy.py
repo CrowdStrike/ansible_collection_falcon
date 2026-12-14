@@ -59,12 +59,14 @@ def api(monkeypatch, falcon_api, fixture):
     def load(cases):
         return [case if isinstance(case, (dict, Exception)) else fixture("response_policy/" + case) for case in cases]
 
-    def make(host_group=None, **responses):
+    def make(host_group=None, group_search=None, **responses):
         policy = falcon_api(response_policy, {method: load(cases) for method, cases in responses.items()})
         # attr: a name that the module does not use, so that this call does
         # not replace the patched authenticate of the policy service.
         groups = falcon_api(
-            response_policy, {"get_host_groups": load(host_group or [])}, attr="_unit_test_host_group"
+            response_policy,
+            {"get_host_groups": load(host_group or []), "query_combined_host_groups": load(group_search or [])},
+            attr="_unit_test_host_group",
         )
         built = []
 
@@ -847,11 +849,12 @@ def test_missing_host_group_fails_before_create(api, run_module):
 def test_host_group_check_error_fails_with_api_message(api, run_module):
     policy, groups, built = api(host_group=["hg_get_bad_id"], query_combined_policies=["query_by_exact_name"])
 
-    result = run_module(response_policy, by_name(host_groups=["abcdefg"]))
+    result = run_module(response_policy, by_name(host_groups=[GROUP_1]))
 
     assert result["failed"] is True
+    # The recorded 400 of the check: the module gives the API message.
     assert result["msg"] == "An item in query string parameter 'ids' has length 7, at least 32 expected"
-    assert groups.calls == [hg_call("abcdefg")]
+    assert groups.calls == [hg_call(GROUP_1)]
     assert policy.calls == [search_call()]
 
 
@@ -882,3 +885,81 @@ def test_absent_ignores_host_groups(api, run_module):
     assert built == ["ResponsePolicies"]
     assert groups.calls == []
     assert policy.calls == [get_call(), ("delete_policies", {"ids": [POLICY_ID]})]
+
+
+# Host group names in host_groups
+
+GROUP_NAME = "ansible-unit-fixture-rp-a"
+
+
+def name_search_call(*names):
+    return (
+        "query_combined_host_groups",
+        {"filter": "name:[%s]" % ",".join("'%s'" % name for name in names), "limit": 500, "offset": 0},
+    )
+
+
+def test_host_group_name_is_resolved_to_its_id(api, run_module):
+    policy, groups, built = api(
+        group_search=["hg_search_by_name"],
+        host_group=["hg_get_found"],
+        query_combined_policies=["query_by_exact_name"],
+        perform_policies_action=["add_groups"],
+        get_policies=["get_with_groups"],
+    )
+
+    result = run_module(response_policy, by_name(host_groups=[GROUP_NAME.upper()]))
+
+    assert result["changed"] is True
+    assert groups.calls[0] == name_search_call(GROUP_NAME)
+    assert groups.calls[1] == hg_call(GROUP_1)
+    assert policy.calls[1] == group_action_call("add", GROUP_1)
+
+
+def test_host_group_names_and_ids_are_mixed(api, run_module):
+    policy, groups, built = api(
+        group_search=["hg_search_by_name"],
+        host_group=["hg_get_found"],
+        query_combined_policies=["query_by_exact_name"],
+        perform_policies_action=["add_groups"],
+        get_policies=["get_with_groups"],
+    )
+
+    run_module(response_policy, by_name(host_groups=[GROUP_2.upper(), GROUP_NAME, GROUP_1]))
+
+    # The name search has only the names, and an ID that is in the list twice counts once.
+    assert groups.calls[0] == name_search_call(GROUP_NAME)
+    assert policy.calls[1] == group_action_call("add", GROUP_1, GROUP_2)
+
+
+def test_host_group_name_not_found_fails_before_any_change(api, run_module):
+    policy, groups, built = api(group_search=["hg_search_by_name"])
+
+    result = run_module(response_policy, by_name(host_groups=[GROUP_NAME, "rp-missing", "Other Group"]))
+
+    assert result["failed"] is True
+    assert result["msg"] == "Host groups not found: rp-missing, Other Group"
+    assert groups.calls == [name_search_call(GROUP_NAME, "rp-missing", "other group")]
+    assert policy.calls == []
+
+
+def test_host_group_ids_do_not_search_names(api, run_module):
+    policy, groups, built = api(
+        host_group=["hg_get_found"],
+        query_combined_policies=["query_by_exact_name"],
+        perform_policies_action=["add_groups"],
+        get_policies=["get_with_groups"],
+    )
+
+    run_module(response_policy, by_name(host_groups=[GROUP_1, GROUP_2]))
+
+    assert [method for method, _kwargs in groups.calls] == ["get_host_groups"]
+
+
+def test_host_group_names_are_not_resolved_for_absent(api, run_module):
+    policy, groups, built = api(query_combined_policies=["query_by_exact_name_missing"])
+
+    result = run_module(response_policy, by_name(state="absent", host_groups=["Some Group"]))
+
+    assert result["changed"] is False
+    assert groups.calls == []

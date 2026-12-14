@@ -1,0 +1,27 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "pagination": {
+        "limit": 500,
+        "offset": 1,
+        "total": 1
+      },
+      "query_time": 0.065752584
+    },
+    "resources": [
+      {
+        "created_by": "api-client-id:fixture-client-3",
+        "created_timestamp": "2026-12-12T03:56:10.753685869Z",
+        "description": "",
+        "group_type": "static",
+        "id": "00000000000000000000000000000009",
+        "modified_by": "api-client-id:fixture-client-3",
+        "modified_timestamp": "2026-12-12T03:56:10.753685869Z",
+        "name": "ansible-unit-fixture-rp-a"
+      }
+    ]
+  },
+  "method": "query_combined_host_groups",
+  "status_code": 200
+}

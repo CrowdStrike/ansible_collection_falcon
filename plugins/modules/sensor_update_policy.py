@@ -94,18 +94,44 @@ options:
     required: false
   host_groups:
     description:
-      - List of host group IDs to add to or remove from the policy.
-      - Use with I(host_group_action) to specify the operation.
-      - Only applicable for existing policies and when I(state=present).
+      - The host groups to assign the policy to.
+      - Each item is a host group ID or a host group name. An item that is not a 32-character
+        hex ID is a name. The module finds each name by its exact name, compared without regard
+        to case, and fails when a name is not found.
+      - The IDs are compared without regard to case. An item that is in the list more than once
+        counts once.
+      - Without I(host_group_action), the module adds the host groups that the policy does not
+        have yet. With I(purge_host_groups=true), it also removes the host groups of the policy
+        that are not in the list.
+      - With I(host_group_action), the module adds or removes the host groups in the list.
+      - The module adds or removes only the host groups that need a change, so a second run
+        reports no change.
+      - The module fails before any change when a host group to add does not exist.
+      - When not set, the module does not change the host groups of the policy.
+      - Ignored with I(state=absent).
     type: list
     elements: str
     required: false
+  purge_host_groups:
+    description:
+      - If I(purge_host_groups=true) and I(host_groups) is set, the module removes the host groups
+        of the policy that are not in I(host_groups).
+      - If I(host_groups) is not set, the module does not change the host groups, even if
+        I(purge_host_groups=true).
+      - With I(host_groups=[]) and I(purge_host_groups=true), the module removes all the host groups
+        of the policy.
+      - Mutually exclusive with I(host_group_action).
+    type: bool
+    default: false
+    version_added: "4.16.0"
   host_group_action:
     description:
       - The action to perform with the host groups specified in I(host_groups).
-      - C(add) assigns host groups to the policy.
+      - C(add) assigns host groups to the policy. Without this option, I(host_groups) also adds
+        the host groups.
       - C(remove) unassigns host groups from the policy.
-      - Requires I(host_groups) to be specified.
+      - Requires I(host_groups) to be specified, with at least one host group.
+      - Mutually exclusive with I(purge_host_groups).
     type: str
     choices: ["add", "remove"]
     required: false
@@ -149,11 +175,11 @@ notes:
     a policy's platform, delete the existing policy and create a new one.
   - B(Policy Deletion:) Policies must be disabled before they can be deleted.
     The module handles this automatically.
-  - B(Host Group Management:) Adding or removing host groups only works with existing policies.
-    Host group operations are performed after policy creation/update operations.
+  - B(Host Group Management:) Host group changes are made after the policy is created or updated.
 
 requirements:
   - Sensor update policies [B(READ), B(WRITE)] API scope
+  - Host Groups [B(READ)] API scope, only when I(host_groups) adds host groups or has host group names
 
 author:
   - Carlos Matos (@carlosmmatos)
@@ -233,14 +259,21 @@ EXAMPLES = r"""
 # HOST GROUP MANAGEMENT
 # Host group operations work with both identification patterns
 
-- name: Add host groups to a policy (using name)
+- name: Assign the policy to host groups, by ID or by name
   crowdstrike.falcon.sensor_update_policy:
     name: "Windows Production Policy"
     platform_name: Windows
     host_groups:
       - "d78cd791785442a98ec75249d8c385dd"
-      - "a1b2c3d4e5f6789012345678901234ab"
-    host_group_action: add
+      - "Web Servers"
+
+- name: Set the exact host groups of the policy and remove the others
+  crowdstrike.falcon.sensor_update_policy:
+    name: "Windows Production Policy"
+    platform_name: Windows
+    host_groups:
+      - "Web Servers"
+    purge_host_groups: true
 
 - name: Remove host groups from a policy (using ID)
   crowdstrike.falcon.sensor_update_policy:
@@ -332,10 +365,10 @@ host_group_results:
   description:
     - Results of host group add/remove operations.
   type: dict
-  returned: when host_group_action is performed
+  returned: when host_groups changes the host groups of the policy
   contains:
     successful_groups:
-      description: List of host group IDs that were successfully processed.
+      description: List of host group IDs that were added or removed.
       type: list
       elements: str
       returned: success
@@ -367,16 +400,23 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.diff_utils impo
     diff_view,
     set_diff,
 )
+from ansible_collections.crowdstrike.falcon.plugins.module_utils.host_group_utils import (
+    check_host_groups,
+    membership_changes,
+    resolve_host_groups,
+)
 
 FALCONPY_IMPORT_ERROR = None
 try:
-    from falconpy import SensorUpdatePolicy
+    from falconpy import HostGroup, SensorUpdatePolicy
 
     HAS_FALCONPY = True
 except ImportError:
     HAS_FALCONPY = False
     FALCONPY_IMPORT_ERROR = traceback.format_exc()
 
+
+LABEL = "sensor update policy"
 
 # The diff keys. The settings keys are under "settings" in the API object.
 DIFF_FIELDS = ("name", "platform_name", "description", "enabled")
@@ -389,14 +429,32 @@ def policy_view(module, policy, overrides=None):
     if policy is not None:
         flat = {key: policy[key] for key in DIFF_FIELDS if key in policy}
         flat.update((policy.get("settings") or {}).items())
-        if module.params.get("host_groups"):
-            flat["groups"] = sorted(group.get("id") for group in policy.get("groups") or [])
+        if module.params.get("host_groups") is not None and module.params["state"] == "present":
+            flat["groups"] = sorted(current_group_ids(policy))
     fields = {key: key for key in DIFF_FIELDS + DIFF_SETTINGS + ("groups",)}
     return diff_view(flat, fields, overrides)
 
 
-def planned_view(module, policy):
-    """Return the diff view of the policy after the planned changes."""
+def current_group_ids(policy):
+    """Return the set of host group IDs that the policy is assigned to, in lower case."""
+    return {(group.get("id") or "").lower() for group in (policy or {}).get("groups") or []}
+
+
+def group_changes(module, policy):
+    """Return the sorted host group IDs to add and to remove."""
+    return membership_changes(
+        module.params.get("host_groups"),
+        current_group_ids(policy),
+        action=module.params.get("host_group_action"),
+        purge=module.params.get("purge_host_groups"),
+    )
+
+
+def planned_view(module, policy, changes):
+    """Return the diff view of the policy after the planned changes.
+
+    changes is the tuple of the host group IDs to add and to remove.
+    """
     params = module.params
     overrides = {key: params.get(key) for key in ("description", "enabled") + DIFF_SETTINGS}
     overrides["name"] = params.get("name") or None
@@ -405,13 +463,9 @@ def planned_view(module, policy):
         # create_sensor_update_policy() sends only the values that are not empty.
         for key in ("description",) + DIFF_SETTINGS:
             overrides[key] = params.get(key) or None
-    if params.get("host_groups") and params.get("host_group_action"):
-        groups = set(group.get("id") for group in (policy or {}).get("groups") or [])
-        if params["host_group_action"] == "add":
-            groups |= set(params["host_groups"])
-        else:
-            groups -= set(params["host_groups"])
-        overrides["groups"] = sorted(groups)
+    if params.get("host_groups") is not None:
+        to_add, to_remove = changes
+        overrides["groups"] = sorted((current_group_ids(policy) - set(to_remove)) | set(to_add))
     return policy_view(module, policy, overrides)
 
 
@@ -437,6 +491,7 @@ def argspec():
             ),
             scheduler=dict(type="dict", required=False),
             host_groups=dict(type="list", elements="str", required=False),
+            purge_host_groups=dict(type="bool", default=False),
             host_group_action=dict(
                 type="str", choices=["add", "remove"], required=False
             ),
@@ -482,9 +537,13 @@ def validate_parameters(module):
             msg="Parameter 'host_groups' is required when 'host_group_action' is specified"
         )
 
-    if host_groups and not host_group_action:
+    if host_groups is not None and not all(host_groups):
+        module.fail_json(msg="Parameter 'host_groups' must not contain an empty ID")
+
+    # Only purge_host_groups=true conflicts: false is the default.
+    if host_group_action and module.params.get("purge_host_groups"):
         module.fail_json(
-            msg="Parameter 'host_group_action' is required when 'host_groups' is specified"
+            msg="Parameters are mutually exclusive: purge_host_groups, host_group_action"
         )
 
 
@@ -578,48 +637,35 @@ def enable_disable_policy(falcon, policy_id, enable=True):
     return falcon.perform_policies_action(action_name=action_name, ids=[policy_id])
 
 
-def perform_host_group_action(falcon, module, policy_id):
-    """Add or remove host groups from a policy."""
-    action_name = f"{module.params['host_group_action']}-host-group"
+def change_groups(falcon, module, result, policy_id, changes):
+    """Remove, then add host groups of a policy, with one call for each action.
 
-    # Create action parameters for each host group
-    action_parameters = []
-    for group_id in module.params["host_groups"]:
-        action_parameters.append(
-            {
-                "name": "group_id",
-                "value": group_id,
-            }
-        )
-
-    return falcon.perform_policies_action(
-        action_name=action_name,
-        ids=[policy_id],
-        action_parameters=action_parameters,
-    )
-
-
-def process_host_group_results(result):
-    """Process the results of a host group action to separate successful and failed groups."""
+    changes is the tuple of the sorted host group IDs to add and to remove.
+    Returns the host_group_results value.
+    """
+    to_add, to_remove = changes
     successful_groups = []
     failed_groups = []
-
-    # Extract successful operations
-    if "resources" in result["body"] and result["body"]["resources"]:
-        for resource in result["body"]["resources"]:
-            if "id" in resource:
-                successful_groups.append(resource["id"])
-
-    # Extract failed operations
-    if "errors" in result["body"] and result["body"]["errors"]:
-        for error in result["body"]["errors"]:
+    for action, group_ids in (("remove", to_remove), ("add", to_add)):
+        if not group_ids:
+            continue
+        # Set before the call: a call that fails or raises can still change the policy.
+        result["changed"] = True
+        api_result = falcon.perform_policies_action(
+            action_name=f"{action}-host-group",
+            ids=[policy_id],
+            action_parameters=[{"name": "group_id", "value": group_id} for group_id in group_ids],
+        )
+        if api_result["status_code"] != 200:
+            handle_return_errors(module, result, api_result)
+        successful_groups.extend(group_ids)
+        for error in api_result["body"].get("errors") or []:
             failed_groups.append(
                 {
                     "code": error.get("code", 0),
                     "message": error.get("message", "Unknown error"),
                 }
             )
-
     return {"successful_groups": successful_groups, "failed_groups": failed_groups}
 
 
@@ -713,8 +759,6 @@ def main():
     name = module.params.get("name")
     policy_id_param = module.params.get("policy_id")
     platform_name = module.params.get("platform_name")
-    host_groups = module.params.get("host_groups")
-    host_group_action = module.params.get("host_group_action")
 
     # Authenticate and create service instance
     falcon = authenticate(module, SensorUpdatePolicy)
@@ -723,6 +767,9 @@ def main():
 
     try:
         if state == "present":
+            module.params["host_groups"] = resolve_host_groups(
+                module, result, lambda: authenticate(module, HostGroup), module.params["host_groups"]
+            )
             current_policy = None
             policy_id = policy_id_param
 
@@ -739,8 +786,13 @@ def main():
                 if current_policy:
                     policy_id = current_policy["id"]
 
+            changes = group_changes(module, current_policy)
+            # The add action returns 200 for a missing group and adds nothing.
+            check_host_groups(
+                module, result, lambda: authenticate(module, HostGroup), changes[0], LABEL
+            )
             diff_before = policy_view(module, current_policy)
-            diff_after = planned_view(module, current_policy)
+            diff_after = planned_view(module, current_policy, changes)
 
             # Determine if we need to create or update
             if current_policy is None:
@@ -800,20 +852,18 @@ def main():
                     result["changed"] = True
                     current_policy = get_existing_policy(falcon, module, result, policy_id)
 
-            # Handle host group actions if specified
-            if host_groups and host_group_action:
+            # Add and remove only the host groups that need a change
+            if changes[0] or changes[1]:
                 if module.check_mode:
                     result["changed"] = True
                     result["host_group_results"] = {
-                        "successful_groups": host_groups,
+                        "successful_groups": changes[1] + changes[0],
                         "failed_groups": [],
                     }
                 else:
-                    hg_result = perform_host_group_action(falcon, module, policy_id)
-                    if hg_result["status_code"] != 200:
-                        handle_return_errors(module, result, hg_result)
-                    result["host_group_results"] = process_host_group_results(hg_result)
-                    result["changed"] = True
+                    result["host_group_results"] = change_groups(
+                        falcon, module, result, policy_id, changes
+                    )
 
             if result["changed"]:
                 set_diff(module, result, diff_before, diff_after)
