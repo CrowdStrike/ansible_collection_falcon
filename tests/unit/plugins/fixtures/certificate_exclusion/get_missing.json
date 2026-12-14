@@ -1,0 +1,9 @@
+{
+  "body": {
+    "meta": {
+      "query_time": 0.009039718
+    }
+  },
+  "method": "get_exclusions",
+  "status_code": 200
+}

@@ -1,0 +1,52 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.011773811
+    },
+    "resources": [
+      {
+        "certificate": {
+          "issuer": "CN=ansible-unit-fixture-cbe-ca",
+          "serial": "ee17560c8b77385b",
+          "subject": "CN=ansible-unit-fixture-cbe-d1",
+          "valid_from": "2026-01-01T00:00:00Z",
+          "valid_to": "2027-01-01T00:00:00Z"
+        },
+        "cid": "00000000000000000000000000000002",
+        "created_by": "00000000000000000000000000000004",
+        "created_on": "2026-12-14T15:17:43.028138751Z",
+        "host_groups": [
+          "00000000000000000000000000000003"
+        ],
+        "id": "00000000000000000000000000000010",
+        "modified_by": "00000000000000000000000000000004",
+        "modified_on": "2026-12-14T15:17:43.028138751Z",
+        "name": "ansible-unit-fixture-cbe-same",
+        "status": "enabled"
+      },
+      {
+        "certificate": {
+          "issuer": "CN=ansible-unit-fixture-cbe-ca",
+          "serial": "ce9ed66d82df7ce0",
+          "subject": "CN=ansible-unit-fixture-cbe-d2",
+          "valid_from": "2026-01-01T00:00:00Z",
+          "valid_to": "2027-01-01T00:00:00Z"
+        },
+        "cid": "00000000000000000000000000000002",
+        "created_by": "00000000000000000000000000000004",
+        "created_on": "2026-12-14T15:17:44.008947304Z",
+        "host_groups": [
+          "00000000000000000000000000000003"
+        ],
+        "id": "00000000000000000000000000000011",
+        "modified_by": "00000000000000000000000000000004",
+        "modified_on": "2026-12-14T15:17:44.008947304Z",
+        "name": "ansible-unit-fixture-cbe-same",
+        "status": "enabled"
+      }
+    ]
+  },
+  "method": "get_exclusions",
+  "status_code": 200
+}

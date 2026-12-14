@@ -117,3 +117,45 @@ def delete_result(errors, status=404):
 )
 def test_gone_before_delete(result, deleted, expected):
     assert exclusion_utils.gone_before_delete(result, deleted) is expected
+
+
+# ExclusionApi page_size
+
+
+def make_api(**kwargs):
+    return exclusion_utils.ExclusionApi(search=None, get=None, create=None, update=None, delete=None, **kwargs)
+
+
+def test_exclusion_api_page_size_default():
+    assert make_api().page_size == exclusion_utils.MAX_LIMIT == 500
+
+
+def test_exclusion_api_page_size_custom():
+    assert make_api(page_size=100).page_size == 100
+
+
+# in_search_order
+
+
+def test_in_search_order_follows_the_ids():
+    items = [{"id": OTHER_ID}, {"id": FOUND_ID}, {"id": GONE_ID}]
+
+    assert exclusion_utils.in_search_order([GONE_ID, FOUND_ID, OTHER_ID], items) == [
+        {"id": GONE_ID}, {"id": FOUND_ID}, {"id": OTHER_ID},
+    ]
+
+
+def test_in_search_order_puts_unknown_ids_last_in_their_order():
+    items = [{"id": "c" * 32}, {"id": FOUND_ID}, {"name": "no id"}, {"id": GONE_ID}]
+
+    assert exclusion_utils.in_search_order([GONE_ID, FOUND_ID], items) == [
+        {"id": GONE_ID}, {"id": FOUND_ID}, {"id": "c" * 32}, {"name": "no id"},
+    ]
+
+
+def test_in_search_order_compares_in_lower_case():
+    items = [{"id": FOUND_ID}, {"id": GONE_ID.upper()}]
+
+    assert exclusion_utils.in_search_order([GONE_ID, FOUND_ID.upper()], items) == [
+        {"id": GONE_ID.upper()}, {"id": FOUND_ID},
+    ]
