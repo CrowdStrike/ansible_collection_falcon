@@ -49,7 +49,8 @@ options:
       - C(host_groups:'<host group ID>') matches the exclusions that apply to that host group.
         Give the ID in lower case.
       - C(applied_globally:true) matches the exclusions that apply to all hosts.
-      - C(certificate.thumbprint:'<thumbprint>') matches the thumbprint exactly. Give it in lower case.
+      - C(certificate.thumbprint:'<thumbprint>') matches the thumbprint exactly and is case-sensitive.
+        The API stores the thumbprint in the case that was sent.
       - C(certificate.serial:'<serial>') and C(certificate.issuer:'<issuer>') match the serial number
         and the issuer of the certificate exactly.
       - C(created_on:>'2024-01-01T00:00:00Z') matches the creation time,
