@@ -10,6 +10,7 @@ from __future__ import absolute_import, division, print_function
 import re
 import time
 
+from ansible.module_utils.basic import missing_required_lib
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.version import (
     __version__,
 )
@@ -23,6 +24,20 @@ except (ImportError, ModuleNotFoundError) as e:
 
 __metaclass__ = type
 
+# The oldest FalconPy that the collection supports.
+MINIMUM_FALCONPY_VERSION = "1.6.5"
+
+# The API URL of each value of the cloud option. Keep this in sync with
+# REGIONS in extensions/eda/plugins/event_source/eventstream.py.
+CLOUD_URLS = {
+    "us-1": "https://api.crowdstrike.com",
+    "us-2": "https://api.us-2.crowdstrike.com",
+    "us-3": "https://api.us-3.crowdstrike.com",
+    "eu-1": "https://api.eu-1.crowdstrike.com",
+    "us-gov-1": "https://api.laggar.gcw.crowdstrike.com",
+    "us-gov-2": "https://api.us-gov-2.crowdstrike.mil",
+}
+
 
 def _version_tuple(version):
     """Convert a dotted version string to a tuple of ints for safe comparison.
@@ -33,23 +48,40 @@ def _version_tuple(version):
     return tuple(int(part) for part in version.split("."))
 
 
-def check_falconpy_version(module, minimum_version="1.5.0"):
-    """Ensure FalconPy version is compatible.
+def check_falconpy_version(module, has_falconpy=True, import_error=None):
+    """Fail the module when FalconPy is missing or older than the minimum.
+
+    The version check runs before the check of the module's own FalconPy
+    import. A FalconPy that is too old to have the module's service class
+    then gets the "Upgrade" message, not a message that FalconPy is missing.
 
     Args:
         module: The AnsibleModule instance (used for fail_json).
-        minimum_version: The minimum required FalconPy version. Defaults to the
-            global floor; modules needing newer methods can require more.
+        has_falconpy: False when the module could not import its FalconPy classes.
+        import_error: The traceback of that import error.
     """
     if FALCONPY_IMPORT_ERROR:
         module.fail_json(
-            msg=f"Unable to import FalconPy: {FALCONPY_IMPORT_ERROR}. See module documentation for help."
+            msg=missing_required_lib("falconpy"),
+            exception=import_error or str(FALCONPY_IMPORT_ERROR),
         )
 
-    if _version_tuple(_VERSION) < _version_tuple(minimum_version):
+    if _version_tuple(_VERSION) < _version_tuple(MINIMUM_FALCONPY_VERSION):
         module.fail_json(
-            msg=f"Unsupported FalconPy version: {_VERSION}. Upgrade to {minimum_version} or higher."
+            msg=f"Unsupported FalconPy version: {_VERSION}. Upgrade to {MINIMUM_FALCONPY_VERSION} or higher."
         )
+
+    if not has_falconpy:
+        module.fail_json(msg=missing_required_lib("falconpy"), exception=import_error)
+
+
+def cloud_base_url(cloud):
+    """Return the API URL of a cloud name, or the value itself when it is not a name.
+
+    FalconPy before 1.6.5 does not know every cloud name (it sends us-3 to
+    https://us-3), so the collection gives FalconPy the full URL.
+    """
+    return CLOUD_URLS.get(cloud, cloud)
 
 
 def get_falconpy_credentials(module):
@@ -101,7 +133,7 @@ def environ_configuration(module):
         value = module.params.get(var)
         if value:
             if var == "cloud":
-                config["base_url"] = value
+                config["base_url"] = cloud_base_url(value)
             else:
                 config[var] = value
 
@@ -113,7 +145,7 @@ def authenticate(module, service_class):
     if module.params.get("auth"):
         service = service_class(
             access_token=module.params["auth"]["access_token"],
-            base_url=module.params["auth"]["cloud"],
+            base_url=cloud_base_url(module.params["auth"]["cloud"]),
         )
     else:
         service = service_class(**get_falconpy_credentials(module))
@@ -553,14 +585,7 @@ def sanitize_sensor_version(version):
 
 def get_cloud_from_url(module, base_url):
     """Return the cloud name from a base URL."""
-    mapping = {
-        "https://api.crowdstrike.com": "us-1",
-        "https://api.us-2.crowdstrike.com": "us-2",
-        "https://api.us-3.crowdstrike.com": "us-3",
-        "https://api.eu-1.crowdstrike.com": "eu-1",
-        "https://api.laggar.gcw.crowdstrike.com": "us-gov-1",
-        "https://api.us-gov-2.crowdstrike.mil": "us-gov-2",
-    }
+    mapping = {url: name for name, url in CLOUD_URLS.items()}
 
     # fail if the base_url is not in the mapping
     cloud = mapping.get(base_url)

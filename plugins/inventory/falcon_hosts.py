@@ -71,7 +71,7 @@ options:
 requirements:
   - Hosts [B(READ)] API scope
   - python >= 3.12
-  - crowdstrike-falconpy >= 1.5.0
+  - crowdstrike-falconpy >= 1.6.5
 notes:
   - By default, Ansible will deduplicate the C(inventory_hostname), so if multiple hosts have the same hostname, only
     the last one will be used. In this case, consider using the C(device_id) as the first preference in the C(hostnames).
@@ -171,8 +171,10 @@ from ansible.errors import AnsibleError
 from ansible.module_utils.common.text.converters import to_native, to_text
 from ansible.plugins.inventory import BaseInventoryPlugin, Constructable, Cacheable
 from ansible_collections.crowdstrike.falcon.plugins.plugin_utils.falconpy_utils import (
+    VALID_CLOUDS,
     api_error,
     check_falconpy,
+    cloud_base_url,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -254,7 +256,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             if value:
                 if key == "cloud":
                     self._verify_cloud(value)
-                    creds["base_url"] = value
+                    creds["base_url"] = cloud_base_url(value)
                 else:
                     creds[key] = value
 
@@ -268,10 +270,9 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
 
     def _verify_cloud(self, cloud):
         """Verify the cloud region."""
-        valid_clouds = ["us-1", "us-2", "us-3", "eu-1", "us-gov-1", "us-gov-2"]
-        if cloud not in valid_clouds:
+        if cloud not in VALID_CLOUDS:
             raise ValueError(
-                f"Invalid cloud region: '{cloud}'. Valid values are {', '.join(valid_clouds)}"
+                f"Invalid cloud region: '{cloud}'. Valid values are {', '.join(VALID_CLOUDS)}"
             )
 
     def _authenticate(self):

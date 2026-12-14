@@ -133,7 +133,6 @@ notes:
 
 requirements:
   - NGSIEM Parsers [B(READ), B(WRITE)] API scope
-  - CrowdStrike FalconPy >= 1.6.3
 
 author:
   - Carlos Matos (@carlosmmatos)
@@ -243,8 +242,6 @@ except ImportError:
     HAS_YAML = False
     YAML_IMPORT_ERROR = traceback.format_exc()
 
-# The parser modules require the typed clone/extension methods added in 1.6.3.
-MINIMUM_FALCONPY_VERSION = "1.6.3"
 
 # The API adds this prefix to the names of custom parsers.
 CUSTOM_PARSER_PREFIX = "custom-"
@@ -686,17 +683,13 @@ def main():
         supports_check_mode=True,
     )
 
-    if not HAS_FALCONPY:
-        module.fail_json(
-            msg=missing_required_lib("falconpy"), exception=FALCONPY_IMPORT_ERROR
-        )
+    check_falconpy_version(module, HAS_FALCONPY, FALCONPY_IMPORT_ERROR)
 
     if not HAS_YAML:
         module.fail_json(
             msg=missing_required_lib("PyYAML"), exception=YAML_IMPORT_ERROR
         )
 
-    check_falconpy_version(module, minimum_version=MINIMUM_FALCONPY_VERSION)
     normalize_id_params(module, "parser_id")
     validate_params(module)
 

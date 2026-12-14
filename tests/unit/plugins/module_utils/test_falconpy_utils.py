@@ -15,7 +15,10 @@ import pytest
 
 from falconpy import CorrelationRules, HostGroup
 
+from ansible.module_utils.basic import missing_required_lib
+
 from ansible_collections.crowdstrike.falcon.plugins.module_utils import falconpy_utils
+from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args import ENV_CONFIG_SPEC
 
 # The fake names that the Sanitizer kept in the host_group fixtures.
 NAME_A = "ansible-unit-fixture-a"
@@ -562,18 +565,102 @@ def test_user_agent_is_put_before_the_default():
     config = falconpy_utils.environ_configuration(FakeModule(user_agent="me/1", cloud="us-2", ext_headers=None))
 
     assert config["user_agent"].startswith("me/1 crowdstrike-ansible/")
-    assert config["base_url"] == "us-2"
+    assert config["base_url"] == "https://api.us-2.crowdstrike.com"
     assert "ext_headers" not in config
+
+
+# Each value of the cloud option and its API URL. FalconPy before 1.6.5 sends
+# us-3 to https://us-3, so the collection gives FalconPy the full URL.
+CLOUDS = [
+    ("us-1", "https://api.crowdstrike.com"),
+    ("us-2", "https://api.us-2.crowdstrike.com"),
+    ("us-3", "https://api.us-3.crowdstrike.com"),
+    ("eu-1", "https://api.eu-1.crowdstrike.com"),
+    ("us-gov-1", "https://api.laggar.gcw.crowdstrike.com"),
+    ("us-gov-2", "https://api.us-gov-2.crowdstrike.mil"),
+]
+
+
+def test_cloud_urls_cover_every_cloud_choice():
+    assert sorted(falconpy_utils.CLOUD_URLS) == sorted(ENV_CONFIG_SPEC["cloud"]["choices"])
+    assert sorted(falconpy_utils.CLOUD_URLS.items()) == sorted(CLOUDS)
+
+
+def test_cloud_urls_match_the_event_source_regions():
+    # The event source needs aiohttp; skip only this test without it.
+    pytest.importorskip("aiohttp")
+    from ansible_collections.crowdstrike.falcon.extensions.eda.plugins.event_source import eventstream  # pylint: disable=import-outside-toplevel
+
+    assert falconpy_utils.CLOUD_URLS == eventstream.REGIONS
+
+
+@pytest.mark.parametrize("cloud, url", CLOUDS)
+def test_environ_configuration_sends_the_cloud_url(cloud, url):
+    config = falconpy_utils.environ_configuration(FakeModule(user_agent=None, cloud=cloud, ext_headers=None))
+
+    assert config["base_url"] == url
+
+
+@pytest.mark.parametrize("cloud, url", CLOUDS)
+def test_authenticate_with_a_token_sends_the_cloud_url(monkeypatch, cloud, url):
+    created = []
+    module = FakeModule(auth={"access_token": "token", "cloud": cloud})
+
+    falconpy_utils.authenticate(module, lambda **kwargs: created.append(kwargs))
+
+    assert created == [{"access_token": "token", "base_url": url}]
+
+
+@pytest.mark.parametrize("cloud, url", CLOUDS)
+def test_get_cloud_from_url_maps_each_url_back(cloud, url):
+    assert falconpy_utils.get_cloud_from_url(FakeModule(), url) == cloud
+
+
+def test_cloud_base_url_keeps_a_value_that_is_not_a_cloud_name():
+    assert falconpy_utils.cloud_base_url("https://api.example.com") == "https://api.example.com"
 
 
 def test_check_falconpy_version_compares_numbers(monkeypatch):
     monkeypatch.setattr(falconpy_utils, "_VERSION", "1.10.0")
-    falconpy_utils.check_falconpy_version(FakeModule(), "1.6.1")
+    falconpy_utils.check_falconpy_version(FakeModule())
 
-    monkeypatch.setattr(falconpy_utils, "_VERSION", "1.6.0")
+    monkeypatch.setattr(falconpy_utils, "_VERSION", "1.6.4")
     with pytest.raises(Failed) as error:
-        falconpy_utils.check_falconpy_version(FakeModule(), "1.6.1")
-    assert error.value.kwargs["msg"] == "Unsupported FalconPy version: 1.6.0. Upgrade to 1.6.1 or higher."
+        falconpy_utils.check_falconpy_version(FakeModule())
+    assert error.value.kwargs["msg"] == "Unsupported FalconPy version: 1.6.4. Upgrade to 1.6.5 or higher."
+
+
+def test_check_falconpy_version_accepts_the_minimum(monkeypatch):
+    monkeypatch.setattr(falconpy_utils, "_VERSION", "1.6.5")
+
+    falconpy_utils.check_falconpy_version(FakeModule())
+
+
+def test_check_falconpy_version_checks_the_version_before_the_module_import(monkeypatch):
+    monkeypatch.setattr(falconpy_utils, "_VERSION", "1.5.0")
+
+    with pytest.raises(Failed) as error:
+        falconpy_utils.check_falconpy_version(FakeModule(), False, "ImportError: CaseManagement")
+    assert error.value.kwargs["msg"] == "Unsupported FalconPy version: 1.5.0. Upgrade to 1.6.5 or higher."
+
+
+def test_check_falconpy_version_fails_when_falconpy_is_not_installed(monkeypatch):
+    monkeypatch.setattr(falconpy_utils, "FALCONPY_IMPORT_ERROR", ImportError("No module named 'falconpy'"))
+
+    with pytest.raises(Failed) as error:
+        falconpy_utils.check_falconpy_version(FakeModule(), False, "Traceback: No module named 'falconpy'")
+    assert error.value.kwargs == {
+        "msg": missing_required_lib("falconpy"),
+        "exception": "Traceback: No module named 'falconpy'",
+    }
+
+
+def test_check_falconpy_version_fails_on_a_failed_module_import(monkeypatch):
+    monkeypatch.setattr(falconpy_utils, "_VERSION", "1.6.5")
+
+    with pytest.raises(Failed) as error:
+        falconpy_utils.check_falconpy_version(FakeModule(), False, "ImportError: falconpy")
+    assert error.value.kwargs == {"msg": missing_required_lib("falconpy"), "exception": "ImportError: falconpy"}
 
 
 @pytest.mark.parametrize(

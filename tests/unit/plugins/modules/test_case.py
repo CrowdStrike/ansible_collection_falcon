@@ -11,7 +11,6 @@ import copy
 
 import pytest
 
-from ansible_collections.crowdstrike.falcon.plugins.module_utils import falconpy_utils
 from ansible_collections.crowdstrike.falcon.plugins.modules import case
 
 # The cases that record_case_write() made, and the fake IDs that the Sanitizer gave them.
@@ -77,17 +76,6 @@ def test_invalid_args_fail_before_any_call(api, run_module, args, msg):
 
     assert result["failed"] is True
     assert result["msg"] == msg
-    assert service.calls == []
-
-
-def test_falconpy_below_1_5_5_fails(api, run_module, monkeypatch):
-    monkeypatch.setattr(falconpy_utils, "_VERSION", "1.5.4")
-    service = api()
-
-    result = run_module(case, {"name": NAME})
-
-    assert result["failed"] is True
-    assert result["msg"] == "Unsupported FalconPy version: 1.5.4. Upgrade to 1.5.5 or higher."
     assert service.calls == []
 
 

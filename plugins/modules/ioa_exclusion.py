@@ -171,7 +171,6 @@ seealso:
 
 requirements:
   - IOA Exclusions [B(READ), B(WRITE)] API scope
-  - CrowdStrike FalconPy >= 1.6.1
 
 author:
   - Gabe Alford (@redhatrises)
@@ -334,7 +333,7 @@ ioa_exclusion:
 import re
 import traceback
 
-from ansible.module_utils.basic import AnsibleModule, missing_required_lib
+from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     check_falconpy_version,
 )
@@ -355,8 +354,6 @@ except ImportError:
     HAS_FALCONPY = False
     FALCONPY_IMPORT_ERROR = traceback.format_exc()
 
-# The v2 methods of IOAExclusions.
-MINIMUM_FALCONPY_VERSION = "1.6.1"
 
 # Required on create; the API refuses a create without each one.
 CREATE_REQUIRED = ("name", "pattern_id", "ifn_regex", "cl_regex")
@@ -508,12 +505,8 @@ def main():
         required_one_of=[("name", "ioa_exclusion_id")],
     )
 
-    if not HAS_FALCONPY:
-        module.fail_json(
-            msg=missing_required_lib("falconpy"), exception=FALCONPY_IMPORT_ERROR
-        )
+    check_falconpy_version(module, HAS_FALCONPY, FALCONPY_IMPORT_ERROR)
 
-    check_falconpy_version(module, minimum_version=MINIMUM_FALCONPY_VERSION)
     execute(module, KIND, IOAExclusions)
 
 

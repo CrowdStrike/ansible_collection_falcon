@@ -114,7 +114,7 @@ import time
 import random
 from tempfile import mkdtemp
 
-from ansible.module_utils.basic import AnsibleModule, missing_required_lib
+from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args import (
     falconpy_arg_spec,
 )
@@ -235,12 +235,7 @@ def main():
         supports_check_mode=True,
     )
 
-    if not HAS_FALCONPY:
-        module.fail_json(
-            msg=missing_required_lib("falconpy"), exception=FALCONPY_IMPORT_ERROR
-        )
-
-    check_falconpy_version(module)
+    check_falconpy_version(module, HAS_FALCONPY, FALCONPY_IMPORT_ERROR)
 
     sensor_hash = module.params["hash"]
     dest = module.params["dest"]

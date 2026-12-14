@@ -16,7 +16,6 @@ __metaclass__ = type
 
 import traceback
 
-from ansible.module_utils.basic import missing_required_lib
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args import (
     falconpy_arg_spec,
 )
@@ -276,9 +275,7 @@ def execute(module, label, service_class, *, search):
     service_class is the name of the FalconPy class of the policy type, and
     search the name of its combined policy search method.
     """
-    if not HAS_FALCONPY:
-        module.fail_json(msg=missing_required_lib("falconpy"), exception=FALCONPY_IMPORT_ERROR)
-    check_falconpy_version(module)
+    check_falconpy_version(module, HAS_FALCONPY, FALCONPY_IMPORT_ERROR)
     try:
         # Validate before authenticate(): building the service class logs in.
         validate(module.params["policy_ids"])

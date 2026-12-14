@@ -110,7 +110,6 @@ notes:
 
 requirements:
   - NGSIEM Parsers [B(READ)] API scope
-  - CrowdStrike FalconPy >= 1.6.3
 
 author:
   - Carlos Matos (@carlosmmatos)
@@ -244,7 +243,7 @@ meta:
 import traceback
 import time
 
-from ansible.module_utils.basic import AnsibleModule, missing_required_lib
+from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args import (
     falconpy_arg_spec,
 )
@@ -264,9 +263,6 @@ try:
 except ImportError:
     HAS_FALCONPY = False
     FALCONPY_IMPORT_ERROR = traceback.format_exc()
-
-# The parser modules require the typed clone/extension methods added in 1.6.3.
-MINIMUM_FALCONPY_VERSION = "1.6.3"
 
 NGSIEM_PARSER_INFO_ARGS = {
     "parser_ids": {"type": "list", "elements": "str", "required": False},
@@ -354,12 +350,8 @@ def main():
         supports_check_mode=True,
     )
 
-    if not HAS_FALCONPY:
-        module.fail_json(
-            msg=missing_required_lib("falconpy"), exception=FALCONPY_IMPORT_ERROR
-        )
+    check_falconpy_version(module, HAS_FALCONPY, FALCONPY_IMPORT_ERROR)
 
-    check_falconpy_version(module, minimum_version=MINIMUM_FALCONPY_VERSION)
     normalize_id_params(module, "parser_ids")
     validate_params(module)
 
