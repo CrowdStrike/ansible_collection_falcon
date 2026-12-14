@@ -159,3 +159,72 @@ def test_in_search_order_compares_in_lower_case():
     assert exclusion_utils.in_search_order([GONE_ID, FOUND_ID.upper()], items) == [
         {"id": GONE_ID.upper()}, {"id": FOUND_ID},
     ]
+
+
+# ExclusionApi groups_fields and predicted_global
+
+
+@pytest.mark.parametrize(
+    "is_global, create, expected",
+    [
+        (True, True, {"applied_globally": True}),
+        (True, False, {"applied_globally": True, "host_groups": []}),
+        (False, True, {"host_groups": [HEX_ID, OTHER_ID]}),
+        (False, False, {"host_groups": [HEX_ID, OTHER_ID], "applied_globally": False}),
+    ],
+    ids=["global-create", "global-update", "groups-create", "groups-update"],
+)
+def test_groups_fields_with_global_flag(is_global, create, expected):
+    api = make_api(groups_key="host_groups", global_flag=True)
+
+    assert api.groups_fields(is_global, [HEX_ID.upper(), OTHER_ID], create=create) == expected
+
+
+@pytest.mark.parametrize("create", [True, False])
+def test_groups_fields_default_uses_the_all_group(create):
+    api = make_api()
+
+    assert api.groups_fields(True, [], create=create) == {"groups": ["all"]}
+    assert api.groups_fields(False, [HEX_ID], create=create) == {"groups": [HEX_ID]}
+
+
+@pytest.mark.parametrize(
+    "changes, expected",
+    [
+        ({"applied_globally": True, "host_groups": []}, True),
+        ({"applied_globally": False, "host_groups": [HEX_ID]}, False),
+        ({"host_groups": ["all"]}, None),
+        ({"description": "x"}, None),
+    ],
+    ids=["global", "groups", "all-group-is-not-the-flag", "no-groups"],
+)
+def test_predicted_global_with_global_flag(changes, expected):
+    assert make_api(groups_key="host_groups", global_flag=True).predicted_global(changes) is expected
+
+
+@pytest.mark.parametrize(
+    "changes, expected",
+    [({"groups": ["all"]}, True), ({"groups": [HEX_ID]}, False), ({"applied_globally": True}, None)],
+    ids=["all-group", "groups", "flag-ignored"],
+)
+def test_predicted_global_default(changes, expected):
+    assert make_api().predicted_global(changes) is expected
+
+
+# _error_id
+
+
+@pytest.mark.parametrize(
+    "err, expected",
+    [
+        ({"message": "unable to find exclusions with the provided IDs: [%s]" % HEX_ID.upper()}, HEX_ID),
+        ({"message": "No resource found with ID %s" % HEX_ID}, HEX_ID),
+        ({"message": "x", "id": " %s " % HEX_ID.upper()}, HEX_ID),
+        ({"message": "[]"}, "[]"),
+        ({"message": ""}, None),
+        ({}, None),
+    ],
+    ids=["brackets", "bare", "id-key", "empty-brackets", "empty-message", "no-message"],
+)
+def test_error_id(err, expected):
+    assert exclusion_utils._error_id(err) == expected  # pylint: disable=protected-access

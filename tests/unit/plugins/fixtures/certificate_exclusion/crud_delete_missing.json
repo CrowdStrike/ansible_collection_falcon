@@ -1,0 +1,15 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 404,
+        "message": "unable to find exclusions with the provided IDs: [00000000000000000000000000000018]"
+      }
+    ],
+    "meta": {
+      "query_time": 0.023103441
+    }
+  },
+  "method": "delete_exclusions",
+  "status_code": 404
+}

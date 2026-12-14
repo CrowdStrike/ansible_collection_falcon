@@ -1,0 +1,15 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "could not find cert based exclusion with id: 00000000000000000000000000000020"
+      }
+    ],
+    "meta": {
+      "query_time": 0.118933889
+    }
+  },
+  "method": "update_exclusions",
+  "status_code": 400
+}
