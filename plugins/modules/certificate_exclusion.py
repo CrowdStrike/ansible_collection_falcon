@@ -166,6 +166,8 @@ seealso:
     description: Get information about Falcon certificate based exclusions.
   - module: crowdstrike.falcon.host_group_info
     description: Get information about the host groups that exclusions apply to.
+  - module: crowdstrike.falcon.ml_exclusion
+    description: Manage Falcon machine learning exclusions.
   - name: Certificate Based Exclusions API reference
     description: The CrowdStrike API operations that this module uses.
     link: https://developer.crowdstrike.com/api-reference/collections/certificate-based-exclusions
