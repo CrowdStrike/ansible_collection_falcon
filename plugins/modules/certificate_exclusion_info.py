@@ -83,6 +83,8 @@ extends_documentation_fragment:
   - crowdstrike.falcon.attributes.read_only
 
 seealso:
+  - module: crowdstrike.falcon.certificate_exclusion
+    description: Manage Falcon certificate based exclusions.
   - module: crowdstrike.falcon.host_group_info
     description: Get information about the host groups that exclusions apply to.
   - module: crowdstrike.falcon.ml_exclusion_info

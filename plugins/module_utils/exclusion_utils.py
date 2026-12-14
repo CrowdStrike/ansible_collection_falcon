@@ -5,8 +5,8 @@
 
 """Shared code of the exclusion modules.
 
-The ML, sensor visibility and IOA exclusion APIs have the same host group
-rules and the same find, compare, write and delete flow. Each module gives an
+The ML, sensor visibility, IOA and certificate based exclusion APIs have
+the same host group rules and the same find, compare, write and delete flow. Each module gives an
 ExclusionKind with its labels, its API (ExclusionApi), its identity option
 (Identity) and the hooks for its own fields, and calls execute() or
 execute_info() with its FalconPy class.
@@ -67,11 +67,13 @@ class ExclusionApi(object):
     key of the host group IDs in the write body. groups_view returns the
     groups of a predicted exclusion as the API returns them. page_size is the
     search limit and the number of IDs in each get call (the largest value
-    that the API takes).
+    that the API takes). With global_flag, a write sets ``applied_globally``
+    to make the exclusion global, instead of the "all" group.
     """
 
     def __init__(self, *, search, get, create, update, delete,  # pylint: disable=too-many-arguments
-                 wrap_body=False, groups_key="groups", groups_view=None, page_size=MAX_LIMIT):
+                 wrap_body=False, groups_key="groups", groups_view=None, page_size=MAX_LIMIT,
+                 global_flag=False):
         self.search = search
         self.get = get
         self.create = create
@@ -81,10 +83,44 @@ class ExclusionApi(object):
         self.groups_key = groups_key
         self.groups_view = groups_view or (lambda ids: [{"id": group_id} for group_id in ids])
         self.page_size = page_size
+        self.global_flag = global_flag
 
     def body(self, item):
         """Return the write body that the API takes for one exclusion."""
         return {"exclusions": [item]} if self.wrap_body else item
+
+    def groups_fields(self, is_global, group_ids, create=False):
+        """Return the write body fields that set the global state and the host groups.
+
+        Without global_flag, the groups list holds "all" for a global
+        exclusion. With global_flag, a global exclusion gets
+        ``applied_globally: true`` and no groups, and an update to host groups
+        sends ``applied_globally: false`` with them. A create with host groups
+        sends only the groups, because the API refuses the flag with groups there.
+        """
+        if not self.global_flag:
+            return {self.groups_key: groups_body(is_global, group_ids)}
+        if is_global:
+            # A create takes the flag alone; an update also clears the groups,
+            # because the flag alone keeps them.
+            fields = {"applied_globally": True}
+            if not create:
+                fields[self.groups_key] = []
+            return fields
+        fields = {self.groups_key: groups_body(False, group_ids)}
+        if not create:
+            fields["applied_globally"] = False
+        return fields
+
+    def predicted_global(self, changes):
+        """Return the global state that the changes set, or None when they keep it."""
+        if self.global_flag:
+            if "applied_globally" not in changes:
+                return None
+            return bool(changes["applied_globally"])
+        if self.groups_key not in changes:
+            return None
+        return changes[self.groups_key] == [GLOBAL_GROUP]
 
 
 # The v1 API of the ML and sensor visibility exclusions.
@@ -175,11 +211,20 @@ def check_status(module, result, query_result, ok_codes, action):
 
 
 def _error_id(err):
-    """Return the lowercased ID that a 404 error names, or None."""
+    """Return the lowercased ID that a 404 error names, or None.
+
+    The ID is the ``id`` key, or the last word of the message, bare or in
+    brackets (``"... the provided IDs: [<id>]"``).
+    """
     if err.get("id"):
         return str(err["id"]).strip().lower()
     words = str(err.get("message") or "").split()
-    return words[-1].lower() if words else None
+    if not words:
+        return None
+    word = words[-1]
+    if len(word) > 2 and word.startswith("[") and word.endswith("]"):
+        word = word[1:-1]
+    return word.lower()
 
 
 def deleted_after_search(query_result, requested_ids):
@@ -211,7 +256,8 @@ def gone_before_delete(delete_result, deleted_ids):
     """Return True for a delete 404 where each error names one of the deleted IDs.
 
     An error names the ID with an ``id`` key, or as the last word of the
-    message (``"No resource found with ID <id>"``). A 404 with no errors, or
+    message (``"No resource found with ID <id>"``), also in brackets
+    (``"unable to find exclusions with the provided IDs: [<id>]"``). A 404 with no errors, or
     with an error that names no deleted ID (a route or service 404), is not
     a deleted exclusion.
     """
@@ -450,28 +496,31 @@ class _Exclusions(object):
         if groups is not None:
             is_global, group_ids = groups
             current_global = bool(current.get("applied_globally"))
-            if is_global != current_global or (
-                not is_global and set(group_ids) != set(current_host_groups(current))
-            ):
+            current_groups = set(current_host_groups(current))
+            if is_global:
+                # A flag-only update keeps the groups; clear them for a clean global.
+                differs = not current_global or bool(self.api.global_flag and current_groups)
+            else:
+                differs = current_global or set(group_ids) != current_groups
+            if differs:
                 # The API replaces the whole list, so send the full wanted list.
-                changes[self.api.groups_key] = groups_body(is_global, group_ids)
+                changes.update(self.api.groups_fields(is_global, group_ids))
 
         return changes
 
     def predicted_view(self, current, changes):
         """Return the diff view of the exclusion after the changes."""
         option = self.kind.identity.option
-        groups_key = self.api.groups_key
         after = self.diff_view(current)
         if option in changes:
             after[option] = changes[option]
-        after.update(
-            (key, value) for key, value in self.kind.diff_fields(changes).items() if key in changes
-        )
-        if groups_key in changes:
-            is_global = changes[groups_key] == [GLOBAL_GROUP]
+        # The type fields of the current exclusion with the changed values; a
+        # diff key can come from an API field of another name (status: enabled).
+        after.update(self.kind.diff_fields(dict(current, **changes)))
+        is_global = self.api.predicted_global(changes)
+        if is_global is not None:
             after["applied_globally"] = is_global
-            after["host_groups"] = [] if is_global else sorted(changes[groups_key])
+            after["host_groups"] = [] if is_global else sorted(changes[self.api.groups_key])
         return after
 
     def write(self, result, method, ok_codes, **kwargs):
@@ -491,7 +540,7 @@ class _Exclusions(object):
         is_global, group_ids = resolve_groups(self.module, None, self.kind.create_groups_msg)
         body = {option: params[option]}
         body.update(type_fields)
-        body[self.api.groups_key] = groups_body(is_global, group_ids)
+        body.update(self.api.groups_fields(is_global, group_ids, create=True))
         if params["comment"] is not None:
             body["comment"] = params["comment"]
 
