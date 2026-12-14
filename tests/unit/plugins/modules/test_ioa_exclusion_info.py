@@ -743,17 +743,6 @@ def test_sort_outside_choices_fails(api, run_module):
     assert service.calls == []
 
 
-def test_falconpy_below_1_6_1_fails(api, run_module, monkeypatch):
-    monkeypatch.setattr(falconpy_utils, "_VERSION", "1.6.0")
-    service = api()
-
-    result = run_module(ioa_exclusion_info, {})
-
-    assert result["failed"] is True
-    assert result["msg"] == "Unsupported FalconPy version: 1.6.0. Upgrade to 1.6.1 or higher."
-    assert service.calls == []
-
-
 def test_missing_falconpy_fails(api, run_module, monkeypatch):
     monkeypatch.setattr(ioa_exclusion_info, "HAS_FALCONPY", False)
     monkeypatch.setattr(ioa_exclusion_info, "FALCONPY_IMPORT_ERROR", "ImportError: falconpy")

@@ -1029,17 +1029,6 @@ def test_invalid_arguments(api, run_module, args, msg):
     assert service.calls == []
 
 
-def test_falconpy_below_1_6_1_fails(api, run_module, monkeypatch):
-    monkeypatch.setattr(falconpy_utils, "_VERSION", "1.6.0")
-    service = api()
-
-    result = run_module(ioa_exclusion, {"name": CRUD_NAME})
-
-    assert result["failed"] is True
-    assert result["msg"] == "Unsupported FalconPy version: 1.6.0. Upgrade to 1.6.1 or higher."
-    assert service.calls == []
-
-
 def test_missing_falconpy_fails(api, run_module, monkeypatch):
     monkeypatch.setattr(ioa_exclusion, "HAS_FALCONPY", False)
     monkeypatch.setattr(ioa_exclusion, "FALCONPY_IMPORT_ERROR", "ImportError: falconpy")

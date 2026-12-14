@@ -236,7 +236,10 @@ ml_exclusions:
 
 import traceback
 
-from ansible.module_utils.basic import AnsibleModule, missing_required_lib
+from ansible.module_utils.basic import AnsibleModule
+from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
+    check_falconpy_version,
+)
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.exclusion_utils import (
     INFO_MUTUALLY_EXCLUSIVE,
     execute_info,
@@ -261,10 +264,7 @@ def main():
         mutually_exclusive=INFO_MUTUALLY_EXCLUSIVE,
     )
 
-    if not HAS_FALCONPY:
-        module.fail_json(
-            msg=missing_required_lib("falconpy"), exception=FALCONPY_IMPORT_ERROR
-        )
+    check_falconpy_version(module, HAS_FALCONPY, FALCONPY_IMPORT_ERROR)
 
     execute_info(module, "ML exclusion", "ML exclusions", MLExclusions)
 

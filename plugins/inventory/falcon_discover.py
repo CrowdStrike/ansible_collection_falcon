@@ -72,7 +72,7 @@ options:
 requirements:
   - Assets [B(READ)] API scope
   - python >= 3.12
-  - crowdstrike-falconpy >= 1.5.0
+  - crowdstrike-falconpy >= 1.6.5
 notes:
   - If no credentials are provided, FalconPy will attempt to use the API credentials via environment variables.
   - Hostnames are set to the C(hostname) hostvar if it exists, otherwise the IP address is used.
@@ -170,6 +170,7 @@ from ansible.plugins.inventory import BaseInventoryPlugin, Constructable, Cachea
 from ansible_collections.crowdstrike.falcon.plugins.plugin_utils.falconpy_utils import (
     api_error,
     check_falconpy,
+    cloud_base_url,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -248,7 +249,7 @@ class InventoryModule(BaseInventoryPlugin, Constructable, Cacheable):
             value = self.get_option(key) or os.getenv(env)
             if value:
                 if key == "cloud":
-                    creds["base_url"] = value
+                    creds["base_url"] = cloud_base_url(value)
                 else:
                     creds[key] = value
 

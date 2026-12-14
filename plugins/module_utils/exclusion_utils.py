@@ -25,7 +25,6 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.diff_utils impo
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     authenticate,
     call_with_retries,
-    check_falconpy_version,
     check_status as shared_check_status,
     escape_fql_value,
     fetch_all_pages,
@@ -63,7 +62,7 @@ class ExclusionApi(object):
     """The FalconPy methods and the body shape of one exclusion API.
 
     Each method argument is a function that gets the FalconPy object and
-    returns its method, so that the FalconPy floor check sees the call.
+    returns its method.
     wrap_body puts a write body in {"exclusions": [body]}. groups_key is the
     key of the host group IDs in the write body. groups_view returns the
     groups of a predicted exclusion as the API returns them.
@@ -575,7 +574,6 @@ def validate_params(module, kind):
 
 def execute(module, kind, service_class):
     """Run an exclusion module and exit with its result."""
-    check_falconpy_version(module)
     validate_params(module, kind)
 
     result = dict(changed=False)
@@ -771,7 +769,6 @@ def execute_info(module, label, plural, service_class, kind=None):
     ExclusionInfoKind (the ML and sensor visibility one by default).
     """
     kind = kind or V1_INFO
-    check_falconpy_version(module)
     kind.validate(module)
 
     run = _ExclusionsInfo(module, label, plural, kind)

@@ -10,7 +10,7 @@ Configures the CrowdStrike Falcon Sensor. This role is focused mainly on configu
 ## Requirements
 
 - ansible-core 2.16 or higher
-- FalconPy 1.5.0 or higher on the Ansible control node
+- FalconPy 1.6.5 or higher on the Ansible control node
 
 > As of version 4.0.0, this role takes full advantage of the FalconPy SDK for interacting with the CrowdStrike API.
 

@@ -141,7 +141,7 @@ def test_cloud_from_environment(monkeypatch, api, parse):
 
     parse()
 
-    assert created[0]["base_url"] == "eu-1"
+    assert created[0]["base_url"] == "https://api.eu-1.crowdstrike.com"
 
 
 def test_cloud_option_overrides_environment(monkeypatch, api, parse):
@@ -152,7 +152,18 @@ def test_cloud_option_overrides_environment(monkeypatch, api, parse):
 
     parse({"cloud": "us-2"})
 
-    assert created[0]["base_url"] == "us-2"
+    assert created[0]["base_url"] == "https://api.us-2.crowdstrike.com"
+
+
+@pytest.mark.parametrize("cloud", sorted(falconpy_utils.CLOUD_URLS))
+def test_each_cloud_is_sent_as_its_url(monkeypatch, api, parse, cloud):
+    service = api(query=("query_empty",), hosts=())
+    created = []
+    monkeypatch.setattr(falcon_discover, "Discover", lambda **kwargs: created.append(kwargs) or service)
+
+    parse({"cloud": cloud})
+
+    assert created[0]["base_url"] == falconpy_utils.CLOUD_URLS[cloud]
 
 
 def test_api_error_raises_ansible_error(api, parse):
@@ -275,7 +286,7 @@ def test_pagination_ends_when_details_return_fewer_hosts_than_ids(falcon_api, fi
     assert len(service.called("get_hosts")) == 1
 
 
-@pytest.mark.parametrize("version, supported", [("1.10.0", True), ("1.4.9", False)])
+@pytest.mark.parametrize("version, supported", [("1.10.0", True), ("1.6.4", False)])
 def test_falconpy_version_is_compared_as_numbers(monkeypatch, api, parse, version, supported):
     monkeypatch.setattr(falconpy_utils, "_VERSION", version)
     service = api(query=("query_empty",), hosts=())
@@ -284,7 +295,7 @@ def test_falconpy_version_is_compared_as_numbers(monkeypatch, api, parse, versio
         parse()
         assert service.called("query_hosts")
     else:
-        with pytest.raises(AnsibleError, match="Unsupported FalconPy version: 1.4.9"):
+        with pytest.raises(AnsibleError, match=r"Unsupported FalconPy version: 1\.6\.4\. Upgrade to 1\.6\.5 or higher\."):
             parse()
         assert service.calls == []
 

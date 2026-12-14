@@ -139,7 +139,7 @@ notes:
   - The RTR session ends on the Falcon side after 10 minutes without commands.
 
 requirements:
-  - crowdstrike-falconpy >= 1.5.0
+  - crowdstrike-falconpy >= 1.6.5
   - Real time response [B(READ)] and [B(WRITE)] API scopes
   - Real time response (admin) [B(WRITE)] API scope
   - Hosts [B(READ)] API scope when O(device_id) is a host name

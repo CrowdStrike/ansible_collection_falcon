@@ -13,6 +13,11 @@ import os
 import traceback
 
 from ansible.errors import AnsibleError
+from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
+    CLOUD_URLS,
+    MINIMUM_FALCONPY_VERSION,
+    cloud_base_url,
+)
 
 FALCONPY_IMPORT_ERROR = None
 try:
@@ -23,8 +28,7 @@ except ImportError:
     _VERSION = None
     FALCONPY_IMPORT_ERROR = traceback.format_exc()
 
-MINIMUM_FALCONPY_VERSION = "1.5.0"
-VALID_CLOUDS = ["us-1", "us-2", "us-3", "eu-1", "us-gov-1", "us-gov-2"]
+VALID_CLOUDS = list(CLOUD_URLS)
 
 
 def _version_tuple(version):
@@ -86,7 +90,7 @@ def get_falconpy_credentials(get_option_func):
                     raise AnsibleError(
                         f"Invalid cloud region: '{value}'. Valid values are {', '.join(VALID_CLOUDS)}"
                     )
-                creds["base_url"] = value
+                creds["base_url"] = cloud_base_url(value)
             else:
                 creds[key] = value
 

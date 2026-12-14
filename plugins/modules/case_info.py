@@ -84,7 +84,6 @@ seealso:
 
 requirements:
   - Cases [B(READ)] API scope
-  - CrowdStrike FalconPy >= 1.5.5
 
 author:
   - Carlos Matos (@carlosmmatos)
@@ -335,7 +334,7 @@ cases:
 
 import traceback
 
-from ansible.module_utils.basic import AnsibleModule, missing_required_lib
+from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.common_args import (
     falconpy_arg_spec,
 )
@@ -354,9 +353,6 @@ try:
 except ImportError:
     HAS_FALCONPY = False
     FALCONPY_IMPORT_ERROR = traceback.format_exc()
-
-# CaseManagement and its methods exist from FalconPy 1.5.5.
-MINIMUM_FALCONPY_VERSION = "1.5.5"
 
 PAGE_SIZE = 100
 
@@ -451,12 +447,8 @@ def main():
         ],
     )
 
-    if not HAS_FALCONPY:
-        module.fail_json(
-            msg=missing_required_lib("falconpy"), exception=FALCONPY_IMPORT_ERROR
-        )
+    check_falconpy_version(module, HAS_FALCONPY, FALCONPY_IMPORT_ERROR)
 
-    check_falconpy_version(module, minimum_version=MINIMUM_FALCONPY_VERSION)
     normalize_id_params(module, "case_ids")
     validate_params(module)
 

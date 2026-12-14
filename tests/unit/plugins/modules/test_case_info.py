@@ -372,14 +372,21 @@ def test_check_mode_reads(api, run_module):
     ]
 
 
-def test_falconpy_below_1_5_5_fails(api, run_module, monkeypatch):
+def test_old_falconpy_without_the_service_class_asks_for_an_upgrade(api, run_module, monkeypatch):
+    """FalconPy 1.5.4 has no CaseManagement, so the module import fails too.
+
+    The version check runs first, so the user gets the upgrade message and
+    not a message that FalconPy is missing.
+    """
     monkeypatch.setattr(falconpy_utils, "_VERSION", "1.5.4")
+    monkeypatch.setattr(case_info, "HAS_FALCONPY", False)
+    monkeypatch.setattr(case_info, "FALCONPY_IMPORT_ERROR", "ImportError: cannot import name 'CaseManagement'")
     service = api()
 
     result = run_module(case_info, {})
 
     assert result["failed"] is True
-    assert result["msg"] == "Unsupported FalconPy version: 1.5.4. Upgrade to 1.5.5 or higher."
+    assert result["msg"] == "Unsupported FalconPy version: 1.5.4. Upgrade to 1.6.5 or higher."
     assert service.calls == []
 
 

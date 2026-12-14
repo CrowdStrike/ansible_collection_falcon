@@ -8,7 +8,7 @@
 # requires-python = ">=3.12"
 # dependencies = [
 #     "ansible-core",
-#     "crowdstrike-falconpy>=1.6.3",
+#     "crowdstrike-falconpy>=1.6.5",
 #     "python-dotenv",
 # ]
 # ///
