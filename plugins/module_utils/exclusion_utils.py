@@ -31,8 +31,8 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     handle_return_errors,
 )
 
-# The search returns nothing, with no error, above 500. Also used as the
-# number of IDs in each get call.
+# The ML, sensor visibility and IOA searches return nothing, with no error,
+# above 500. The default page size, and number of IDs in each get call.
 MAX_LIMIT = 500
 
 SORT_CHOICES = [
@@ -65,11 +65,13 @@ class ExclusionApi(object):
     returns its method.
     wrap_body puts a write body in {"exclusions": [body]}. groups_key is the
     key of the host group IDs in the write body. groups_view returns the
-    groups of a predicted exclusion as the API returns them.
+    groups of a predicted exclusion as the API returns them. page_size is the
+    search limit and the number of IDs in each get call (the largest value
+    that the API takes).
     """
 
     def __init__(self, *, search, get, create, update, delete,  # pylint: disable=too-many-arguments
-                 wrap_body=False, groups_key="groups", groups_view=None):
+                 wrap_body=False, groups_key="groups", groups_view=None, page_size=MAX_LIMIT):
         self.search = search
         self.get = get
         self.create = create
@@ -78,6 +80,7 @@ class ExclusionApi(object):
         self.wrap_body = wrap_body
         self.groups_key = groups_key
         self.groups_view = groups_view or (lambda ids: [{"id": group_id} for group_id in ids])
+        self.page_size = page_size
 
     def body(self, item):
         """Return the write body that the API takes for one exclusion."""
@@ -380,20 +383,21 @@ class _Exclusions(object):
         if identity.all_pages:
             # A word match can return many exclusions, so read every page.
             ids, dummy = fetch_all_pages(
-                self.module, {"changed": False}, search, {"filter": identity.fql(value)}, MAX_LIMIT,
+                self.module, {"changed": False}, search, {"filter": identity.fql(value)}, self.api.page_size,
                 action=self.action, id_key=None, first_offset=None,
             )
             # An ID can come back on two pages when exclusions change during
             # the reads; one exclusion must not count as two.
             ids = list(dict.fromkeys(ids))
         else:
-            query_result = call_with_retries(search, filter=identity.fql(value), limit=MAX_LIMIT)
+            query_result = call_with_retries(search, filter=identity.fql(value), limit=self.api.page_size)
             self.check({"changed": False}, query_result, (200,))
             ids = query_result["body"].get("resources") or []
 
         matches = []
-        for start in range(0, len(ids), MAX_LIMIT):
-            chunk = ids[start:start + MAX_LIMIT]
+        page_size = self.api.page_size
+        for start in range(0, len(ids), page_size):
+            chunk = ids[start:start + page_size]
             get_result = call_with_retries(self.api.get(self.falcon), ids=chunk)
             # An exclusion deleted after the search gives 404 with its ID, and
             # the others in resources. Keep the others.
@@ -704,9 +708,10 @@ class _ExclusionsInfo(object):
     def get_by_ids(self, ids, result):
         """Get exclusions by ID into result, and fail when an ID does not exist."""
         errors = []
+        page_size = self.kind.api.page_size
 
-        for start in range(0, len(ids), MAX_LIMIT):
-            chunk = ids[start:start + MAX_LIMIT]
+        for start in range(0, len(ids), page_size):
+            chunk = ids[start:start + page_size]
             query_result = call_with_retries(self.kind.api.get(self.falcon), ids=chunk)
             body = query_result["body"]
             # A missing ID gives 404, and the exclusions that exist are in resources.
@@ -718,6 +723,10 @@ class _ExclusionsInfo(object):
                 continue
 
             self.fail_unexpected_status(query_result, result)
+
+        # Some get calls do not keep the order of the IDs, so put the objects
+        # back in the order of the request, also in a failed result.
+        result[self.key] = in_search_order(ids, result[self.key])
 
         # Some errors name the ID only in the message, so the missing IDs
         # are the requested IDs that no found exclusion has.
@@ -739,17 +748,17 @@ class _ExclusionsInfo(object):
         if self.module.params["sort"]:
             args["sort"] = self.module.params["sort"]
 
+        page_size = self.kind.api.page_size
         # A 429 or a 5xx on a page is retried first, then the module fails.
         ids, dummy = fetch_all_pages(
-            self.module, result, self.kind.api.search(self.falcon), args, MAX_LIMIT,
+            self.module, result, self.kind.api.search(self.falcon), args, page_size,
             action=self.action, id_key=None, first_offset=None,
         )
         # An ID can be on two pages when exclusions change between the reads.
         ids = list(dict.fromkeys(ids))
 
-        # The get call keeps the order of the IDs, so the sort of the search stays.
-        for start in range(0, len(ids), MAX_LIMIT):
-            chunk = ids[start:start + MAX_LIMIT]
+        for start in range(0, len(ids), page_size):
+            chunk = ids[start:start + page_size]
             query_result = call_with_retries(self.kind.api.get(self.falcon), ids=chunk)
             body = query_result["body"]
             # An exclusion deleted after the search gives 404 with its ID, and
@@ -758,7 +767,23 @@ class _ExclusionsInfo(object):
                 self.fail_unexpected_status(query_result, result)
             result[self.key].extend(body.get("resources") or [])
 
+        # Some get calls do not keep the order of the IDs, so put the objects
+        # back in the sort order of the search.
+        result[self.key] = in_search_order(ids, result[self.key])
         result[self.key] = self.kind.post_filter(self.module, result[self.key])
+
+
+def in_search_order(ids, items):
+    """Return items in the order of ids (compared in lower case).
+
+    ids is the search result or the requested IDs. Items whose ID is not in ids come after the others, in their order.
+    """
+    position = {str(object_id).lower(): index for index, object_id in enumerate(ids)}
+    last = len(position)
+    return sorted(
+        items,
+        key=lambda item: position.get(str(item.get("id") or "").lower(), last),
+    )
 
 
 def execute_info(module, label, plural, service_class, kind=None):
