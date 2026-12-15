@@ -80,6 +80,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 UNIT_DIR = Path(__file__).resolve().parent
@@ -3471,10 +3472,17 @@ def record_custom_ioc(rec, creds):
         found = resources(falcon.indicator_combined_v1(filter=cleanup_filter, limit=500))
         return [i["id"] for i in found if (i.get("source") or "").startswith(prefix)]
 
+    group2_name = prefix + "hg2"
+
     def group_ids():
-        # The name filter can match other names; delete only the exact group.
-        found = resources(groups.query_combined_host_groups(filter="name:'%s'" % group_name))
-        return [g["id"] for g in found if g.get("name") == group_name]
+        # The name filter can match other names; delete only the exact groups.
+        found = []
+        for name in (group_name, group2_name):
+            found += [
+                g["id"] for g in resources(groups.query_combined_host_groups(filter="name:'%s'" % name))
+                if g.get("name") == name
+            ]
+        return found
 
     def cleanup():
         if rec.dry_run:
@@ -3495,8 +3503,16 @@ def record_custom_ioc(rec, creds):
         cleanup()
         return
 
-    sha256 = hashlib.sha256(os.urandom(64)).hexdigest().upper()
-    md5 = hashlib.md5(os.urandom(64)).hexdigest().upper()  # nosec B324 - a random test IOC value
+    def random_hash(algorithm, first):
+        # Keep the place of the hash in the value.asc sort of the recorded pages,
+        # so that the fake IDs of the sort and page cases stay the same.
+        while True:
+            value = hashlib.new(algorithm, os.urandom(64)).hexdigest()  # nosec B324 - a random test IOC value
+            if value[0] in first:
+                return value.upper()
+
+    sha256 = random_hash("sha256", "bcdef")
+    md5 = random_hash("md5", "3456789")
     specs = [
         ("domain", prefix + "a.example", "detect", "informational", ["linux"]),
         ("domain", prefix + "B.test", "no_action", None, ["windows"]),
@@ -3571,8 +3587,96 @@ def record_custom_ioc(rec, creds):
             falcon.indicator_delete_v1(ids=[deleted_id], comment="Fixture deleted case")
         by_ids("ids_deleted", [deleted_id])
         del md5_id, v6_id
+
+        record_custom_ioc_crud(rec, (falcon, groups), group_id, combined)
     finally:
         cleanup()
+
+
+def record_custom_ioc_crud(rec, clients, group_id, combined):
+    """Record the calls of custom_ioc: create, find, update and delete.
+
+    The IOCs use detect or no_action, and apply to the empty fixture host
+    groups. The one global IOC uses no_action, and the cleanup deletes it.
+    The bodies are the bodies that the module sends.
+    """
+    falcon, groups = clients
+    prefix = "%s-ioc-" % PREFIX
+    group2_name = prefix + "hg2"
+    comment = "Managed by the crowdstrike.falcon.custom_ioc module"
+    marker = "%s%d-src" % (prefix, int(time.time()))
+    group_value = prefix + "crud.example"
+    global_value = prefix + "global.test"
+    missing_id = "f" * 64
+
+    def write(case, method, **indicator):
+        return rec.call(
+            case, method, getattr(falcon, method),
+            body={"comment": comment, "indicators": [indicator]},
+        )
+
+    def find(case, flt):
+        response = combined(case, filter=flt, limit=500)
+        after = ((response.get("body") or {}).get("meta") or {}).get("pagination", {}).get("after")
+        if after or rec.dry_run:
+            # The module reads the next page when a page has an after token.
+            combined(case + "_end", filter=flt, limit=500, after=after or "x")
+        return response
+
+    def first_id(response, fallback):
+        found = resources(response)
+        return found[0]["id"] if found and isinstance(found[0], dict) else fallback
+
+    group2_id = "2" * 32
+    if not rec.dry_run:
+        group2_id = resources(groups.create_host_groups(name=group2_name, group_type="static"))[0]["id"]
+
+    created = write(
+        "crud_create_group", "indicator_create_v1",
+        type="domain", value=group_value, action="detect", source=marker,
+        description="Fixture IOC", severity="low", platforms=["linux"], host_groups=[group_id],
+    )
+    ioc_id = first_id(created, "%064d" % 8)
+    find("crud_find_found", "type:'domain'+value:'%s'" % group_value)
+    find("crud_find_id", "id:['%s']" % ioc_id)
+
+    created = write(
+        "crud_create_global", "indicator_create_v1",
+        type="domain", value=global_value, action="no_action", source=marker,
+        platforms=["windows"], applied_globally=True,
+    )
+    global_id = first_id(created, "%064d" % 9)
+    find("crud_find_global", "type:'domain'+value:'%s'" % global_value)
+
+    write(
+        "crud_create_refused", "indicator_create_v1",
+        type="domain", value=prefix + "refused.example", action="detect", source=marker,
+        platforms=["linux"], host_groups=[group_id],
+    )
+
+    write("crud_update_description", "indicator_update_v1", id=ioc_id, description="Fixture IOC changed")
+    write("crud_update_severity", "indicator_update_v1", id=ioc_id, action="no_action", severity="high")
+    write("crud_update_platforms", "indicator_update_v1", id=ioc_id, platforms=["linux", "mac"])
+    write("crud_update_tags", "indicator_update_v1", id=ioc_id, tags=["fixture-a", "fixture-b"])
+    write("crud_update_tags_clear", "indicator_update_v1", id=ioc_id, tags=[])
+    write("crud_update_expiration_set", "indicator_update_v1", id=ioc_id, expiration="2027-06-01T00:00:00.500Z")
+    find("crud_find_expiring", "type:'domain'+value:'%s'" % group_value)
+    write("crud_update_expiration_clear", "indicator_update_v1", id=ioc_id, expiration="0001-01-01T00:00:00Z")
+    write("crud_update_groups", "indicator_update_v1", id=ioc_id, host_groups=[group_id, group2_id])
+    # The global IOC leaves global and comes back, so only one IOC is ever global.
+    write(
+        "crud_from_global", "indicator_update_v1",
+        id=global_id, applied_globally=False, host_groups=[group_id],
+    )
+    write("crud_to_global", "indicator_update_v1", id=global_id, applied_globally=True)
+
+    find("crud_find_missing", "type:'domain'+value:'%s'" % (prefix + "none.example"))
+    find("crud_find_id_missing", "id:['%s']" % missing_id)
+
+    rec.call("crud_delete", "indicator_delete_v1", falcon.indicator_delete_v1, ids=[ioc_id], comment=comment)
+    rec.call(
+        "crud_delete_missing", "indicator_delete_v1", falcon.indicator_delete_v1, ids=[missing_id], comment=comment
+    )
 
 
 SCENARIOS = {
