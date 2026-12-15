@@ -114,6 +114,8 @@ extends_documentation_fragment:
   - crowdstrike.falcon.attributes.read_only
 
 seealso:
+  - module: crowdstrike.falcon.custom_ioc
+    description: Create, update and delete custom IOCs.
   - module: crowdstrike.falcon.host_group_info
     description: Get information about the host groups that custom IOCs apply to.
   - name: IOC API reference
