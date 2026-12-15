@@ -76,3 +76,26 @@ def test_fixture_has_no_tenant_data(path):
     assert opaque == []
     assert client_ids == []
     assert "trace_id" not in text
+
+
+def object_ids(data):
+    if isinstance(data, dict):
+        for key, value in data.items():
+            if key == "id" and isinstance(value, str):
+                yield value
+            else:
+                yield from object_ids(value)
+    elif isinstance(data, list):
+        for value in data:
+            yield from object_ids(value)
+
+
+@pytest.mark.parametrize("path", [p for p in fixture_files() if p.startswith("custom_ioc" + os.sep)])
+def test_custom_ioc_ids_are_fake(path):
+    # IOC IDs are 64 hex, which SHA256_RE lets through; the recorder fakes them as digits.
+    with open(os.path.join(FIXTURES_DIR, path)) as f:
+        data = json.load(f)
+
+    real = [v for v in object_ids(data) if SHA256_RE.fullmatch(v) and not v.isdigit()]
+
+    assert real == []

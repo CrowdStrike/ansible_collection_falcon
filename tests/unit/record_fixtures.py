@@ -96,6 +96,10 @@ PREFIX = "ansible-unit-fixture"
 CASE_PREFIX = "ansible-dev-case-"
 
 HEX32_RE = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{32}(?![0-9a-fA-F])")
+# A custom IOC ID. Only the services in HEX64_ID_SERVICES fake it, because
+# other services return public 64-hex values (sensor installer sha256 hashes).
+HEX64_RE = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{64}(?![0-9a-fA-F])")
+HEX64_ID_SERVICES = {"custom_ioc"}
 UUID_RE = re.compile(
     r"(?<![0-9a-fA-F-])[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
     r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?![0-9a-fA-F])"
@@ -161,10 +165,13 @@ class Sanitizer:
     example) stay correct.
     """
 
-    def __init__(self):
+    def __init__(self, hex64_ids=False):
+        # hex64_ids: fake the 64-hex values of "id" keys, and the same values
+        # anywhere else. Other 64-hex values (IOC sha256 values) stay.
+        self.hex64_ids = hex64_ids
         self.maps = {
             "hex": {}, "uuid": {}, "email": {}, "host": {}, "ip": {}, "mac": {}, "tag": {},
-            "asset": {}, "opaque": {},
+            "asset": {}, "opaque": {}, "hex64": {},
         }
 
     def _fake(self, kind, value, make):
@@ -175,6 +182,10 @@ class Sanitizer:
         return table[key]
 
     def _string(self, value):
+        if self.maps["hex64"]:
+            value = HEX64_RE.sub(
+                lambda m: self.maps["hex64"].get(m.group(0).lower(), m.group(0)), value
+            )
         value = HEX32_RE.sub(
             lambda m: m.group(0)
             if is_fake_hex32(m.group(0))
@@ -215,6 +226,8 @@ class Sanitizer:
     def _by_key(self, key, value):
         """Sanitize a string value with rules that depend on its key."""
         key = key.lower()
+        if self.hex64_ids and key == "id" and HEX64_RE.fullmatch(value) and not value.isdigit():
+            return self._fake("hex64", value, lambda n: "%064d" % n)
         if key in TOKEN_KEYS:
             return "REDACTED" if value else value
         if key in OPAQUE_KEYS and value:
@@ -3411,6 +3424,157 @@ def record_precedence(rec, creds):
         cleanup()
 
 
+def record_custom_ioc(rec, creds):
+    """Record the IOC calls of custom_ioc_info.
+
+    The IOCs apply only to one static host group with no hosts, and use
+    reserved test values (example domains, documentation IP ranges, random
+    hashes). Every search uses the kwargs of the module: filter and sort only
+    when set, limit=500, and after from the second page on. The responses keep
+    only the fixture IOCs, so no other IOC of the tenant is written.
+    """
+    import hashlib
+
+    from falconpy import IOC, HostGroup
+
+    falcon = IOC(**creds)
+    groups = HostGroup(**creds)
+    prefix = "%s-ioc-" % PREFIX
+    marker = prefix + "src"
+    group_name = prefix + "hg"
+    cleanup_filter = "source:*'%s*'" % prefix
+    missing_id = "f" * 64
+
+    def own(response):
+        # A search without a source filter also returns the other IOCs of the tenant.
+        body = response.get("body") or {}
+        if isinstance(body.get("resources"), list):
+            body["resources"] = [
+                item for item in body["resources"]
+                if not isinstance(item, dict) or (item.get("source") or "").startswith(prefix)
+            ]
+        return response
+
+    def combined(case, **kwargs):
+        if rec.dry_run:
+            return rec.call(case, "indicator_combined_v1", falcon.indicator_combined_v1, **kwargs)
+        return rec.call(
+            case, "indicator_combined_v1",
+            lambda **kw: own(falcon.indicator_combined_v1(**kw)), **kwargs
+        )
+
+    def by_ids(case, ids):
+        quoted = ",".join("'%s'" % i for i in ids)
+        return combined(case, filter="id:[%s]" % quoted, limit=500)
+
+    def fixture_ids():
+        found = resources(falcon.indicator_combined_v1(filter=cleanup_filter, limit=500))
+        return [i["id"] for i in found if (i.get("source") or "").startswith(prefix)]
+
+    def group_ids():
+        # The name filter can match other names; delete only the exact group.
+        found = resources(groups.query_combined_host_groups(filter="name:'%s'" % group_name))
+        return [g["id"] for g in found if g.get("name") == group_name]
+
+    def cleanup():
+        if rec.dry_run:
+            return
+        ids = fixture_ids()
+        if ids:
+            falcon.indicator_delete_v1(ids=ids, comment="Fixture cleanup")
+        left = fixture_ids()
+        if left:
+            sys.stderr.write("warning: %d custom IOC fixture(s) were not deleted\n" % len(left))
+        found = group_ids()
+        if found:
+            groups.delete_host_groups(ids=found)
+        if group_ids():
+            sys.stderr.write("warning: the custom IOC fixture host group was not deleted\n")
+
+    if rec.cleanup_only:
+        cleanup()
+        return
+
+    sha256 = hashlib.sha256(os.urandom(64)).hexdigest().upper()
+    md5 = hashlib.md5(os.urandom(64)).hexdigest().upper()  # nosec B324 - a random test IOC value
+    specs = [
+        ("domain", prefix + "a.example", "detect", "informational", ["linux"]),
+        ("domain", prefix + "B.test", "no_action", None, ["windows"]),
+        ("ipv4", "198.51.100.21", "no_action", None, ["linux"]),
+        ("ipv4", "203.0.113.21", "no_action", None, ["linux"]),
+        ("ipv6", "2001:DB8:0:0::21", "no_action", None, ["linux"]),
+        ("sha256", sha256, "detect", "low", ["windows"]),
+        ("md5", md5, "detect", "low", ["windows"]),
+    ]
+
+    cleanup()
+    try:
+        group_id = "1" * 32
+        if not rec.dry_run:
+            group_id = resources(groups.create_host_groups(name=group_name, group_type="static"))[0]["id"]
+        ids = []
+        for ioc_type, value, action, severity, platforms in specs:
+            if rec.dry_run:
+                ids.append("%064d" % (len(ids) + 1))
+                continue
+            indicator = {
+                "type": ioc_type,
+                "value": value,
+                "action": action,
+                "platforms": platforms,
+                "host_groups": [group_id],
+                "applied_globally": False,
+                "source": marker,
+                "description": "%s fixture IOC" % prefix,
+            }
+            if severity:
+                indicator["severity"] = severity
+            created = falcon.indicator_create_v1(body={"comment": "Fixture IOC", "indicators": [indicator]})
+            item = resources(created)[0]
+            if ioc_type == "md5":
+                # The stored form of an md5 value, before the Sanitizer fakes it.
+                print("md5 sent %s stored %s" % (value, item.get("value")))
+            ids.append(item["id"])
+        a_id, b_id, v4_id, deleted_id, v6_id, sha_id, md5_id = ids
+
+        by_ids("ids_one", [a_id])
+        by_ids("ids_several", [sha_id, a_id, v4_id])
+        by_ids("ids_missing", [missing_id])
+        by_ids("ids_mixed", [a_id, missing_id])
+        by_ids("ids_chunk1", [a_id, b_id])
+        by_ids("ids_chunk2", [v4_id])
+
+        combined("all", limit=500)
+        combined("empty", filter="source:'%snone'" % prefix, limit=500)
+        combined("sha256", filter="type:'sha256'+value:'%s'" % sha256.lower(), limit=500)
+        combined("ipv6", filter="type:'ipv6'+value:'2001:db8::21'", limit=500)
+        combined("value_only", filter="value:'%sa.example'" % prefix, limit=500)
+        combined(
+            "filter_join",
+            filter="type:'domain'+value:'%sa.example'+(action:'detect')" % prefix, limit=500,
+        )
+        combined("sort", filter="source:'%s'" % marker, sort="value.asc", limit=500)
+        # Small pages: the test patches PAGE_SIZE to 2.
+        after = None
+        for page in range(1, 6):
+            kwargs = {"filter": "source:'%s'" % marker, "sort": "value.asc", "limit": 2}
+            if after:
+                kwargs["after"] = after
+            response = combined("page%d" % page, **kwargs)
+            after = ((response.get("body") or {}).get("meta") or {}).get("pagination", {}).get("after")
+            if rec.dry_run or not resources(response) or not after:
+                break
+        combined("bad_filter", filter="value:'x", limit=500)
+
+        # A deleted IOC: the id filter hides it.
+        if not rec.dry_run:
+            falcon.indicator_delete_v1(ids=[deleted_id], comment="Fixture deleted case")
+        by_ids("ids_deleted", [deleted_id])
+        del md5_id, v6_id
+    finally:
+        cleanup()
+
+
 SCENARIOS = {
     "alert_write": record_alert_write,
     "alerts": record_alerts,
@@ -3436,6 +3600,7 @@ SCENARIOS = {
     "sensor_visibility_exclusion": record_sensor_visibility_exclusion,
     "ioa_exclusion": record_ioa_exclusion,
     "certificate_exclusion": record_certificate_exclusion,
+    "custom_ioc": record_custom_ioc,
 }
 
 
@@ -3474,7 +3639,7 @@ def parse_only(names, services):
     if unselected:
         raise ValueError("--only names no case of: %s" % ", ".join(unselected))
     for service, cases in sorted(selected.items()):
-        rec = Recorder(service, Sanitizer(), dry_run=True)
+        rec = Recorder(service, Sanitizer(hex64_ids=service in HEX64_ID_SERVICES), dry_run=True)
         with contextlib.redirect_stdout(io.StringIO()):
             SCENARIOS[service](rec, {})
         unknown = sorted(cases - set(rec.cases))
@@ -3610,7 +3775,9 @@ def main():
         print("Recording %s" % service)
         # Each service gets its own Sanitizer, so its fake IDs do not depend
         # on the other services that are recorded in the same run.
-        rec = Recorder(service, Sanitizer(), args.dry_run, args.wait, args.cleanup)
+        rec = Recorder(
+            service, Sanitizer(hex64_ids=service in HEX64_ID_SERVICES), args.dry_run, args.wait, args.cleanup
+        )
         rec.rtr_device_id = args.rtr_device_id
         SCENARIOS[service](rec, creds)
         recorders.append(rec)

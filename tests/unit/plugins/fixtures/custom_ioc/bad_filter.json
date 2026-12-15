@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "check fql filter"
+      }
+    ],
+    "meta": {
+      "query_time": 0.000342542
+    },
+    "resources": []
+  },
+  "method": "indicator_combined_v1",
+  "status_code": 400
+}
