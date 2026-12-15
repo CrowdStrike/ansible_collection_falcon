@@ -241,11 +241,12 @@ import traceback
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     check_falconpy_version,
-    escape_fql_value,
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.exclusion_utils import (
     ExclusionApi,
     ExclusionInfoKind,
+    exact_filter,
+    exact_matches,
     execute_info,
     info_argspec,
 )
@@ -303,31 +304,6 @@ def validate(module):
         module.fail_json(msg="Parameter 'name' must not be empty")
 
 
-def build_filter(module):
-    """Build the FQL filter from the name and filter options."""
-    name = module.params["name"]
-    user_filter = module.params["filter"]
-
-    if name is None:
-        return user_filter
-
-    name_filter = f"name:'{escape_fql_value(name)}'"
-    if user_filter:
-        # The parentheses keep a "," (OR) in the user filter under the "+" (AND).
-        return f"{name_filter}+({user_filter})"
-
-    return name_filter
-
-
-def exact_names(module, items):
-    """Return the items whose name is exactly the name option."""
-    name = module.params["name"]
-    if name is None:
-        return items
-    # The name filter is exact already; keep only exact names as a guard.
-    return [item for item in items if item.get("name") == name]
-
-
 INFO_KIND = ExclusionInfoKind(
     options=CERTIFICATE_EXCLUSION_INFO_ARGS,
     mutually_exclusive=[
@@ -336,8 +312,9 @@ INFO_KIND = ExclusionInfoKind(
         ("ids", "sort"),
     ],
     validate=validate,
-    make_filter=build_filter,
-    post_filter=exact_names,
+    # The name filter is exact and case-sensitive; the API keeps spaces in a name.
+    make_filter=exact_filter("name"),
+    post_filter=exact_matches("name"),
     api=CERTIFICATE_API,
 )
 
