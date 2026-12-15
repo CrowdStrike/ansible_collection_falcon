@@ -1,0 +1,728 @@
+---
+# Integration tests for the custom_ioc module
+#
+# Requirements:
+#   FALCON_CLIENT_ID     - API client ID
+#   FALCON_CLIENT_SECRET - API client secret
+#   FALCON_CLOUD         - Falcon cloud region (optional, defaults to us-1)
+#
+# API scopes: IOC Management [READ, WRITE], Host Groups [READ, WRITE]
+#
+# The test creates two static host groups with no hosts (<prefix>-hg1 and
+# <prefix>-hg2) and custom IOCs on them. The IOC values are only domains under
+# the .example and .test names, and addresses of the documentation ranges
+# (192.0.2.0/24, 2001:db8::/32). The actions are only detect and no_action.
+# It creates, updates and deletes the IOCs, runs the module examples, check
+# mode, diff mode and a second run of each change. Each change is read back
+# with custom_ioc_info. It does not change any other IOC or host group.
+#
+# Global IOCs apply to every host of the tenant. Only one part of the test
+# makes a global IOC: one no_action IOC, created and deleted in its own block
+# with its own cleanup.
+#
+# Cleanup: every IOC has the source <prefix>-src. The always section searches
+# with filter "source:*'<prefix>*'", which matches sources that start with the
+# prefix, keeps only the sources that start with the prefix, and deletes each
+# IOC by ID. The API refuses to delete a host group that an IOC uses (409), so
+# the IOCs are deleted first. The host groups are found with filter
+# "name:*'<prefix>*'", as in the host_group target, and deleted by ID.
+
+- name: Gather minimal facts for timestamp
+  ansible.builtin.setup:
+    gather_subset:
+      - date_time
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: Set the test prefix
+  ansible.builtin.set_fact:
+    ioc_prefix: "ansible-int-ioc-{{ ansible_facts.date_time.iso8601_basic_short | lower }}"
+    ioc_missing_id: "{{ 'f' * 64 }}"
+    ioc_expiration: "2027-06-01T00:00:00Z"
+    ioc_global_value: "192.0.2.10"
+    ioc_ipv6_value: "2001:db8::10"
+
+- name: Set the test names and values
+  ansible.builtin.set_fact:
+    ioc_source: "{{ ioc_prefix }}-src"
+    ioc_hg1_name: "{{ ioc_prefix }}-hg1"
+    ioc_hg2_name: "{{ ioc_prefix }}-hg2"
+    ioc_domain: "{{ ioc_prefix }}-main.example"
+    ioc_refused_domain: "{{ ioc_prefix }}-refused.test"
+    ioc_tag_a: "{{ ioc_prefix }}-a"
+    ioc_tag_b: "{{ ioc_prefix }}-b"
+
+- name: Run the custom_ioc lifecycle
+  block:
+    # ---- Host group ----
+    - name: "HOST GROUPS | Create the first static host group"
+      crowdstrike.falcon.host_group:
+        name: "{{ ioc_hg1_name }}"
+        description: "Ansible integration test"
+      register: ioc_hg1
+
+    - name: "HOST GROUPS | Save the first host group ID"
+      ansible.builtin.set_fact:
+        ioc_hg1_id: "{{ ioc_hg1.host_group.id | lower }}"
+
+    # ---- Create ----
+    # The example values are replaced with the values of this run.
+    - name: "CREATE | Create the IOC in check mode"
+      crowdstrike.falcon.custom_ioc:
+        type: domain
+        value: "{{ ioc_domain }}"
+        action: detect
+        severity: high
+        platforms:
+          - windows
+          - linux
+        host_groups:
+          - "{{ ioc_hg1_id }}"
+        description: "{{ ioc_prefix }} known bad domain"
+        source: "{{ ioc_source }}"
+        tags:
+          - "{{ ioc_tag_a }}"
+      check_mode: true
+      diff: true
+      register: ioc_check_create
+
+    - name: "CREATE | Search for the IOC after the check mode create"
+      crowdstrike.falcon.custom_ioc_info:
+        type: domain
+        value: "{{ ioc_domain }}"
+      register: ioc_check_create_info
+
+    - name: "CREATE | Verify that the check mode create made nothing"
+      ansible.builtin.assert:
+        that:
+          - ioc_check_create is changed
+          - ioc_check_create.custom_ioc.value == ioc_domain
+          - ioc_check_create.diff.before == {}
+          - ioc_check_create.diff.after.value == ioc_domain
+          - ioc_check_create_info.custom_iocs | length == 0
+        fail_msg: "The check mode create made an IOC or did not predict the change"
+
+    - name: "EXAMPLE | Detect a domain on the hosts of a host group"
+      crowdstrike.falcon.custom_ioc:
+        type: domain
+        value: "{{ ioc_domain }}"
+        action: detect
+        severity: high
+        platforms:
+          - windows
+          - linux
+        host_groups:
+          - "{{ ioc_hg1_id }}"
+        description: "{{ ioc_prefix }} known bad domain"
+        source: "{{ ioc_source }}"
+        tags:
+          - "{{ ioc_tag_a }}"
+      diff: true
+      register: ioc_create
+
+    - name: "CREATE | Save the IOC ID"
+      ansible.builtin.set_fact:
+        ioc_id: "{{ ioc_create.custom_ioc.id }}"
+
+    - name: "CREATE | Find the IOCs of this run with the cleanup filter"
+      crowdstrike.falcon.custom_ioc_info:
+        filter: "source:*'{{ ioc_prefix }}*'"
+      register: ioc_create_search
+
+    - name: "CREATE | Verify the create, its diff and the cleanup filter"
+      ansible.builtin.assert:
+        that:
+          - ioc_create is changed
+          - ioc_create.custom_ioc.value == ioc_domain
+          - ioc_create.custom_ioc.action == 'detect'
+          - ioc_create.custom_ioc.severity == 'high'
+          - ioc_create.custom_ioc.applied_globally is false
+          - ioc_create.custom_ioc.host_groups | map('lower') | list == [ioc_hg1_id]
+          - ioc_create.diff.before == {}
+          - ioc_create.diff.after.value == ioc_domain
+          - ioc_create.diff.after.severity == 'high'
+          - ioc_create_search.custom_iocs | map(attribute='id') | list == [ioc_id]
+        fail_msg: "The create did not apply, or the cleanup filter did not find the IOC"
+
+    - name: "CREATE | Create the IOC again"
+      crowdstrike.falcon.custom_ioc:
+        type: domain
+        value: "{{ ioc_domain }}"
+        action: detect
+        severity: high
+        platforms:
+          - linux
+          - windows
+        host_groups:
+          - "{{ ioc_hg1_id | upper }}"
+        description: "{{ ioc_prefix }} known bad domain"
+        source: "{{ ioc_source }}"
+        tags:
+          - "{{ ioc_tag_a }}"
+      register: ioc_create_again
+
+    - name: "CREATE | Verify that the second create changed nothing"
+      ansible.builtin.assert:
+        that:
+          - ioc_create_again is not changed
+          - ioc_create_again.custom_ioc.id == ioc_id
+        fail_msg: "The second create was not idempotent"
+
+    # ---- Severity and expiration ----
+    - name: "EXAMPLE | Change the severity and set an expiration"
+      crowdstrike.falcon.custom_ioc:
+        type: domain
+        value: "{{ ioc_domain }}"
+        severity: medium
+        expiration: "{{ ioc_expiration }}"
+      register: ioc_expire
+
+    - name: "EXPIRATION | Read the IOC after the expiration change"
+      crowdstrike.falcon.custom_ioc_info:
+        ids:
+          - "{{ ioc_id }}"
+      register: ioc_expire_info
+
+    - name: "EXPIRATION | Verify the severity and the expiration"
+      ansible.builtin.assert:
+        that:
+          - ioc_expire is changed
+          - ioc_expire_info.custom_iocs[0].severity == 'medium'
+          - ioc_expire_info.custom_iocs[0].expiration is match('^2027-06-01T00:00:00')
+          - ioc_expire_info.custom_iocs[0].action == 'detect'
+        fail_msg: "The severity or the expiration did not apply"
+
+    - name: "EXPIRATION | Set the same severity and expiration again"
+      crowdstrike.falcon.custom_ioc:
+        type: domain
+        value: "{{ ioc_domain }}"
+        severity: medium
+        expiration: "{{ ioc_expiration }}"
+      register: ioc_expire_again
+
+    - name: "EXPIRATION | Clear the expiration"
+      crowdstrike.falcon.custom_ioc:
+        type: domain
+        value: "{{ ioc_domain }}"
+        expiration: ""
+      register: ioc_unexpire
+
+    - name: "EXPIRATION | Read the IOC after the expiration clear"
+      crowdstrike.falcon.custom_ioc_info:
+        ids:
+          - "{{ ioc_id }}"
+      register: ioc_unexpire_info
+
+    - name: "EXPIRATION | Clear the expiration again"
+      crowdstrike.falcon.custom_ioc:
+        type: domain
+        value: "{{ ioc_domain }}"
+        expiration: ""
+      register: ioc_unexpire_again
+
+    - name: "EXPIRATION | Verify the clear and the idempotence"
+      ansible.builtin.assert:
+        that:
+          - ioc_expire_again is not changed
+          - ioc_unexpire is changed
+          - not (ioc_unexpire_info.custom_iocs[0].expiration | default(''))
+          - ioc_unexpire_info.custom_iocs[0].severity == 'medium'
+          - ioc_unexpire_again is not changed
+        fail_msg: "The expiration clear did not apply or was not idempotent"
+
+    # ---- Check mode update ----
+    - name: "CHECK | Change the severity in check mode"
+      crowdstrike.falcon.custom_ioc:
+        type: domain
+        value: "{{ ioc_domain }}"
+        severity: critical
+      check_mode: true
+      register: ioc_check_update
+
+    - name: "CHECK | Read the IOC after the check mode update"
+      crowdstrike.falcon.custom_ioc_info:
+        ids:
+          - "{{ ioc_id }}"
+      register: ioc_check_update_info
+
+    - name: "CHECK | Verify that the check mode update changed nothing"
+      ansible.builtin.assert:
+        that:
+          - ioc_check_update is changed
+          - ioc_check_update.custom_ioc.severity == 'critical'
+          - ioc_check_update_info.custom_iocs[0].severity == 'medium'
+        fail_msg: "The check mode update changed the IOC or did not predict the change"
+
+    # ---- Description ----
+    - name: "DESCRIPTION | Change the description by type and value"
+      crowdstrike.falcon.custom_ioc:
+        type: domain
+        value: "{{ ioc_domain }}"
+        description: "{{ ioc_prefix }} changed description"
+      register: ioc_desc
+
+    - name: "DESCRIPTION | Change the description by ID"
+      crowdstrike.falcon.custom_ioc:
+        id: "{{ ioc_id }}"
+        description: "{{ ioc_prefix }} changed by ID"
+      register: ioc_desc_id
+
+    - name: "DESCRIPTION | Change the description by ID again"
+      crowdstrike.falcon.custom_ioc:
+        id: "{{ ioc_id }}"
+        description: "{{ ioc_prefix }} changed by ID"
+      register: ioc_desc_id_again
+
+    - name: "DESCRIPTION | Read the IOC after the description changes"
+      crowdstrike.falcon.custom_ioc_info:
+        ids:
+          - "{{ ioc_id }}"
+      register: ioc_desc_info
+
+    - name: "DESCRIPTION | Verify the description changes"
+      ansible.builtin.assert:
+        that:
+          - ioc_desc is changed
+          - ioc_desc.custom_ioc.description == ioc_prefix ~ ' changed description'
+          - ioc_desc_id is changed
+          - ioc_desc_id_again is not changed
+          - ioc_desc_info.custom_iocs[0].description == ioc_prefix ~ ' changed by ID'
+        fail_msg: "The description change did not apply or was not idempotent"
+
+    # ---- Action and severity ----
+    - name: "ACTION | Change the action and the severity"
+      crowdstrike.falcon.custom_ioc:
+        type: domain
+        value: "{{ ioc_domain }}"
+        action: no_action
+        severity: low
+      register: ioc_action
+
+    - name: "ACTION | Change the action and the severity again"
+      crowdstrike.falcon.custom_ioc:
+        type: domain
+        value: "{{ ioc_domain }}"
+        action: no_action
+        severity: low
+      register: ioc_action_again
+
+    - name: "ACTION | Read the IOC after the action change"
+      crowdstrike.falcon.custom_ioc_info:
+        ids:
+          - "{{ ioc_id }}"
+      register: ioc_action_info
+
+    - name: "ACTION | Verify the action change"
+      ansible.builtin.assert:
+        that:
+          - ioc_action is changed
+          - ioc_action_again is not changed
+          - ioc_action_info.custom_iocs[0].action == 'no_action'
+          - ioc_action_info.custom_iocs[0].severity == 'low'
+        fail_msg: "The action change did not apply or was not idempotent"
+
+    # ---- Platforms and tags ----
+    - name: "PLATFORMS | Change the platforms and the tags"
+      crowdstrike.falcon.custom_ioc:
+        type: domain
+        value: "{{ ioc_domain }}"
+        platforms:
+          - linux
+          - mac
+        tags:
+          - "{{ ioc_tag_b }}"
+          - "{{ ioc_tag_a }}"
+      register: ioc_platforms
+
+    - name: "PLATFORMS | Change the platforms and the tags again in another order"
+      crowdstrike.falcon.custom_ioc:
+        type: domain
+        value: "{{ ioc_domain }}"
+        platforms:
+          - mac
+          - linux
+        tags:
+          - "{{ ioc_tag_a }}"
+          - "{{ ioc_tag_b }}"
+      register: ioc_platforms_again
+
+    - name: "PLATFORMS | Read the IOC after the platform change"
+      crowdstrike.falcon.custom_ioc_info:
+        ids:
+          - "{{ ioc_id }}"
+      register: ioc_platforms_info
+
+    - name: "PLATFORMS | Verify the platforms and the tags"
+      ansible.builtin.assert:
+        that:
+          - ioc_platforms is changed
+          - ioc_platforms_again is not changed
+          - ioc_platforms_info.custom_iocs[0].platforms | sort == ['linux', 'mac']
+          - ioc_platforms_info.custom_iocs[0].tags | sort == [ioc_tag_a, ioc_tag_b] | sort
+        fail_msg: "The platform or tag change did not apply or was not idempotent"
+
+    # ---- Host groups ----
+    - name: "HOST GROUPS | Create the second static host group"
+      crowdstrike.falcon.host_group:
+        name: "{{ ioc_hg2_name }}"
+        description: "Ansible integration test"
+      register: ioc_hg2
+
+    - name: "HOST GROUPS | Save the second host group ID"
+      ansible.builtin.set_fact:
+        ioc_hg2_id: "{{ ioc_hg2.host_group.id | lower }}"
+
+    - name: "HOST GROUPS | Add the second host group"
+      crowdstrike.falcon.custom_ioc:
+        type: domain
+        value: "{{ ioc_domain }}"
+        host_groups:
+          - "{{ ioc_hg2_id }}"
+      register: ioc_add_group
+
+    - name: "HOST GROUPS | Add the second host group again"
+      crowdstrike.falcon.custom_ioc:
+        type: domain
+        value: "{{ ioc_domain }}"
+        host_groups:
+          - "{{ ioc_hg2_id }}"
+      register: ioc_add_group_again
+
+    - name: "HOST GROUPS | Read the IOC after the group add"
+      crowdstrike.falcon.custom_ioc_info:
+        ids:
+          - "{{ ioc_id }}"
+      register: ioc_add_group_info
+
+    - name: "HOST GROUPS | Verify that the IOC has both host groups"
+      ansible.builtin.assert:
+        that:
+          - ioc_add_group is changed
+          - ioc_add_group_again is not changed
+          - ioc_add_group_info.custom_iocs[0].host_groups | map('lower') | sort == [ioc_hg1_id, ioc_hg2_id] | sort
+        fail_msg: "The group add did not keep both groups or was not idempotent"
+
+    - name: "HOST GROUPS | Keep only the first host group"
+      crowdstrike.falcon.custom_ioc:
+        type: domain
+        value: "{{ ioc_domain }}"
+        host_groups:
+          - "{{ ioc_hg1_id }}"
+        purge_host_groups: true
+      register: ioc_purge
+
+    - name: "HOST GROUPS | Keep only the first host group again"
+      crowdstrike.falcon.custom_ioc:
+        type: domain
+        value: "{{ ioc_domain }}"
+        host_groups:
+          - "{{ ioc_hg1_id }}"
+        purge_host_groups: true
+      register: ioc_purge_again
+
+    - name: "HOST GROUPS | Read the IOC after the purge"
+      crowdstrike.falcon.custom_ioc_info:
+        ids:
+          - "{{ ioc_id }}"
+      register: ioc_purge_info
+
+    - name: "HOST GROUPS | Verify that the IOC has only the first host group"
+      ansible.builtin.assert:
+        that:
+          - ioc_purge is changed
+          - ioc_purge_again is not changed
+          - ioc_purge_info.custom_iocs[0].host_groups | map('lower') | list == [ioc_hg1_id]
+        fail_msg: "The purge did not keep only the first group or was not idempotent"
+
+    # No IOC uses the second group now, so the API lets the test delete it.
+    - name: "HOST GROUPS | Delete the second host group"
+      crowdstrike.falcon.host_group:
+        group_id: "{{ ioc_hg2_id }}"
+        state: absent
+      register: ioc_hg2_delete
+
+    - name: "HOST GROUPS | Verify that the second host group is deleted"
+      ansible.builtin.assert:
+        that:
+          - ioc_hg2_delete is changed
+        fail_msg: "The second host group was not deleted"
+
+    # ---- Global ----
+    - name: Run the global IOC tests
+      block:
+        - name: "EXAMPLE | Watch an IPv4 address on all hosts with no action"
+          crowdstrike.falcon.custom_ioc:
+            type: ipv4
+            value: "{{ ioc_global_value }}"
+            action: no_action
+            platforms:
+              - linux
+            apply_globally: true
+            description: "{{ ioc_prefix }} global"
+            source: "{{ ioc_source }}"
+          register: ioc_global
+
+        - name: "GLOBAL | Read the global IOC"
+          crowdstrike.falcon.custom_ioc_info:
+            ids:
+              - "{{ ioc_global.custom_ioc.id }}"
+          register: ioc_global_info
+
+        - name: "GLOBAL | Create the global IOC again"
+          crowdstrike.falcon.custom_ioc:
+            type: ipv4
+            value: "{{ ioc_global_value }}"
+            action: no_action
+            platforms:
+              - linux
+            apply_globally: true
+            description: "{{ ioc_prefix }} global"
+            source: "{{ ioc_source }}"
+          register: ioc_global_again
+
+        - name: "GLOBAL | Verify the global IOC"
+          ansible.builtin.assert:
+            that:
+              - ioc_global is changed
+              - ioc_global_again is not changed
+              - ioc_global_info.custom_iocs[0].applied_globally is true
+              - not (ioc_global_info.custom_iocs[0].host_groups | default([]))
+              - ioc_global_info.custom_iocs[0].action == 'no_action'
+            fail_msg: "The global IOC is not global or the create was not idempotent"
+
+        - name: "GLOBAL | Apply the IOC to the host group all"
+          crowdstrike.falcon.custom_ioc:
+            type: ipv4
+            value: "{{ ioc_global_value }}"
+            apply_globally: false
+            host_groups:
+              - all
+          register: ioc_global_all
+          ignore_errors: true
+
+        - name: "GLOBAL | Verify that the module refused the host group all"
+          ansible.builtin.assert:
+            that:
+              - ioc_global_all is failed
+              - ioc_global_all is not changed
+              - "'all' in ioc_global_all.msg"
+              - "'apply_globally' in ioc_global_all.msg"
+            fail_msg: "The module did not refuse the host group all"
+
+        - name: "GLOBAL | Apply the global IOC to the host group"
+          crowdstrike.falcon.custom_ioc:
+            type: ipv4
+            value: "{{ ioc_global_value }}"
+            apply_globally: false
+            host_groups:
+              - "{{ ioc_hg1_id }}"
+          register: ioc_from_global
+
+        - name: "GLOBAL | Read the IOC after the move to the host group"
+          crowdstrike.falcon.custom_ioc_info:
+            ids:
+              - "{{ ioc_global.custom_ioc.id }}"
+          register: ioc_from_global_info
+
+        - name: "GLOBAL | Verify that the IOC is on the host group"
+          ansible.builtin.assert:
+            that:
+              - ioc_from_global is changed
+              - ioc_from_global_info.custom_iocs[0].applied_globally is false
+              - ioc_from_global_info.custom_iocs[0].host_groups | map('lower') | list == [ioc_hg1_id]
+            fail_msg: "The IOC did not move from global to the host group"
+
+        - name: "GLOBAL | Delete the IOC"
+          crowdstrike.falcon.custom_ioc:
+            type: ipv4
+            value: "{{ ioc_global_value }}"
+            state: absent
+          register: ioc_global_delete
+
+        - name: "GLOBAL | Verify the delete"
+          ansible.builtin.assert:
+            that:
+              - ioc_global_delete is changed
+            fail_msg: "The IOC was not deleted"
+
+      always:
+        - name: "GLOBAL CLEANUP | Delete the global IOC by ID"
+          crowdstrike.falcon.custom_ioc:
+            id: "{{ ioc_global.custom_ioc.id }}"
+            state: absent
+          when: ioc_global.custom_ioc.id is defined
+          failed_when: false
+
+    # ---- Expiration clear (IPv6) ----
+    - name: "IPV6 | Create an IPv6 IOC with an expiration"
+      crowdstrike.falcon.custom_ioc:
+        type: ipv6
+        value: "{{ ioc_ipv6_value }}"
+        action: no_action
+        platforms:
+          - linux
+        host_groups:
+          - "{{ ioc_hg1_id }}"
+        expiration: "{{ ioc_expiration }}"
+        description: "{{ ioc_prefix }} ipv6"
+        source: "{{ ioc_source }}"
+      register: ioc_ipv6
+
+    - name: "EXAMPLE | Remove the expiration of an IPv6 IOC"
+      crowdstrike.falcon.custom_ioc:
+        type: ipv6
+        value: "{{ ioc_ipv6_value }}"
+        expiration: ""
+      register: ioc_ipv6_clear
+
+    - name: "IPV6 | Remove the expiration again"
+      crowdstrike.falcon.custom_ioc:
+        type: ipv6
+        value: "{{ ioc_ipv6_value }}"
+        expiration: ""
+      register: ioc_ipv6_clear_again
+
+    - name: "IPV6 | Read the IPv6 IOC"
+      crowdstrike.falcon.custom_ioc_info:
+        ids:
+          - "{{ ioc_ipv6.custom_ioc.id }}"
+      register: ioc_ipv6_info
+
+    - name: "IPV6 | Verify the expiration clear"
+      ansible.builtin.assert:
+        that:
+          - ioc_ipv6 is changed
+          - ioc_ipv6.custom_ioc.expiration is match('^2027-06-01T00:00:00')
+          - ioc_ipv6_clear is changed
+          - ioc_ipv6_clear_again is not changed
+          - not (ioc_ipv6_info.custom_iocs[0].expiration | default(''))
+        fail_msg: "The IPv6 expiration clear did not apply or was not idempotent"
+
+    # ---- Refused create ----
+    - name: "REFUSED | Create a detect IOC with no severity"
+      crowdstrike.falcon.custom_ioc:
+        type: domain
+        value: "{{ ioc_refused_domain }}"
+        action: detect
+        platforms:
+          - linux
+        host_groups:
+          - "{{ ioc_hg1_id }}"
+        description: "{{ ioc_prefix }} refused"
+        source: "{{ ioc_source }}"
+      register: ioc_refused
+      ignore_errors: true
+
+    - name: "REFUSED | Search for the refused IOC"
+      crowdstrike.falcon.custom_ioc_info:
+        type: domain
+        value: "{{ ioc_refused_domain }}"
+      register: ioc_refused_info
+
+    - name: "REFUSED | Verify that the API refused the create"
+      ansible.builtin.assert:
+        that:
+          - ioc_refused is failed
+          - "'severity' in ioc_refused.msg"
+          - ioc_refused_info.custom_iocs | length == 0
+        fail_msg: "The create of a detect IOC with no severity did not fail with the API message"
+
+    # ---- Delete ----
+    - name: "EXAMPLE | Delete a custom IOC by type and value"
+      crowdstrike.falcon.custom_ioc:
+        type: domain
+        value: "{{ ioc_domain }}"
+        state: absent
+      register: ioc_delete
+
+    - name: "DELETE | Search for the IOC after the delete"
+      crowdstrike.falcon.custom_ioc_info:
+        type: domain
+        value: "{{ ioc_domain }}"
+      register: ioc_delete_info
+
+    - name: "DELETE | Delete the IOC again"
+      crowdstrike.falcon.custom_ioc:
+        type: domain
+        value: "{{ ioc_domain }}"
+        state: absent
+      register: ioc_delete_again
+
+    # The example ID is replaced with an ID that does not exist.
+    - name: "EXAMPLE | Delete a custom IOC by ID"
+      crowdstrike.falcon.custom_ioc:
+        id: "{{ ioc_missing_id }}"
+        state: absent
+      register: ioc_delete_missing
+
+    - name: "DELETE | Verify the deletes"
+      ansible.builtin.assert:
+        that:
+          - ioc_delete is changed
+          - ioc_delete_info.custom_iocs | length == 0
+          - ioc_delete_again is not changed
+          - ioc_delete_missing is not changed
+        fail_msg: "A delete did not apply or was not idempotent"
+
+  always:
+    # IOCs first: the API refuses to delete a host group that an IOC uses.
+    - name: "CLEANUP | Find the IOCs of this run"
+      crowdstrike.falcon.custom_ioc_info:
+        filter: "source:*'{{ ioc_prefix }}*'"
+      register: ioc_cleanup_info
+      failed_when: false
+
+    - name: "CLEANUP | Delete each IOC of this run by ID"
+      crowdstrike.falcon.custom_ioc:
+        id: "{{ item.id }}"
+        state: absent
+      loop: >-
+        {{ ioc_cleanup_info.custom_iocs | default([]) | selectattr('source', 'defined')
+           | selectattr('source', 'match', '^' ~ (ioc_prefix | regex_escape)) | list }}
+      loop_control:
+        label: "{{ item.id }}"
+      failed_when: false
+
+    - name: "CLEANUP | Find the host groups of this run"
+      crowdstrike.falcon.host_group_info:
+        filter: "name:*'{{ ioc_prefix }}*'"
+      register: ioc_hg_cleanup_info
+      failed_when: false
+
+    - name: "CLEANUP | Delete each host group of this run by ID"
+      crowdstrike.falcon.host_group:
+        group_id: "{{ item.id }}"
+        state: absent
+      loop: "{{ ioc_hg_cleanup_info.host_groups | default([]) | selectattr('name', 'match', '^' ~ (ioc_prefix | regex_escape)) | list }}"
+      loop_control:
+        label: "{{ item.id }}"
+      failed_when: false
+
+    - name: "CLEANUP | Find the IOCs of this run again"
+      crowdstrike.falcon.custom_ioc_info:
+        filter: "source:*'{{ ioc_prefix }}*'"
+      register: ioc_cleanup_left
+
+    - name: "CLEANUP | Find the host groups of this run again"
+      crowdstrike.falcon.host_group_info:
+        filter: "name:*'{{ ioc_prefix }}*'"
+      register: ioc_hg_cleanup_left
+
+    - name: "CLEANUP | Verify that no IOC and no host group of this run is left"
+      vars:
+        ioc_left: >-
+          {{ ioc_cleanup_left.custom_iocs | default([]) | selectattr('source', 'defined')
+             | selectattr('source', 'match', '^' ~ (ioc_prefix | regex_escape)) | list }}
+        ioc_hg_left: "{{ ioc_hg_cleanup_left.host_groups | default([]) | selectattr('name', 'match', '^' ~ (ioc_prefix | regex_escape)) | list }}"
+      ansible.builtin.assert:
+        that:
+          - ioc_left | length == 0
+          - ioc_hg_left | length == 0
+        fail_msg: >-
+          Objects of this run are left: IOCs {{ ioc_left | map(attribute='id') | join(', ') }};
+          host groups {{ ioc_hg_left | map(attribute='id') | join(', ') }}
