@@ -173,10 +173,10 @@ certificate_exclusions:
     host_groups:
       description:
         - The IDs of the host groups that the exclusion applies to.
-        - An empty list for exclusions that apply to all hosts.
+        - An empty list, null or not returned for exclusions that apply to all hosts.
       type: list
       elements: str
-      returned: success
+      returned: when the API returns it
       sample:
         - "abcdef1234567890abcdef1234567890"
     certificate:
