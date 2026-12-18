@@ -772,14 +772,16 @@ def test_check_mode_create(api, run_module):
     assert service.calls == find_calls("crud_find_missing", TYPE_FILTER)
 
 
-def test_check_mode_create_global(api, run_module):
+def test_check_mode_create_global(api, run_module, fixture):
     api(**{COMBINED: ["crud_find_missing"]})
 
     result = run_module(custom_ioc, args(platforms=["linux"], apply_globally=True), check_mode=True)
 
     assert result["custom_ioc"] == {
-        "type": "domain", "value": VALUE, "platforms": ["linux"], "applied_globally": True, "host_groups": None,
+        "type": "domain", "value": VALUE, "platforms": ["linux"], "applied_globally": True,
     }
+    # The API returns no host_groups key for a global IOC.
+    assert "host_groups" not in resource(fixture, "crud_create_global")
 
 
 def test_check_mode_update(api, run_module, fixture):
@@ -816,9 +818,34 @@ def test_check_mode_to_global(api, run_module, fixture):
     result = run_module(custom_ioc, args(apply_globally=True), check_mode=True)
 
     assert result["changed"] is True
-    assert result["custom_ioc"] == dict(
-        resource(fixture, "crud_find_found"), applied_globally=True, host_groups=None
-    )
+    planned = dict(resource(fixture, "crud_find_found"), applied_globally=True)
+    del planned["host_groups"]
+    assert result["custom_ioc"] == planned
+    assert "host_groups" not in resource(fixture, "crud_to_global")
+
+
+@pytest.mark.parametrize("expiration", [
+    "2027-06-01T00:00:00.500Z",
+    " 2027-06-01T00:00:00.500Z ",
+])
+def test_check_mode_expiration_stored_form(api, run_module, fixture, expiration):
+    # The plan shows the time as the API stores it (.500Z is stored .5Z).
+    service = api(**{COMBINED: find_pages("crud_find_found")})
+
+    result = run_module(custom_ioc, args(expiration=expiration), check_mode=True)
+
+    stored = resource(fixture, "crud_update_expiration_set")["expiration"]
+    assert result["changed"] is True
+    assert result["custom_ioc"]["expiration"] == stored
+    assert methods(service) == [COMBINED, COMBINED]
+
+
+def test_update_expiration_is_stripped(api, run_module, fixture):
+    service = api(**{COMBINED: find_pages("crud_find_found"), UPDATE: ["crud_update_expiration_set"]})
+
+    run_module(custom_ioc, args(expiration=" 2027-06-01T00:00:00.500Z "))
+
+    assert service.called(UPDATE)[0]["body"]["indicators"][0]["expiration"] == "2027-06-01T00:00:00.500Z"
 
 
 def test_check_mode_delete(api, run_module, fixture):

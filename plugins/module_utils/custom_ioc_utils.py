@@ -314,8 +314,10 @@ def validate(module):
             )
         params["host_groups"] = _clean_groups(host_groups)
 
+    if params["expiration"] is not None:
+        params["expiration"] = params["expiration"].strip()
     if params["expiration"]:
-        valid = RFC3339_RE.fullmatch(params["expiration"].strip()) is not None
+        valid = RFC3339_RE.fullmatch(params["expiration"]) is not None
         if valid:
             try:
                 parse_time(params["expiration"])
@@ -439,16 +441,30 @@ def plan_fields(module, current):
     return changes
 
 
+def stored_time(value):
+    """Return an RFC 3339 time in the form that the API stores it.
+
+    The API keeps the zone as sent and drops the trailing zeros of the
+    fraction, and the dot when no digit is left (.500Z is stored .5Z).
+    """
+    match = re.match(r"^(.*T\d{2}:\d{2}:\d{2})\.(\d+)(.*)$", value)
+    if not match:
+        return value
+    fraction = match.group(2).rstrip("0")
+    return match.group(1) + ("." + fraction if fraction else "") + match.group(3)
+
+
 def planned_object(current, changes):
     """Return the IOC as the API would store it after the changes (check mode)."""
     planned = dict(current or {})
     for key, value in changes.items():
-        if key == "expiration" and value == CLEAR_EXPIRATION:
-            planned["expiration"] = None
+        if key == "expiration":
+            planned["expiration"] = None if value == CLEAR_EXPIRATION else stored_time(value)
         else:
             planned[key] = value
     if changes.get("applied_globally"):
-        planned["host_groups"] = None
+        # The API returns no host_groups key for a global IOC.
+        planned.pop("host_groups", None)
     elif "host_groups" in changes:
         planned["applied_globally"] = False
     return planned
