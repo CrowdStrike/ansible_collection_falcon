@@ -1,3 +1,0 @@
----
-trivial:
-  - exclusion_utils - share the exact name filter of the exclusion info modules, and link the ML and certificate based exclusion modules in ``seealso``. The ML and sensor visibility exclusion modules keep their behavior.
