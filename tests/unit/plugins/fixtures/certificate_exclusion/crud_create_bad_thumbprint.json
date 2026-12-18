@@ -1,0 +1,15 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "thumbprint: invalid SHA1 value: abc123"
+      }
+    ],
+    "meta": {
+      "query_time": 0.027230791
+    }
+  },
+  "method": "create_exclusions",
+  "status_code": 400
+}

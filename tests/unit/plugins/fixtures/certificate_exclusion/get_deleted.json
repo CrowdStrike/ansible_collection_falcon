@@ -1,0 +1,32 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.009497238
+    },
+    "resources": [
+      {
+        "certificate": {
+          "issuer": "CN=ansible-unit-fixture-cbe-ca",
+          "serial": "7e83ca2a65d6f90a",
+          "subject": "CN=ansible-unit-fixture-cbe-b1",
+          "valid_from": "2026-01-01T00:00:00Z",
+          "valid_to": "2027-01-01T00:00:00Z"
+        },
+        "cid": "00000000000000000000000000000002",
+        "created_by": "00000000000000000000000000000004",
+        "created_on": "2026-12-14T15:17:40.149326558Z",
+        "host_groups": [
+          "00000000000000000000000000000003"
+        ],
+        "id": "00000000000000000000000000000009",
+        "modified_by": "00000000000000000000000000000004",
+        "modified_on": "2026-12-14T15:17:40.149326558Z",
+        "name": "ansible-unit-fixture-cbe-Beta",
+        "status": "disabled"
+      }
+    ]
+  },
+  "method": "get_exclusions",
+  "status_code": 200
+}

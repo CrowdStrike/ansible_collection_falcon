@@ -1,0 +1,35 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.380725803
+    },
+    "resources": [
+      {
+        "applied_globally": false,
+        "certificate": {
+          "issuer": "CN=ansible-unit-fixture-cbe-ca2",
+          "serial": "ccd8c15938081ca5",
+          "subject": "CN=ansible-unit-fixture-cbe-cr",
+          "valid_from": "2026-02-01T00:00:00Z",
+          "valid_to": "2027-02-01T00:00:00Z"
+        },
+        "cid": "00000000000000000000000000000002",
+        "comment": "Fixture rename",
+        "created_by": "00000000000000000000000000000004",
+        "created_on": "2026-12-14T18:35:34.233161779Z",
+        "description": "",
+        "host_groups": [
+          "00000000000000000000000000000003"
+        ],
+        "id": "00000000000000000000000000000018",
+        "modified_by": "00000000000000000000000000000004",
+        "modified_on": "2026-12-14T18:35:45.729938405Z",
+        "name": "ansible-unit-fixture-cbe-crud-r",
+        "status": "disabled"
+      }
+    ]
+  },
+  "method": "delete_exclusions",
+  "status_code": 200
+}

@@ -1,0 +1,19 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "pagination": {
+        "limit": 100,
+        "offset": 2,
+        "total": 2
+      },
+      "query_time": 0.009281836
+    },
+    "resources": [
+      "00000000000000000000000000000010",
+      "00000000000000000000000000000011"
+    ]
+  },
+  "method": "query_certificates",
+  "status_code": 200
+}

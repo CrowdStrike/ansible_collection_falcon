@@ -2596,6 +2596,245 @@ def record_ioa_exclusion(rec, creds):
         cleanup()
 
 
+def record_certificate_exclusion(rec, creds):
+    """Record the CertificateBasedExclusions calls of certificate_exclusion_info and certificate_exclusion.
+
+    The exclusions apply only to static host groups with no hosts, and their
+    certificates are fake. The searches use the kwargs of the module: filter
+    and sort only when set, offset=None and limit=100.
+    """
+    import hashlib
+
+    from falconpy import CertificateBasedExclusions, HostGroup
+
+    falcon = CertificateBasedExclusions(**creds)
+    groups = HostGroup(**creds)
+    prefix = "%s-cbe" % PREFIX
+    group_name = "%s-hg" % prefix
+    group2_name = "%s-hg2" % prefix
+    missing_id = "f" * 32
+    match_all = "name:*'%s-*'" % prefix
+
+    def fixture_ids():
+        # A wildcard can match tenant exclusions, so keep only the names that
+        # start with the prefix.
+        candidates = resources(falcon.query_certificates(filter=match_all, offset=None, limit=100))
+        if not candidates:
+            return []
+        found = resources(falcon.get_exclusions(ids=candidates))
+        return [item["id"] for item in found if (item.get("name") or "").startswith(prefix + "-")]
+
+    def group_ids():
+        return [
+            g["id"]
+            for name in (group_name, group2_name)
+            for g in resources(groups.query_combined_host_groups(filter="name:'%s'" % name))
+        ]
+
+    def cleanup():
+        if rec.dry_run:
+            return
+        # The exclusions name the groups, so delete them first.
+        ids = fixture_ids()
+        if ids:
+            falcon.delete_exclusions(ids=ids, comment="Fixture cleanup")
+        left = fixture_ids()
+        if left:
+            sys.stderr.write("warning: %d certificate exclusion fixture(s) were not deleted\n" % len(left))
+        found = group_ids()
+        if found:
+            groups.delete_host_groups(ids=found)
+        if group_ids():
+            sys.stderr.write("warning: a certificate exclusion fixture host group was not deleted\n")
+
+    def search(case, **kwargs):
+        return rec.call(case, "query_certificates", falcon.query_certificates, offset=None, limit=100, **kwargs)
+
+    def without_thumbprints(method):
+        # A string of 40 or more characters fails test_fixtures_clean.py.
+        def call(**kwargs):
+            response = method(**kwargs)
+            for item in response.get("body", {}).get("resources") or []:
+                (item.get("certificate") or {}).pop("thumbprint", None)
+            return response
+
+        return call
+
+    get_without_thumbprints = without_thumbprints(falcon.get_exclusions)
+
+    def get(case, ids):
+        return rec.call(case, "get_exclusions", get_without_thumbprints, ids=ids)
+
+    def create(name, part, group_id, **extra):
+        digest = hashlib.sha1(part.encode("utf-8")).hexdigest()
+        body = {
+            "name": name,
+            "status": "enabled",
+            "host_groups": [group_id],
+            "certificate": {
+                "issuer": "CN=%s-ca" % prefix,
+                "subject": "CN=%s-%s" % (prefix, part),
+                "serial": digest[:16],
+                # The API takes only a 40 character SHA1; get() drops it from the fixtures.
+                "thumbprint": digest,
+                "valid_from": "2026-01-01T00:00:00Z",
+                "valid_to": "2027-01-01T00:00:00Z",
+            },
+        }
+        body.update(extra)
+        response = falcon.create_exclusions(body={"exclusions": [body]})
+        created = resources(response)
+        if not created:
+            raise RuntimeError("create %s: HTTP %s %s" % (
+                part, response.get("status_code"), response.get("body", {}).get("errors"),
+            ))
+        return created[0]["id"]
+
+    if rec.cleanup_only:
+        cleanup()
+        return
+
+    cleanup()
+    try:
+        group_id = "1" * 32
+        if not rec.dry_run:
+            group_id = resources(groups.create_host_groups(name=group_name, group_type="static"))[0]["id"]
+        special = "%s-it's\\x" % prefix
+        specs = [
+            ("%s-alpha" % prefix, "a", {"description": "Fixture description", "comment": "Fixture comment"}),
+            # The same name as the next one in another case.
+            ("%s-Beta" % prefix, "b1", {"status": "disabled"}),
+            ("%s-beta" % prefix, "b2", {}),
+            # Two exclusions with the same name.
+            ("%s-same" % prefix, "d1", {}),
+            ("%s-same" % prefix, "d2", {}),
+            (special, "s", {}),
+        ]
+        ids = []
+        for name, part, extra in specs:
+            ids.append("0" * 32 if rec.dry_run else create(name, part, group_id, **extra))
+        alpha_id, upper_beta_id, beta_id, same1_id, same2_id, special_id = ids
+
+        get("get_one", [alpha_id])
+        get("get_several", [alpha_id, beta_id, special_id])
+        get("get_missing", [missing_id])
+        get("get_one_missing", [alpha_id, missing_id])
+        # The module sends lower case IDs; this shows what the API does with upper case.
+        get("get_upper", [alpha_id.upper()])
+
+        # No filter: every exclusion of the tenant; only the IDs are kept.
+        search("query_all")
+        search("query_by_name", filter="name:'%s-alpha'" % prefix)
+        # The exact filter is case-sensitive: -Beta does not match.
+        search("query_by_name_case", filter="name:'%s-beta'" % prefix)
+        found = resources(search("query_by_name_same", filter="name:'%s-same'" % prefix))
+        get("get_name_same", found if not rec.dry_run else [same1_id, same2_id])
+        # The escape_fql_value form of the name: a backslash before ' and before \.
+        escaped = special.replace("\\", "\\\\").replace("'", "\\'")
+        found = resources(search("query_by_name_special", filter="name:'%s'" % escaped))
+        get("get_name_special", found if not rec.dry_run else [special_id])
+        search("query_name_filter", filter="name:'%s-alpha'+(status:'enabled')" % prefix)
+        search("query_status_disabled", filter="%s+status:'disabled'" % match_all)
+        found = resources(search("query_sorted_asc", filter=match_all, sort="name.asc"))
+        get("get_sorted_asc", found if not rec.dry_run else list(ids))
+        found = resources(search("query_sorted_desc", filter=match_all, sort="name.desc"))
+        get("get_sorted_desc", found if not rec.dry_run else list(ids))
+        search("query_empty", filter="name:'%s-none'" % prefix)
+        search("query_bad_filter", filter="name:'x")
+        # An exclusion deleted between the search and the get.
+        get("get_deleted", [upper_beta_id, missing_id])
+
+        # certificate_exclusion cases, after the info cases so that their fake
+        # IDs do not move. Every create names a test group, except
+        # crud_create_global, which crud_delete_global deletes in the next call.
+        group2_id = "3" * 32
+        if not rec.dry_run:
+            group2_id = resources(groups.create_host_groups(name=group2_name, group_type="static"))[0]["id"]
+        crud_name = "%s-crud-c" % prefix
+
+        def certificate(part):
+            digest = hashlib.sha1(part.encode("utf-8")).hexdigest()
+            return {
+                "issuer": "CN=%s-ca" % prefix,
+                "subject": "CN=%s-%s" % (prefix, part),
+                "serial": digest[:16],
+                "thumbprint": digest,
+                "valid_from": "2026-01-01T00:00:00Z",
+                "valid_to": "2027-01-01T00:00:00Z",
+            }
+
+        create_call = without_thumbprints(falcon.create_exclusions)
+        update_call = without_thumbprints(falcon.update_exclusions)
+        delete_call = without_thumbprints(falcon.delete_exclusions)
+
+        def crud_create(case, name, part, **extra):
+            body = {"name": name, "status": "enabled", "certificate": certificate(part)}
+            body.update(extra)
+            return rec.call(case, "create_exclusions", create_call, body={"exclusions": [body]})
+
+        def crud_search(case, name):
+            # find_by_key() of the module: one page of an exact filter.
+            return rec.call(
+                case, "query_certificates", falcon.query_certificates, filter="name:'%s'" % name, limit=100,
+            )
+
+        created_crud = crud_create(
+            "crud_create", crud_name, "c", host_groups=[group_id],
+            description="Fixture description", comment="Fixture",
+        )
+        crud_id = "4" * 32 if rec.dry_run else resources(created_crud)[0]["id"]
+        crud_create("crud_create_missing_group", "%s-crud-m" % prefix, "m", host_groups=[missing_id])
+        bad = certificate("p")
+        bad["thumbprint"] = "abc123"
+        rec.call("crud_create_bad_thumbprint", "create_exclusions", create_call, body={"exclusions": [{
+            "name": "%s-crud-p" % prefix, "status": "enabled", "certificate": bad, "host_groups": [group_id],
+        }]})
+        crud_search("crud_query_by_name", crud_name)
+        get("crud_get", [crud_id])
+
+        def update(case, object_id=None, **fields):
+            body = {"id": object_id or crud_id}
+            body.update(fields)
+            return rec.call(case, "update_exclusions", update_call, body={"exclusions": [body]})
+
+        update("crud_update_description", description="Updated description")
+        update("crud_update_description_clear", description="")
+        update("crud_update_status", status="disabled")
+        update("crud_update_name", name="%s-crud-r" % prefix, comment="Fixture rename")
+        new_certificate = certificate("cr")
+        new_certificate.update(
+            issuer="CN=%s-ca2" % prefix, valid_from="2026-02-01T00:00:00Z", valid_to="2027-02-01T00:00:00Z",
+        )
+        update("crud_update_certificate", certificate=new_certificate)
+        update("crud_update_groups", host_groups=[group_id, group2_id])
+        update("crud_update_groups_purge", host_groups=[group2_id])
+        # Global only for the next case: crud_update_from_global sets a test group again.
+        update("crud_update_global", applied_globally=True, host_groups=[])
+        update("crud_update_from_global", applied_globally=False, host_groups=[group_id])
+        update("crud_update_missing", object_id=missing_id, description="Missing")
+        # A host group deleted after the exclusion named it: what does the API
+        # answer when an update sends its ID back?
+        if not rec.dry_run:
+            groups.delete_host_groups(ids=[group2_id])
+        update("crud_update_stale_group", host_groups=[group_id, group2_id])
+        get("crud_get_after", [crud_id])
+        rec.call("crud_delete", "delete_exclusions", delete_call, ids=[crud_id], comment="Fixture delete")
+        rec.call("crud_delete_missing", "delete_exclusions", delete_call, ids=[crud_id])
+
+        created_global = crud_create("crud_create_global", "%s-crud-g" % prefix, "g", applied_globally=True)
+        global_id = "5" * 32 if rec.dry_run else resources(created_global)[0]["id"]
+        rec.call("crud_delete_global", "delete_exclusions", delete_call, ids=[global_id])
+
+        # Two exclusions with the same name: the find of the module fails.
+        same_name = "%s-crud-s" % prefix
+        crud_create("crud_create_same", same_name, "s1", host_groups=[group_id])
+        crud_create("crud_create_same2", same_name, "s2", host_groups=[group_id])
+        found = resources(crud_search("crud_query_by_name_same", same_name))
+        get("crud_get_name_same", found if not rec.dry_run else ["6" * 32, "7" * 32])
+    finally:
+        cleanup()
+
+
 RTR_SESSION_FIELDS = ("session_id", "created_at", "pwd", "offline_queued", "existing_aid_sessions")
 # A fixed rc marker, so that the tests can parse the recorded stdout.
 RTR_MARKER = "__ANSIBLE_RTR_RC_0123456789abcdef__="
@@ -3196,6 +3435,7 @@ SCENARIOS = {
     "sensor_update_policy": record_sensor_update_policy,
     "sensor_visibility_exclusion": record_sensor_visibility_exclusion,
     "ioa_exclusion": record_ioa_exclusion,
+    "certificate_exclusion": record_certificate_exclusion,
 }
 
 

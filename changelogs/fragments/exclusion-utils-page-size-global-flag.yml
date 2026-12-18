@@ -1,0 +1,3 @@
+---
+trivial:
+  - exclusion_utils - take a page size and a global flag for each exclusion API, put info results back in the order of the search or of the requested IDs, and read a delete 404 that names the ID in brackets. The ML, sensor visibility and IOA exclusion modules keep their behavior.
