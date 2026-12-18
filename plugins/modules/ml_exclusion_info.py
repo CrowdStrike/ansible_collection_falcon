@@ -83,6 +83,8 @@ seealso:
     description: Get information about the host groups that exclusions apply to.
   - module: crowdstrike.falcon.sensor_visibility_exclusion_info
     description: Get information about Falcon sensor visibility exclusions.
+  - module: crowdstrike.falcon.certificate_exclusion_info
+    description: Get information about Falcon certificate based exclusions.
   - name: ML Exclusions API reference
     description: The CrowdStrike API operations that this module uses.
     link: https://developer.crowdstrike.com/api-reference/collections/ml-exclusions

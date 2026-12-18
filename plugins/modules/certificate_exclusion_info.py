@@ -49,7 +49,8 @@ options:
       - C(host_groups:'<host group ID>') matches the exclusions that apply to that host group.
         Give the ID in lower case.
       - C(applied_globally:true) matches the exclusions that apply to all hosts.
-      - C(certificate.thumbprint:'<thumbprint>') matches the thumbprint exactly. Give it in lower case.
+      - C(certificate.thumbprint:'<thumbprint>') matches the thumbprint exactly and is case-sensitive.
+        The API stores the thumbprint in the case that was sent.
       - C(certificate.serial:'<serial>') and C(certificate.issuer:'<issuer>') match the serial number
         and the issuer of the certificate exactly.
       - C(created_on:>'2024-01-01T00:00:00Z') matches the creation time,
@@ -172,10 +173,10 @@ certificate_exclusions:
     host_groups:
       description:
         - The IDs of the host groups that the exclusion applies to.
-        - An empty list for exclusions that apply to all hosts.
+        - An empty list, null or not returned for exclusions that apply to all hosts.
       type: list
       elements: str
-      returned: success
+      returned: when the API returns it
       sample:
         - "abcdef1234567890abcdef1234567890"
     certificate:
@@ -240,11 +241,12 @@ import traceback
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
     check_falconpy_version,
-    escape_fql_value,
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.exclusion_utils import (
     ExclusionApi,
     ExclusionInfoKind,
+    exact_filter,
+    exact_matches,
     execute_info,
     info_argspec,
 )
@@ -302,31 +304,6 @@ def validate(module):
         module.fail_json(msg="Parameter 'name' must not be empty")
 
 
-def build_filter(module):
-    """Build the FQL filter from the name and filter options."""
-    name = module.params["name"]
-    user_filter = module.params["filter"]
-
-    if name is None:
-        return user_filter
-
-    name_filter = f"name:'{escape_fql_value(name)}'"
-    if user_filter:
-        # The parentheses keep a "," (OR) in the user filter under the "+" (AND).
-        return f"{name_filter}+({user_filter})"
-
-    return name_filter
-
-
-def exact_names(module, items):
-    """Return the items whose name is exactly the name option."""
-    name = module.params["name"]
-    if name is None:
-        return items
-    # The name filter is exact already; keep only exact names as a guard.
-    return [item for item in items if item.get("name") == name]
-
-
 INFO_KIND = ExclusionInfoKind(
     options=CERTIFICATE_EXCLUSION_INFO_ARGS,
     mutually_exclusive=[
@@ -335,8 +312,9 @@ INFO_KIND = ExclusionInfoKind(
         ("ids", "sort"),
     ],
     validate=validate,
-    make_filter=build_filter,
-    post_filter=exact_names,
+    # The name filter is exact and case-sensitive; the API keeps spaces in a name.
+    make_filter=exact_filter("name"),
+    post_filter=exact_matches("name"),
     api=CERTIFICATE_API,
 )
 

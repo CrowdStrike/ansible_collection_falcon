@@ -144,17 +144,24 @@
       ansible.builtin.set_fact:
         cbe_id: "{{ cbe_create.certificate_exclusion.id }}"
 
-    # The cleanup uses this search, so show that it finds the new exclusion.
-    - name: "CREATE | Search for the exclusions of this run by the prefix"
+    # The cleanup uses the prefix search, so show that it finds the new exclusion.
+    # The thumbprint filter compares with the case that the API stored (lower case here).
+    - name: "CREATE | Search by the prefix, and by the thumbprint in the stored case and in upper case"
       crowdstrike.falcon.certificate_exclusion_info:
-        filter: "name:*'{{ cbe_prefix }}*'"
+        filter: "{{ item }}"
+      loop:
+        - "name:*'{{ cbe_prefix }}*'"
+        - "name:*'{{ cbe_prefix }}*'+certificate.thumbprint:'{{ cbe_certs.main.thumbprint }}'"
+        - "name:*'{{ cbe_prefix }}*'+certificate.thumbprint:'{{ cbe_certs.main.thumbprint | upper }}'"
       register: cbe_prefix_info
 
-    - name: "CREATE | Verify that the prefix search finds the new exclusion"
+    - name: "CREATE | Verify the prefix search and the case-sensitive thumbprint filter"
       ansible.builtin.assert:
         that:
-          - cbe_id in (cbe_prefix_info.certificate_exclusions | map(attribute='id'))
-        fail_msg: "The prefix search of the cleanup does not find the exclusion of this run"
+          - cbe_id in (cbe_prefix_info.results[0].certificate_exclusions | map(attribute='id'))
+          - cbe_prefix_info.results[1].certificate_exclusions | map(attribute='id') | list == [cbe_id]
+          - cbe_prefix_info.results[2].certificate_exclusions == []
+        fail_msg: "The prefix search of the cleanup does not find the exclusion, or the thumbprint filter matched another case"
 
     - name: "CREATE | Read the exclusion"
       crowdstrike.falcon.certificate_exclusion_info:

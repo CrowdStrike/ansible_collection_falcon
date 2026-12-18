@@ -678,29 +678,43 @@ def validate_info(module):
         module.fail_json(msg="Parameter 'value' must not be empty")
 
 
-def build_filter(module):
-    """Build the FQL filter from the value and filter options."""
-    value = module.params["value"]
-    user_filter = module.params["filter"]
+def exact_filter(key):
+    """Return a make_filter hook for an exact match on the key option and field."""
 
-    if value is None:
-        return user_filter
+    def make_filter(module):
+        """Build the FQL filter from the key and filter options."""
+        value = module.params[key]
+        user_filter = module.params["filter"]
 
-    value_filter = f"value:'{escape_fql_value(value)}'"
-    if user_filter:
-        # The parentheses keep a "," (OR) in the user filter under the "+" (AND).
-        return f"{value_filter}+({user_filter})"
+        if value is None:
+            return user_filter
 
-    return value_filter
+        key_filter = f"{key}:'{escape_fql_value(value)}'"
+        if user_filter:
+            # The parentheses keep a "," (OR) in the user filter under the "+" (AND).
+            return f"{key_filter}+({user_filter})"
+
+        return key_filter
+
+    return make_filter
 
 
-def exact_values(module, items):
-    """Return the items whose value is exactly the value option."""
-    value = module.params["value"]
-    if value is None:
-        return items
-    # The value filter is exact already; keep only exact values as a guard.
-    return [item for item in items if item.get("value") == value]
+def exact_matches(key):
+    """Return a post_filter hook that keeps the items whose key field is exactly the key option."""
+
+    def post_filter(module, items):
+        """Return the items whose key field is exactly the key option."""
+        value = module.params[key]
+        if value is None:
+            return items
+        # The filter is exact already; keep only exact values as a guard.
+        return [item for item in items if item.get(key) == value]
+
+    return post_filter
+
+
+build_filter = exact_filter("value")
+exact_values = exact_matches("value")
 
 
 class ExclusionInfoKind(object):

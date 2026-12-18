@@ -357,6 +357,13 @@
             - name.asc
             - name.desc
             - modified_on.asc
+            - modified_on.desc
+            - created_on.asc
+            - created_on.desc
+            - created_by.asc
+            - created_by.desc
+            - modified_by.asc
+            - modified_by.desc
           loop_control:
             label: "{{ item }}"
           register: cbe_sorted
@@ -383,16 +390,24 @@
             quiet: true
           when: cbe_has_two
 
-        - name: "SORT | Verify the modified_on order"
+        - name: "SORT | Verify the modified_on and created_on order"
           ansible.builtin.assert:
             that:
               - cbe_values | length == cbe_all | length
               # The API can drop trailing zeros of the fraction, so compare to the second.
-              - cbe_values == cbe_values | sort
-            fail_msg: "The modified_on sort returned another order"
+              - cbe_values == cbe_values | sort(reverse=cbe_sort.reverse)
+            fail_msg: "The {{ cbe_sort.field }} sort returned another order"
             quiet: true
           vars:
             cbe_values: >-
-              {{ cbe_sorted.results[2].certificate_exclusions | map(attribute='modified_on')
+              {{ cbe_sorted.results[cbe_sort.index].certificate_exclusions | map(attribute=cbe_sort.field)
                  | map('regex_replace', '[.Z].*$', '') | list }}
+          loop:
+            - {index: 2, field: modified_on, reverse: false}
+            - {index: 3, field: modified_on, reverse: true}
+            - {index: 4, field: created_on, reverse: false}
+            - {index: 5, field: created_on, reverse: true}
+          loop_control:
+            loop_var: cbe_sort
+            label: "{{ cbe_sorted.results[cbe_sort.index].item }}"
           when: cbe_has_two
