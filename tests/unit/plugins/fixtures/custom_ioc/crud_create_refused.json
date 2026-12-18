@@ -1,0 +1,25 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "One or more indicators have a warning or invalid input"
+      }
+    ],
+    "meta": {
+      "query_time": 0.07981537
+    },
+    "resources": [
+      {
+        "field_name": "severity",
+        "message": "severity: The 'severity' field cannot be empty for this 'action' and 'mobile_action' combination.",
+        "message_type": "error",
+        "row": 1,
+        "type": "domain",
+        "value": "ansible-unit-fixture-ioc-refused.example"
+      }
+    ]
+  },
+  "method": "indicator_create_v1",
+  "status_code": 400
+}

@@ -1,0 +1,42 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "pagination": {
+        "after": "opaque-token-1",
+        "limit": 500,
+        "offset": 1,
+        "total": 1
+      },
+      "query_time": 0.032403823
+    },
+    "resources": [
+      {
+        "action": "detect",
+        "applied_globally": false,
+        "created_by": "00000000000000000000000000000002",
+        "created_on": "2026-12-14T23:25:46.568282608Z",
+        "deleted": false,
+        "description": "ansible-unit-fixture-ioc- fixture IOC",
+        "expired": false,
+        "from_parent": false,
+        "host_groups": [
+          "00000000000000000000000000000001"
+        ],
+        "id": "0000000000000000000000000000000000000000000000000000000000000001",
+        "mobile_action": "no_action",
+        "modified_by": "00000000000000000000000000000002",
+        "modified_on": "2026-12-14T23:25:46.568282608Z",
+        "platforms": [
+          "linux"
+        ],
+        "severity": "informational",
+        "source": "ansible-unit-fixture-ioc-src",
+        "type": "domain",
+        "value": "ansible-unit-fixture-ioc-a.example"
+      }
+    ]
+  },
+  "method": "indicator_combined_v1",
+  "status_code": 200
+}

@@ -1,0 +1,40 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "pagination": {
+        "limit": 0,
+        "total": 1
+      },
+      "query_time": 0.184534977
+    },
+    "resources": [
+      {
+        "action": "no_action",
+        "applied_globally": false,
+        "created_by": "00000000000000000000000000000002",
+        "created_on": "2026-12-15T15:37:51.014211245Z",
+        "deleted": false,
+        "description": "Fixture IOC changed",
+        "expired": false,
+        "from_parent": false,
+        "host_groups": [
+          "00000000000000000000000000000001"
+        ],
+        "id": "0000000000000000000000000000000000000000000000000000000000000008",
+        "mobile_action": "no_action",
+        "modified_by": "00000000000000000000000000000002",
+        "modified_on": "2026-12-15T15:37:54.88552124Z",
+        "platforms": [
+          "linux"
+        ],
+        "severity": "high",
+        "source": "ansible-unit-fixture-ioc-1797349068-src",
+        "type": "domain",
+        "value": "ansible-unit-fixture-ioc-crud.example"
+      }
+    ]
+  },
+  "method": "indicator_update_v1",
+  "status_code": 200
+}

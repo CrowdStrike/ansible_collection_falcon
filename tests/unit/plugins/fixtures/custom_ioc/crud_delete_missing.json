@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 404,
+        "message": "No resource found with ID ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      }
+    ],
+    "meta": {
+      "query_time": 0.027349948
+    },
+    "resources": []
+  },
+  "method": "indicator_delete_v1",
+  "status_code": 404
+}

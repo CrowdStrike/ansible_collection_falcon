@@ -1,0 +1,15 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "pagination": {
+        "limit": 500,
+        "total": 1
+      },
+      "query_time": 0.013942737
+    },
+    "resources": []
+  },
+  "method": "indicator_combined_v1",
+  "status_code": 200
+}

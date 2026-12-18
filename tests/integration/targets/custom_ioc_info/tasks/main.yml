@@ -1,0 +1,608 @@
+---
+# Integration tests for the custom_ioc_info module
+#
+# Requirements:
+#   FALCON_CLIENT_ID     - API client ID
+#   FALCON_CLIENT_SECRET - API client secret
+#   FALCON_CLOUD         - Falcon cloud region (optional, defaults to us-1)
+#
+# API scopes: IOC Management [READ]
+#
+# The test only reads. It changes nothing in the tenant and makes no objects,
+# so it has no cleanup. It reads all custom IOCs once and derives every ID,
+# value and expected list from that read, so it names no tenant object. When
+# the tenant lacks the data for a check, the check is skipped with a debug
+# message. IOC data is tenant data, so the tasks that return it use no_log and
+# the asserts use quiet. The prefix is only used for values that must not
+# exist.
+
+- name: Gather minimal facts for timestamp
+  ansible.builtin.setup:
+    gather_subset:
+      - date_time
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: Set test variables
+  ansible.builtin.set_fact:
+    ioc_prefix: "ansible-int-ioc-{{ ansible_facts.date_time.iso8601_basic_short | lower }}"
+    ioc_missing_id: "{{ 'f' * 64 }}"
+    ioc_types:
+      - sha256
+      - md5
+      - domain
+      - ipv4
+      - ipv6
+      - all_subdomains
+    ioc_str_keys:
+      - id
+      - type
+      - value
+      - action
+      - severity
+      - created_by
+      - created_on
+      - modified_by
+      - modified_on
+    ioc_bool_keys:
+      - applied_globally
+      - expired
+      - deleted
+      - from_parent
+
+- name: Run read-only custom IOC tests
+  block:
+    # =====================================================================
+    # Phase 1: all IOCs
+    # =====================================================================
+
+    - name: "EXAMPLE | Get all custom IOCs"
+      crowdstrike.falcon.custom_ioc_info:
+      register: ioc_all_info
+      no_log: true
+
+    - name: "READ | Derive the expected values from the first read"
+      ansible.builtin.set_fact:
+        ioc_all: "{{ ioc_all_info.custom_iocs }}"
+        ioc_has_item: "{{ ioc_all_info.custom_iocs | length > 0 }}"
+        ioc_has_two: "{{ ioc_all_info.custom_iocs | length > 1 }}"
+        ioc_item: "{{ ioc_all_info.custom_iocs | first | default({}) }}"
+        ioc_second: "{{ ioc_all_info.custom_iocs[1] | default({}) }}"
+        ioc_ipv4: "{{ ioc_all_info.custom_iocs | selectattr('type', 'equalto', 'ipv4') | first | default({}) }}"
+        ioc_ipv6: "{{ ioc_all_info.custom_iocs | selectattr('type', 'equalto', 'ipv6') | first | default({}) }}"
+        ioc_hash: "{{ ioc_all_info.custom_iocs | selectattr('type', 'in', ['sha256', 'md5']) | first | default({}) }}"
+        ioc_source: >-
+          {{ ioc_all_info.custom_iocs | selectattr('source', 'defined') | map(attribute='source')
+             | select | first | default('') }}
+        ioc_domain_values: >-
+          {{ ioc_all_info.custom_iocs | selectattr('type', 'equalto', 'domain') | map(attribute='value') | list }}
+        ioc_domain_ipv4_ids: >-
+          {{ ioc_all_info.custom_iocs | selectattr('type', 'in', ['domain', 'ipv4'])
+             | map(attribute='id') | sort }}
+        ioc_global_ids: >-
+          {{ ioc_all_info.custom_iocs | selectattr('applied_globally', 'equalto', true)
+             | map(attribute='id') | sort }}
+      no_log: true
+
+    - name: "READ | Verify that the result is a list of IOCs with unique IDs"
+      ansible.builtin.assert:
+        that:
+          - ioc_all_info is not changed
+          - ioc_all_info.custom_iocs | type_debug == 'list'
+          - ioc_all | map(attribute='id') | unique | list | length == ioc_all | length
+        fail_msg: "Get all did not return a list of IOCs with unique IDs"
+        quiet: true
+
+    - name: "READ | Verify that each IOC has every always-returned string key"
+      ansible.builtin.assert:
+        that:
+          - ioc_all | selectattr(item, 'defined') | list | length == ioc_all | length
+          - ioc_all | map(attribute=item) | select('string') | list | length == ioc_all | length
+        fail_msg: "An IOC has no '{{ item }}' key, or it is not a string"
+        quiet: true
+      loop: "{{ ioc_str_keys }}"
+      loop_control:
+        label: "{{ item }}"
+
+    - name: "READ | Verify that each IOC has every always-returned bool key"
+      ansible.builtin.assert:
+        that:
+          - ioc_all | selectattr(item, 'defined') | list | length == ioc_all | length
+          - ioc_all | map(attribute=item) | map('type_debug') | reject('equalto', 'bool') | list == []
+        fail_msg: "An IOC has no '{{ item }}' key, or it is not a bool"
+        quiet: true
+      loop: "{{ ioc_bool_keys }}"
+      loop_control:
+        label: "{{ item }}"
+
+    - name: "READ | Verify the platforms, type and deleted keys"
+      ansible.builtin.assert:
+        that:
+          - ioc_all | selectattr('platforms', 'defined') | list | length == ioc_all | length
+          - ioc_all | map(attribute='platforms') | map('type_debug') | reject('equalto', 'list') | list == []
+          - ioc_all | map(attribute='type') | reject('in', ioc_types) | list == []
+          # The search leaves out deleted IOCs.
+          - ioc_all | selectattr('deleted', 'equalto', true) | list == []
+        fail_msg: "An IOC has a platforms, type or deleted key of an unexpected value or type"
+        quiet: true
+
+    - name: "READ | Verify the types of the optional keys"
+      ansible.builtin.assert:
+        that:
+          - >-
+            ioc_all | selectattr('host_groups', 'defined') | map(attribute='host_groups')
+            | map('type_debug') | reject('equalto', 'list') | list == []
+          - >-
+            ioc_all | selectattr('tags', 'defined') | map(attribute='tags')
+            | map('type_debug') | reject('equalto', 'list') | list == []
+          - >-
+            ioc_all | selectattr('metadata', 'defined') | map(attribute='metadata')
+            | map('type_debug') | reject('equalto', 'dict') | list == []
+          - >-
+            ioc_all | selectattr('description', 'defined') | map(attribute='description')
+            | reject('string') | list == []
+          - >-
+            ioc_all | selectattr('source', 'defined') | map(attribute='source')
+            | reject('string') | list == []
+          - >-
+            ioc_all | selectattr('mobile_action', 'defined') | map(attribute='mobile_action')
+            | reject('string') | list == []
+        fail_msg: "An IOC has an optional key of an unexpected type"
+        quiet: true
+
+    # =====================================================================
+    # Phase 2: checks that need no tenant data
+    # =====================================================================
+
+    - name: "BY ID | Get IOCs with an empty ID list"
+      crowdstrike.falcon.custom_ioc_info:
+        ids: []
+      register: ioc_by_no_ids
+
+    - name: "BY ID | Verify that an empty ID list gives no IOCs"
+      ansible.builtin.assert:
+        that:
+          - ioc_by_no_ids is not changed
+          - ioc_by_no_ids.custom_iocs == []
+        fail_msg: "An empty ID list returned IOCs"
+
+    - name: "BY ID | Get an IOC that does not exist"
+      crowdstrike.falcon.custom_ioc_info:
+        ids:
+          - "{{ ioc_missing_id }}"
+      register: ioc_by_missing_id
+      ignore_errors: true
+
+    - name: "BY ID | Verify that a missing ID fails"
+      ansible.builtin.assert:
+        that:
+          - ioc_by_missing_id is failed
+          - ioc_by_missing_id is not changed
+          - >-
+            ioc_by_missing_id.msg == 'Custom IOC not found: ' ~ ioc_missing_id
+          - ioc_by_missing_id.custom_iocs == []
+        fail_msg: "A missing ID did not fail with the expected message"
+
+    - name: "BY ID | Get IOCs with a blank ID"
+      crowdstrike.falcon.custom_ioc_info:
+        ids:
+          - "  "
+      register: ioc_by_blank_id
+      ignore_errors: true
+
+    - name: "BY ID | Verify that a blank ID fails"
+      ansible.builtin.assert:
+        that:
+          - ioc_by_blank_id is failed
+          - ioc_by_blank_id is not changed
+          - "'must not contain an empty ID' in ioc_by_blank_id.msg"
+        fail_msg: "A blank ID did not fail with the expected message"
+
+    - name: "VALUE | Get a domain value that does not exist"
+      crowdstrike.falcon.custom_ioc_info:
+        type: domain
+        value: "{{ ioc_prefix }}-none.example"
+      register: ioc_by_missing_value
+
+    - name: "VALUE | Verify that a missing value gives no IOCs"
+      ansible.builtin.assert:
+        that:
+          - ioc_by_missing_value is not failed
+          - ioc_by_missing_value is not changed
+          - ioc_by_missing_value.custom_iocs == []
+        fail_msg: "A value that does not exist returned IOCs or failed"
+
+    - name: "VALUE | Get an invalid IPv6 value"
+      crowdstrike.falcon.custom_ioc_info:
+        type: ipv6
+        value: "{{ ioc_prefix }}-not-an-address"
+      register: ioc_by_bad_ipv6
+      ignore_errors: true
+
+    - name: "VALUE | Verify that an invalid IPv6 value fails"
+      ansible.builtin.assert:
+        that:
+          - ioc_by_bad_ipv6 is failed
+          - ioc_by_bad_ipv6 is not changed
+          - "'is not a valid IPv6 address' in ioc_by_bad_ipv6.msg"
+        fail_msg: "An invalid IPv6 value did not fail with the expected message"
+
+    - name: "FILTER | Search with a field that the API does not know"
+      crowdstrike.falcon.custom_ioc_info:
+        filter: "notafield:'x'"
+      register: ioc_unknown_field
+
+    - name: "FILTER | Verify that an unknown field gives no IOCs and no failure"
+      ansible.builtin.assert:
+        that:
+          - ioc_unknown_field is not failed
+          - ioc_unknown_field is not changed
+          - ioc_unknown_field.custom_iocs == []
+        fail_msg: "An unknown filter field returned IOCs or failed"
+
+    - name: "FILTER | Search with a filter of bad syntax"
+      crowdstrike.falcon.custom_ioc_info:
+        filter: "value:'x"
+      register: ioc_bad_filter
+      ignore_errors: true
+
+    - name: "FILTER | Verify that a filter of bad syntax fails with the API message"
+      ansible.builtin.assert:
+        that:
+          - ioc_bad_filter is failed
+          - ioc_bad_filter is not changed
+          - "'check fql filter' in ioc_bad_filter.msg"
+        fail_msg: "A filter of bad syntax did not fail with the API message"
+
+    - name: "ARGS | Get IOCs with ids and type"
+      crowdstrike.falcon.custom_ioc_info:
+        ids:
+          - "{{ ioc_missing_id }}"
+        type: domain
+      register: ioc_exclusive
+      ignore_errors: true
+
+    - name: "ARGS | Verify that ids and type are mutually exclusive"
+      ansible.builtin.assert:
+        that:
+          - ioc_exclusive is failed
+          - ioc_exclusive is not changed
+          - "'mutually exclusive' in ioc_exclusive.msg"
+        fail_msg: "ids and type together did not fail"
+
+    # =====================================================================
+    # Phase 3: the examples
+    # =====================================================================
+
+    - name: "EXAMPLE | Get all domain IOCs, sorted by value"
+      crowdstrike.falcon.custom_ioc_info:
+        type: domain
+        sort: value.asc
+      register: ioc_example_domain
+      no_log: true
+
+    - name: "EXAMPLE | Verify the domain example"
+      ansible.builtin.assert:
+        that:
+          - ioc_example_domain is not failed
+          - ioc_example_domain is not changed
+          - >-
+            ioc_example_domain.custom_iocs | map(attribute='value') | list
+            == ioc_domain_values | sort(case_sensitive=true)
+        fail_msg: "The domain example did not return the domain IOCs in byte order"
+        quiet: true
+
+    - name: "SKIP | Skip the ID example"
+      ansible.builtin.debug:
+        msg: "The tenant has no custom IOC, so the ID example is skipped"
+      when: not ioc_has_item
+
+    - name: "EXAMPLE | Get custom IOCs by ID"
+      crowdstrike.falcon.custom_ioc_info:
+        ids:
+          - "{{ ioc_item.id }}"
+      register: ioc_example_id
+      no_log: true
+      when: ioc_has_item
+
+    - name: "EXAMPLE | Verify the ID example"
+      ansible.builtin.assert:
+        that:
+          - ioc_example_id is not changed
+          - ioc_example_id.custom_iocs | map(attribute='id') | list == [ioc_item.id]
+          - ioc_example_id.custom_iocs[0].value == ioc_item.value
+        fail_msg: "The ID example did not return the IOC of the first read"
+        quiet: true
+      when: ioc_has_item
+
+    - name: "SKIP | Skip the IPv4 example"
+      ansible.builtin.debug:
+        msg: "The tenant has no ipv4 IOC, so the IPv4 example is skipped"
+      when: ioc_ipv4 | length == 0
+
+    - name: "EXAMPLE | Get the custom IOC of an IPv4 address"
+      crowdstrike.falcon.custom_ioc_info:
+        type: ipv4
+        value: "{{ ioc_ipv4.value }}"
+      register: ioc_example_ipv4
+      no_log: true
+      when: ioc_ipv4 | length > 0
+
+    - name: "EXAMPLE | Verify the IPv4 example"
+      ansible.builtin.assert:
+        that:
+          - ioc_example_ipv4 is not changed
+          - ioc_example_ipv4.custom_iocs | map(attribute='id') | list == [ioc_ipv4.id]
+        fail_msg: "The IPv4 example did not return the ipv4 IOC of the first read"
+        quiet: true
+      when: ioc_ipv4 | length > 0
+
+    - name: "SKIP | Skip the source example"
+      ansible.builtin.debug:
+        msg: "The tenant has no IOC with a source, so the source example is skipped"
+      when: ioc_source | length == 0
+
+    - name: "EXAMPLE | Get the custom IOCs of a source"
+      crowdstrike.falcon.custom_ioc_info:
+        filter: "source:'{{ ioc_source }}'"
+      register: ioc_example_source
+      no_log: true
+      when: ioc_source | length > 0
+
+    - name: "EXAMPLE | Verify the source example"
+      ansible.builtin.assert:
+        that:
+          - ioc_example_source is not changed
+          - ioc_expected_ids | length > 0
+          - ioc_example_source.custom_iocs | map(attribute='id') | sort == ioc_expected_ids
+        fail_msg: "The source example did not return the IOCs of that source"
+        quiet: true
+      vars:
+        ioc_expected_ids: >-
+          {{ ioc_all | selectattr('source', 'defined') | selectattr('source', 'equalto', ioc_source)
+             | map(attribute='id') | sort }}
+      when: ioc_source | length > 0
+
+    - name: "SKIP | Skip the checks that need an IOC"
+      ansible.builtin.debug:
+        msg: "The tenant has no custom IOC, so the ID, value, filter and sort checks are skipped"
+      when: not ioc_has_item
+
+    # =====================================================================
+    # Phase 4: by ID, by value, the filters and the sorts
+    # =====================================================================
+
+    - name: Run the checks that need an IOC
+      when: ioc_has_item
+      block:
+        - name: "BY ID | Get one IOC by its ID in upper case, twice"
+          crowdstrike.falcon.custom_ioc_info:
+            ids:
+              - "{{ ioc_item.id | upper }}"
+              - "{{ ioc_item.id }}"
+          register: ioc_by_upper_id
+          no_log: true
+
+        - name: "BY ID | Verify that the repeated ID gives one IOC"
+          ansible.builtin.assert:
+            that:
+              - ioc_by_upper_id is not changed
+              - ioc_by_upper_id.custom_iocs | map(attribute='id') | list == [ioc_item.id]
+            fail_msg: "The ID in upper case and repeated did not return one IOC"
+            quiet: true
+
+        - name: "BY ID | Get a found and a missing IOC"
+          crowdstrike.falcon.custom_ioc_info:
+            ids:
+              - "{{ ioc_item.id }}"
+              - "{{ ioc_missing_id }}"
+          register: ioc_by_found_and_missing_id
+          ignore_errors: true
+          no_log: true
+
+        - name: "BY ID | Verify that the failed result keeps the found IOC"
+          ansible.builtin.assert:
+            that:
+              - ioc_by_found_and_missing_id is failed
+              - ioc_by_found_and_missing_id is not changed
+              - >-
+                ioc_by_found_and_missing_id.msg == 'Custom IOC not found: ' ~ ioc_missing_id
+              - ioc_by_found_and_missing_id.custom_iocs | map(attribute='id') | list == [ioc_item.id]
+            fail_msg: "A found and a missing ID did not fail with the found IOC"
+            quiet: true
+
+        - name: "SKIP | Skip the order check of two IDs"
+          ansible.builtin.debug:
+            msg: "The tenant has fewer than two IOCs, so the order of two IDs cannot be checked"
+          when: not ioc_has_two
+
+        - name: "BY ID | Get two IOCs in reverse order"
+          crowdstrike.falcon.custom_ioc_info:
+            ids:
+              - "{{ ioc_second.id }}"
+              - "{{ ioc_item.id }}"
+          register: ioc_by_two_ids
+          no_log: true
+          when: ioc_has_two
+
+        - name: "BY ID | Verify that the IOCs come in the order of the IDs"
+          ansible.builtin.assert:
+            that:
+              - ioc_by_two_ids is not changed
+              - ioc_by_two_ids.custom_iocs | map(attribute='id') | list == [ioc_second.id, ioc_item.id]
+            fail_msg: "Two IDs did not return the IOCs in the order of the IDs"
+            quiet: true
+          when: ioc_has_two
+
+        - name: "VALUE | Get the IOC with the type and value of the first read"
+          crowdstrike.falcon.custom_ioc_info:
+            type: "{{ ioc_item.type }}"
+            value: "{{ ioc_item.value }}"
+          register: ioc_by_value
+          no_log: true
+
+        - name: "VALUE | Verify that the type and value give exactly that IOC"
+          ansible.builtin.assert:
+            that:
+              - ioc_by_value is not changed
+              - ioc_by_value.custom_iocs | map(attribute='id') | list == [ioc_item.id]
+            fail_msg: "The type and value did not return exactly the IOC"
+            quiet: true
+
+        - name: "SKIP | Skip the hash case check"
+          ansible.builtin.debug:
+            msg: "The tenant has no sha256 or md5 IOC, so the hash case check is skipped"
+          when: ioc_hash | length == 0
+
+        - name: "VALUE | Get a hash IOC by its value in upper case"
+          crowdstrike.falcon.custom_ioc_info:
+            type: "{{ ioc_hash.type }}"
+            value: "{{ ioc_hash.value | upper }}"
+          register: ioc_by_upper_hash
+          no_log: true
+          when: ioc_hash | length > 0
+
+        - name: "VALUE | Verify that the hash in upper case finds the IOC"
+          ansible.builtin.assert:
+            that:
+              - ioc_by_upper_hash is not changed
+              - ioc_by_upper_hash.custom_iocs | map(attribute='id') | list == [ioc_hash.id]
+            fail_msg: "The hash in upper case did not return the IOC"
+            quiet: true
+          when: ioc_hash | length > 0
+
+        - name: "SKIP | Skip the IPv6 case check"
+          ansible.builtin.debug:
+            msg: "The tenant has no ipv6 IOC, so the IPv6 case check is skipped"
+          when: ioc_ipv6 | length == 0
+
+        - name: "VALUE | Get an IPv6 IOC by its value in upper case"
+          crowdstrike.falcon.custom_ioc_info:
+            type: ipv6
+            value: "{{ ioc_ipv6.value | upper }}"
+          register: ioc_by_upper_ipv6
+          no_log: true
+          when: ioc_ipv6 | length > 0
+
+        - name: "VALUE | Verify that the IPv6 address in upper case finds the IOC"
+          ansible.builtin.assert:
+            that:
+              - ioc_by_upper_ipv6 is not changed
+              - ioc_by_upper_ipv6.custom_iocs | map(attribute='id') | list == [ioc_ipv6.id]
+            fail_msg: "The IPv6 address in upper case did not return the IOC"
+            quiet: true
+          when: ioc_ipv6 | length > 0
+
+        - name: "FILTER | Get the IOCs of the type of the first read"
+          crowdstrike.falcon.custom_ioc_info:
+            filter: "type:'{{ ioc_item.type }}'"
+          register: ioc_by_type
+          no_log: true
+
+        - name: "FILTER | Verify that the type filter gives the IOCs of that type"
+          ansible.builtin.assert:
+            that:
+              - ioc_by_type is not changed
+              - ioc_expected_ids | length > 0
+              - ioc_by_type.custom_iocs | map(attribute='id') | sort == ioc_expected_ids
+            fail_msg: "The type filter did not return the IOCs of that type"
+            quiet: true
+          vars:
+            ioc_expected_ids: "{{ ioc_all | selectattr('type', 'equalto', ioc_item.type) | map(attribute='id') | sort }}"
+
+        - name: "FILTER | Get the domain and ipv4 IOCs"
+          crowdstrike.falcon.custom_ioc_info:
+            filter: "type:['domain','ipv4']"
+          register: ioc_by_types
+          no_log: true
+
+        - name: "FILTER | Verify that the type list gives the union"
+          ansible.builtin.assert:
+            that:
+              - ioc_by_types is not changed
+              - ioc_by_types.custom_iocs | map(attribute='id') | sort == ioc_domain_ipv4_ids
+            fail_msg: "The type list did not return the domain and ipv4 IOCs"
+            quiet: true
+
+        - name: "SKIP | Skip the empty-list check of the type list"
+          ansible.builtin.debug:
+            msg: "The tenant has no domain or ipv4 IOC, so the type list compares two empty lists"
+          when: ioc_domain_ipv4_ids | length == 0
+
+        - name: "FILTER | Get the IOCs that apply to all hosts"
+          crowdstrike.falcon.custom_ioc_info:
+            filter: "applied_globally:true"
+          register: ioc_global
+          no_log: true
+
+        - name: "FILTER | Verify that the applied_globally filter gives the global IOCs"
+          ansible.builtin.assert:
+            that:
+              - ioc_global is not changed
+              - ioc_global.custom_iocs | map(attribute='id') | sort == ioc_global_ids
+            fail_msg: "The applied_globally filter did not return the global IOCs"
+            quiet: true
+
+        - name: "SKIP | Skip the empty-list check of the applied_globally filter"
+          ansible.builtin.debug:
+            msg: "The tenant has no global IOC, so the applied_globally filter compares two empty lists"
+          when: ioc_global_ids | length == 0
+
+        - name: "SKIP | Skip the sort order checks"
+          ansible.builtin.debug:
+            msg: "The tenant has fewer than two IOCs, so a sort cannot show an order"
+          when: not ioc_has_two
+
+        - name: "SORT | Get the IOCs of one type with each sort value"
+          crowdstrike.falcon.custom_ioc_info:
+            filter: "type:'{{ ioc_item.type }}'"
+            sort: "{{ item }}"
+          loop:
+            - value.asc
+            - value.desc
+          loop_control:
+            label: "{{ item }}"
+          register: ioc_sorted_value
+          no_log: true
+
+        - name: "SORT | Verify the value order"
+          ansible.builtin.assert:
+            that:
+              - ioc_values | length > 0
+              - ioc_sorted_value.results[0] is not changed
+              - ioc_sorted_value.results[0].custom_iocs | map(attribute='value') | list == ioc_values | sort(case_sensitive=true)
+              - >-
+                ioc_sorted_value.results[1].custom_iocs | map(attribute='value') | list
+                == ioc_values | sort(case_sensitive=true, reverse=true)
+            fail_msg: "The value sort did not return the values in byte order"
+            quiet: true
+          vars:
+            ioc_values: "{{ ioc_all | selectattr('type', 'equalto', ioc_item.type) | map(attribute='value') | list }}"
+
+        - name: "SORT | Get all IOCs sorted by created_on, newest first"
+          crowdstrike.falcon.custom_ioc_info:
+            sort: created_on.desc
+          register: ioc_sorted_created
+          no_log: true
+
+        - name: "SORT | Verify the created_on order"
+          ansible.builtin.assert:
+            that:
+              - ioc_sorted_created is not changed
+              - ioc_created | length == ioc_all | length
+              # The fraction has no fixed length, so compare to the second.
+              - ioc_created == ioc_created | sort(reverse=true)
+              - >-
+                ioc_sorted_created.custom_iocs | map(attribute='id') | sort
+                == ioc_all | map(attribute='id') | sort
+            fail_msg: "The created_on sort returned another order"
+            quiet: true
+          vars:
+            ioc_created: >-
+              {{ ioc_sorted_created.custom_iocs | map(attribute='created_on')
+                 | map('regex_replace', '[.Z].*$', '') | list }}

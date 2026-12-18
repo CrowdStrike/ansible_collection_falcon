@@ -1,0 +1,36 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "pagination": {
+        "limit": 0,
+        "total": 1
+      },
+      "query_time": 0.514636952
+    },
+    "resources": [
+      {
+        "action": "no_action",
+        "applied_globally": true,
+        "created_by": "00000000000000000000000000000002",
+        "created_on": "2026-12-15T15:37:52.665286966Z",
+        "deleted": false,
+        "expired": false,
+        "from_parent": false,
+        "id": "0000000000000000000000000000000000000000000000000000000000000009",
+        "mobile_action": "no_action",
+        "modified_by": "00000000000000000000000000000002",
+        "modified_on": "2026-12-15T15:37:52.665286966Z",
+        "platforms": [
+          "windows"
+        ],
+        "severity": "",
+        "source": "ansible-unit-fixture-ioc-1797349068-src",
+        "type": "domain",
+        "value": "ansible-unit-fixture-ioc-global.test"
+      }
+    ]
+  },
+  "method": "indicator_create_v1",
+  "status_code": 201
+}
