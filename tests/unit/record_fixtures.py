@@ -3454,6 +3454,13 @@ def record_custom_ioc(rec, creds):
                 item for item in body["resources"]
                 if not isinstance(item, dict) or (item.get("source") or "").startswith(prefix)
             ]
+            # Keep the counts of the page in step with the IOCs that are left,
+            # so that the fixture holds no count of the other IOCs.
+            pagination = (body.get("meta") or {}).get("pagination")
+            if isinstance(pagination, dict):
+                for key in ("total", "offset"):
+                    if key in pagination:
+                        pagination[key] = len(body["resources"])
         return response
 
     def combined(case, **kwargs):

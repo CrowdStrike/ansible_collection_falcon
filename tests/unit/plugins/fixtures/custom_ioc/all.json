@@ -5,8 +5,8 @@
       "pagination": {
         "after": "opaque-token-3",
         "limit": 500,
-        "offset": 16,
-        "total": 16
+        "offset": 7,
+        "total": 7
       },
       "query_time": 0.015519609
     },

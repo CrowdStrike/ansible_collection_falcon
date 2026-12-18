@@ -83,6 +83,10 @@ def object_ids(data):
         for key, value in data.items():
             if key == "id" and isinstance(value, str):
                 yield value
+            elif key == "resources" and isinstance(value, list):
+                # A delete response lists the IDs as plain strings.
+                yield from (item for item in value if isinstance(item, str))
+                yield from object_ids(value)
             else:
                 yield from object_ids(value)
     elif isinstance(data, list):
