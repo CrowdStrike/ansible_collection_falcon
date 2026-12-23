@@ -1,0 +1,121 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.237328798,
+      "writes": {
+        "resources_affected": 1
+      }
+    },
+    "resources": [
+      {
+        "action_label": "Monitor",
+        "comment": "Managed by the crowdstrike.falcon.ioa_rule_group module",
+        "committed_on": "0001-01-01T00:00:00Z",
+        "created_by": "00000000000000000000000000000003",
+        "created_on": "2026-12-23T21:27:58.392238049Z",
+        "customer_id": "00000000000000000000000000000002",
+        "deleted": false,
+        "description": "",
+        "disposition_id": 10,
+        "enabled": false,
+        "field_values": [
+          {
+            "final_value": ".*",
+            "label": "Grandparent Image Filename",
+            "name": "GrandparentImageFilename",
+            "type": "excludable",
+            "value": ".*",
+            "values": [
+              {
+                "label": "include",
+                "value": ".*"
+              }
+            ]
+          },
+          {
+            "final_value": ".*",
+            "label": "Grandparent Command Line",
+            "name": "GrandparentCommandLine",
+            "type": "excludable",
+            "value": ".*",
+            "values": [
+              {
+                "label": "include",
+                "value": ".*"
+              }
+            ]
+          },
+          {
+            "final_value": ".*",
+            "label": "Parent Image Filename",
+            "name": "ParentImageFilename",
+            "type": "excludable",
+            "value": ".*",
+            "values": [
+              {
+                "label": "include",
+                "value": ".*"
+              }
+            ]
+          },
+          {
+            "final_value": ".*",
+            "label": "Parent Command Line",
+            "name": "ParentCommandLine",
+            "type": "excludable",
+            "value": ".*",
+            "values": [
+              {
+                "label": "include",
+                "value": ".*"
+              }
+            ]
+          },
+          {
+            "final_value": "(?i).*ansible-unit-fixture-iorg-crud.*",
+            "label": "Image Filename",
+            "name": "ImageFilename",
+            "type": "excludable",
+            "value": "(?i).*ansible-unit-fixture-iorg-crud.*",
+            "values": [
+              {
+                "label": "include",
+                "value": ".*ansible-unit-fixture-iorg-crud.*"
+              }
+            ]
+          },
+          {
+            "final_value": ".*",
+            "label": "Command Line",
+            "name": "CommandLine",
+            "type": "excludable",
+            "value": ".*",
+            "values": [
+              {
+                "label": "include",
+                "value": ".*"
+              }
+            ]
+          }
+        ],
+        "instance_id": "host4",
+        "instance_version": 1,
+        "magic_cookie": 2,
+        "modified_by": "00000000000000000000000000000003",
+        "modified_on": "2026-12-23T21:27:58.392238049Z",
+        "name": "same",
+        "pattern_id": "41014",
+        "pattern_severity": "informational",
+        "rulegroup_id": "00000000000000000000000000000004",
+        "ruletype_id": "12",
+        "ruletype_name": "Process Creation",
+        "version_ids": [
+          "1"
+        ]
+      }
+    ]
+  },
+  "method": "create_rule",
+  "status_code": 201
+}
