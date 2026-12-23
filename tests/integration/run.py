@@ -54,6 +54,9 @@ has. They skip their tests unless you opt in:
   * ``FALCON_TEST_USER_EMAIL=<address>``: the user target (an address on the
     CID's email domain allowlist whose mailbox accepts +tag addresses; the
     target makes and deletes users at <name>+ansible-int-user-<ts>-<tag>@<domain>)
+    and the user_role_assignment target (the same address; the target makes
+    one user at <name>+ansible-int-uassign-<ts>@<domain>, grants and revokes
+    the falconhost_read_only and help_desk roles of that user, and deletes it)
 
 'uv run' reads the script metadata at the top of this file and installs
 ansible-core, FalconPy and python-dotenv in a temporary environment. The
