@@ -1,0 +1,18 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 404,
+        "message": "no user found with uuid='00000000-0000-0000-0000-000000000057'"
+      }
+    ],
+    "meta": {
+      "query_time": 0.007405619,
+      "writes": {
+        "resources_affected": 0
+      }
+    }
+  },
+  "method": "delete_user_mssp",
+  "status_code": 404
+}

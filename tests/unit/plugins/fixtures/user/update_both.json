@@ -1,0 +1,25 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 1.515782033,
+      "writes": {
+        "resources_affected": 1
+      }
+    },
+    "resources": [
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-12-23T21:43:20.574827Z",
+        "first_name": "First57",
+        "last_name": "Last57",
+        "status": "active",
+        "uid": "user57@example.com",
+        "updated_at": "2026-12-23T21:43:23.956959Z",
+        "uuid": "00000000-0000-0000-0000-000000000057"
+      }
+    ]
+  },
+  "method": "update_user_mssp",
+  "status_code": 200
+}
