@@ -3791,10 +3791,10 @@ USER_EMAIL_ENV = "FALCON_TEST_USER_EMAIL"
 USER_PREFIX = "+ansible-unit-fixture-user-"
 
 
-def fixture_user_email(base, stamp, tag):
-    """Return base with +ansible-unit-fixture-user-<stamp>-<tag> put before the @."""
+def fixture_user_email(base, stamp, tag, prefix=USER_PREFIX):
+    """Return base with <prefix><stamp>-<tag> put before the @."""
     local, _sep, domain = base.partition("@")
-    return "%s%s%s-%s@%s" % (local, USER_PREFIX, stamp, tag, domain)
+    return "%s%s%s-%s@%s" % (local, prefix, stamp, tag, domain)
 
 
 def record_user_crud(rec, falcon, names):
@@ -3886,17 +3886,17 @@ def record_user_crud(rec, falcon, names):
         cleanup_test_users(rec, falcon, made)
 
 
-def test_user_uuids(falcon):
-    """Return the UUIDs of every user whose email has USER_PREFIX."""
+def test_user_uuids(falcon, prefix=USER_PREFIX):
+    """Return the UUIDs of every user whose email has prefix."""
     return [
         u.lower() for u in resources(
-            falcon.query_users(filter="uid:*'*%s*'" % USER_PREFIX, limit=500, offset=0)
+            falcon.query_users(filter="uid:*'*%s*'" % prefix, limit=500, offset=0)
         ) if isinstance(u, str)
     ]
 
 
-def cleanup_test_users(rec, falcon, uuids):
-    """Delete the users that the recording made, and check that none is left.
+def cleanup_test_users(rec, falcon, uuids, prefix=USER_PREFIX):
+    """Delete the users that the recording made, and check that none with prefix is left.
 
     Raises SystemExit(1) when a delete fails or a test user is left.
     """
@@ -3913,13 +3913,101 @@ def cleanup_test_users(rec, falcon, uuids):
         print("  user cleanup: get of a made user returned %s (expect 404)" % status)
         if status != 404:
             problems.append("get after delete returned %s" % status)
-    left = test_user_uuids(falcon)
+    left = test_user_uuids(falcon, prefix)
     print("  user cleanup: %d test users left (expect 0)" % len(left))
     if left:
         problems.append("%d test users left" % len(left))
     if problems:
         print("  user cleanup failed: %s" % "; ".join(problems))
         raise SystemExit(1)
+
+
+UASSIGN_PREFIX = "+ansible-unit-fixture-uassign-"
+# The recorder grants and revokes only these roles of the default set.
+UASSIGN_ROLES = ("falconhost_read_only", "help_desk")
+
+
+def record_user_role_assignment(rec, creds):
+    """Record the UserManagement calls of user_role_assignment.
+
+    It makes one user with the email of USER_EMAIL_ENV and a
+    +ansible-unit-fixture-uassign- tag, grants and revokes only UASSIGN_ROLES
+    on that user, and deletes it. Without USER_EMAIL_ENV no user is made.
+    The grants calls use the CID of the new user, as the module does.
+    """
+    from falconpy import UserManagement
+
+    falcon = UserManagement(**creds)
+
+    base = os.environ.get(USER_EMAIL_ENV, "").strip()
+    if rec.dry_run and not base:
+        base = "name@example.com"
+    if not base or "@" not in base:
+        print("  user_role_assignment: %s is not set; no user is made and nothing is recorded." % USER_EMAIL_ENV)
+        return
+
+    stamp = time.strftime("%Y%m%d%H%M%S")
+    email = fixture_user_email(base, stamp, "a", prefix=UASSIGN_PREFIX).lower()
+    names = {}
+    get = fake_person_names(falcon.retrieve_users, names)
+    made = []
+    cid = "0" * 32
+
+    def grants(case, uuid):
+        return rec.call(
+            case, "get_user_roles_combined", falcon.get_user_roles_combined,
+            user_uuid=uuid, cid=cid, direct_only=True, limit=500, offset=0,
+        )
+
+    def action(case, uuid, name, role_ids):
+        return rec.call(
+            case, "user_roles_action", falcon.user_roles_action,
+            body={"action": name, "cid": cid, "role_ids": role_ids, "uuid": uuid},
+        )
+
+    try:
+        created = {} if rec.dry_run else falcon.create_user_mssp(
+            body={"uid": email, "first_name": "Ansible", "last_name": "Unit"}
+        )
+        user = next((u for u in resources(created) if isinstance(u, dict)), {})
+        uuid = user.get("uuid")
+        if uuid:
+            made.append(uuid)
+        elif not rec.dry_run:
+            raise RuntimeError("create_user_mssp returned no user: %s" % created.get("status_code"))
+        uuid = uuid or "00000000-0000-0000-0000-000000000000"
+        # The grant API needs the CID in lower case.
+        cid = (user.get("cid") or "").strip().lower() or cid
+        if not rec.dry_run and len(cid) != 32:
+            raise RuntimeError("create_user_mssp returned the user without a CID")
+        if not rec.dry_run and uuid not in test_user_uuids(falcon, UASSIGN_PREFIX):
+            raise SystemExit(
+                "user_role_assignment: the cleanup filter does not find the new user; the recording stops"
+            )
+        rec.call(
+            "query_by_email", "query_users", falcon.query_users,
+            filter="uid:'%s'" % email, limit=500, offset=0,
+        )
+        rec.call("get_user", "retrieve_users", get, ids=[uuid])
+        grants("grants_empty", uuid)
+        action("grant_one", uuid, "grant", [UASSIGN_ROLES[0]])
+        grants("grants_one", uuid)
+        action("grant_two", uuid, "grant", [UASSIGN_ROLES[1]])
+        grants("grants_two", uuid)
+        # The API checks the role IDs on the write and refuses the whole call.
+        action("grant_unknown", uuid, "grant", ["ansible_unit_no_such_role"])
+        action("revoke_unknown", uuid, "revoke", ["ansible_unit_no_such_role"])
+        action("revoke_one", uuid, "revoke", [UASSIGN_ROLES[0]])
+        grants("grants_help_desk", uuid)
+        if not rec.dry_run:
+            status = falcon.delete_user_mssp(user_uuid=uuid)["status_code"]
+            if status == 200:
+                made.remove(uuid)
+        rec.call("get_deleted", "retrieve_users", get, ids=[uuid])
+        # A grant to a deleted user gives a 5xx.
+        action("grant_deleted", uuid, "grant", [UASSIGN_ROLES[0]])
+    finally:
+        cleanup_test_users(rec, falcon, made, UASSIGN_PREFIX)
 
 
 SCENARIOS = {
@@ -3950,6 +4038,7 @@ SCENARIOS = {
     "custom_ioc": record_custom_ioc,
     "user_role": record_user_role,
     "user": record_user,
+    "user_role_assignment": record_user_role_assignment,
 }
 
 

@@ -1,0 +1,18 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "invalid roleID='ansible_unit_no_such_role' specified"
+      }
+    ],
+    "meta": {
+      "query_time": 0.069552958,
+      "writes": {
+        "resources_affected": 0
+      }
+    }
+  },
+  "method": "user_roles_action",
+  "status_code": 400
+}
