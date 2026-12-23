@@ -35,6 +35,9 @@ SHA256_RE = re.compile(r"(?<![0-9a-fA-F])[0-9a-f]{64}(?![0-9a-fA-F])")
 # Secret scanners treat this as an API client ID, also with a fake ID.
 CLIENT_ID_RE = re.compile(r"api-client-id:[0-9a-fA-F]{32}")
 TOKEN_KEYS = ("access_token", "refresh_token", "uninstall_token", "ingest_token", "token")
+# The fake forms that the recorder gives a created_by or modified_by value.
+USER_KEYS = ("created_by", "modified_by")
+FAKE_USER_RE = re.compile(r"|api-client-id:fixture-client-\d+|0{24}\d{8}|user\d+@example\.com|user\d+")
 
 
 def fixture_files():
@@ -44,16 +47,16 @@ def fixture_files():
                 yield os.path.relpath(os.path.join(root, name), FIXTURES_DIR)
 
 
-def token_values(data):
+def key_values(data, keys):
     if isinstance(data, dict):
         for key, value in data.items():
-            if key in TOKEN_KEYS and isinstance(value, str):
+            if key in keys and isinstance(value, str):
                 yield key, value
             else:
-                yield from token_values(value)
+                yield from key_values(value, keys)
     elif isinstance(data, list):
         for value in data:
-            yield from token_values(value)
+            yield from key_values(value, keys)
 
 
 @pytest.mark.parametrize("path", list(fixture_files()))
@@ -65,7 +68,9 @@ def test_fixture_has_no_tenant_data(path):
     real_ids = [v for v in HEX32_RE.findall(text) if not (v.isdigit() and int(v) < 10**8)]
     real_uuids = [v for v in UUID_RE.findall(text) if not v.startswith("00000000-0000-0000-0000-")]
     real_emails = [d for d in EMAIL_RE.findall(text) if d != "example.com"]
-    tokens = [k for k, v in token_values(data) if v not in ("", "REDACTED")]
+    tokens = [k for k, v in key_values(data, TOKEN_KEYS) if v not in ("", "REDACTED")]
+    # A plain user name (the creator of a default policy, for example).
+    users = [k for k, v in key_values(data, USER_KEYS) if not FAKE_USER_RE.fullmatch(v)]
     client_ids = CLIENT_ID_RE.findall(text)
     opaque = OPAQUE_RE.findall(SHA256_RE.sub("", FAKE_HEX32_RE.sub("", text)))
 
@@ -73,6 +78,7 @@ def test_fixture_has_no_tenant_data(path):
     assert real_uuids == []
     assert real_emails == []
     assert tokens == []
+    assert users == []
     assert opaque == []
     assert client_ids == []
     assert "trace_id" not in text

@@ -34,6 +34,10 @@ target), and it must run between tests/integration/precedence_guard.py
 snapshot and restore. It moves only the two policies that it makes, and puts
 the order of the start back at the end.
 
+The third exception is sensor_update_policy/update_default_same: it sends the
+current description of the Mac platform_default policy again, and runs only
+with FALCON_TEST_DEFAULT_POLICY=1. Without the flag the service skips it.
+
 Every response goes through the Sanitizer before it is written: IDs, emails,
 IP and MAC addresses, host names and tokens are replaced. Then the script
 checks that no credential and no original ID is left in the output. If one is
@@ -144,8 +148,12 @@ DROP_KEYS = {"trace_id", "powered_by"}
 # The values that the Sanitizer makes. --only compares them across runs.
 FAKE_VALUE_RE = re.compile(
     r"0{24}\d{8}|00000000-0000-0000-0000-\d{12}|user\d+@example\.com|192\.0\.2\.\d+|2001:db8::[0-9a-f]+"
-    r"|00-00-5e-00-53-[0-9a-f]{2}|opaque-token-\d+|\b(?:host|tag|asset)\d+\b"
+    r"|00-00-5e-00-53-[0-9a-f]{2}|opaque-token-\d+|\b(?:host|tag|asset|user)\d+\b"
 )
+# created_by and modified_by hold an API client, an ID or a user. A value that
+# _string() did not turn into one of these fake forms is a plain user name.
+USER_KEYS = {"created_by", "modified_by"}
+FAKE_USER_RE = re.compile(r"|api-client-id:fixture-client-\d+|0{24}\d{8}|user\d+@example\.com|user\d+")
 
 
 def is_fake_hex32(value):
@@ -172,7 +180,7 @@ class Sanitizer:
         self.hex64_ids = hex64_ids
         self.maps = {
             "hex": {}, "uuid": {}, "email": {}, "host": {}, "ip": {}, "mac": {}, "tag": {},
-            "asset": {}, "opaque": {}, "hex64": {},
+            "asset": {}, "opaque": {}, "hex64": {}, "user": {},
         }
 
     def _fake(self, kind, value, make):
@@ -242,6 +250,11 @@ class Sanitizer:
             return self._fake("mac", value, lambda n: "00-00-5e-00-53-%02x" % (n % 256))
         if key.endswith("_ip") or key.endswith("ip_address") or key.endswith("ip_addresses") or key == "ip":
             return self._ip(value)
+        if key in USER_KEYS:
+            faked = self._string(value)
+            if FAKE_USER_RE.fullmatch(faked):
+                return faked
+            return self._fake("user", value, lambda n: "user%d" % n)
         return self._string(value)
 
     def clean(self, data, key=""):
@@ -443,8 +456,21 @@ def record_sensor_update_policy(rec, creds):
         if group_ids:
             groups.delete_host_groups(ids=group_ids)
 
+    def cleanup_arm64():
+        if rec.dry_run:
+            return
+        for policy in resources(falcon.query_combined_policies_v2(filter=arm64_filter)):
+            if policy.get("enabled"):
+                falcon.perform_policies_action(action_name="disable", ids=[policy["id"]])
+            falcon.delete_policies(ids=[policy["id"]])
+
+    # The build_arm64 cases use their own policy, so the other fixtures stay as they are.
+    arm64_name = "%s-arm64" % PREFIX
+    arm64_filter = "name.raw:'%s'+platform_name:'Linux'" % arm64_name
+
     if rec.cleanup_only:
         cleanup()
+        cleanup_arm64()
         return
 
     builds = rec.call(
@@ -567,8 +593,78 @@ def record_sensor_update_policy(rec, creds):
         )
         rec.call("delete", "delete_policies", falcon.delete_policies, ids=[policy_id])
         rec.call("get_missing", "get_policies_v2", falcon.get_policies_v2, ids=[policy_id])
+        record_sensor_update_arm64(rec, falcon, arm64_name, build)
+        record_sensor_update_default(rec, falcon)
     finally:
         cleanup()
+        cleanup_arm64()
+
+
+def record_sensor_update_arm64(rec, falcon, name, x86_build):
+    """Record the build_arm64 cases on a disabled Linux test policy with no host groups.
+
+    The tagged builds are different for each architecture, so an x86 tagged
+    build as the arm64 build gives the 400 of update_arm64_bad.
+    """
+    arm_builds = ["00000|n|tagged|1", "00000|n-1|tagged|1"]
+    if not rec.dry_run:
+        found = [b["build"] for b in resources(falcon.query_combined_builds(platform="linuxarm64", stage="prod"))]
+        arm_builds = (found + arm_builds)[:2]
+
+    def arm64(build):
+        return [{"platform": "LinuxArm64", "build": build}]
+
+    created = rec.call(
+        "create_arm64", "create_policies_v2", falcon.create_policies_v2,
+        body={"resources": [{
+            "name": name, "platform_name": "Linux", "description": "Fixture policy",
+            "settings": {"variants": arm64(arm_builds[0])},
+        }]},
+    )
+    arm64_id = (resources(created) or [{"id": "0" * 32}])[0]["id"]
+    rec.call("get_arm64", "get_policies_v2", falcon.get_policies_v2, ids=[arm64_id])
+    rec.call(
+        "update_arm64", "update_policies_v2", falcon.update_policies_v2,
+        body={"resources": [{"id": arm64_id, "settings": {"variants": arm64(arm_builds[1])}}]},
+    )
+    rec.call("get_after_arm64", "get_policies_v2", falcon.get_policies_v2, ids=[arm64_id])
+    rec.call(
+        "update_arm64_bad", "update_policies_v2", falcon.update_policies_v2,
+        body={"resources": [{"id": arm64_id, "settings": {"variants": arm64(x86_build)}}]},
+    )
+    # An empty build turns the arm64 sensor updates off: the API stores variants: null.
+    rec.call(
+        "update_arm64_off", "update_policies_v2", falcon.update_policies_v2,
+        body={"resources": [{"id": arm64_id, "settings": {"variants": arm64("")}}]},
+    )
+    rec.call("get_after_arm64_off", "get_policies_v2", falcon.get_policies_v2, ids=[arm64_id])
+
+
+def record_sensor_update_default(rec, falcon):
+    """Record the reads of the Mac platform_default policy, and one opt-in write.
+
+    The default policy applies to every host with no other policy, so the
+    write case update_default_same runs only with FALCON_TEST_DEFAULT_POLICY=1
+    (the same flag as the default policy block of the integration target). It
+    sends the current description again, so the policy does not change.
+    """
+    query = rec.call(
+        "query_default_mac", "query_combined_policies_v2", falcon.query_combined_policies_v2,
+        filter="name.raw:'platform_default'+platform_name:'Mac'", limit=500, offset=0,
+    )
+    default = (resources(query) or [{"id": "0" * 32, "description": "Platform default policy"}])[0]
+    rec.call("get_default_mac", "get_policies_v2", falcon.get_policies_v2, ids=[default["id"]])
+    if not rec.dry_run and os.environ.get("FALCON_TEST_DEFAULT_POLICY") != "1":
+        print(
+            "  sensor_update_policy/update_default_same: skipped. Set FALCON_TEST_DEFAULT_POLICY=1 to "
+            "record it. It writes to the Mac platform_default policy (the same description again), "
+            "so run it only on a test tenant."
+        )
+        return
+    rec.call(
+        "update_default_same", "update_policies_v2", falcon.update_policies_v2,
+        body={"resources": [{"id": default["id"], "description": default.get("description")}]},
+    )
 
 
 def drop_long_setting_ids(func):

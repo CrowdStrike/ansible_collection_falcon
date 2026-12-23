@@ -1,0 +1,49 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 1.0871164229999999
+    },
+    "resources": [
+      {
+        "cid": "00000000000000000000000000000005",
+        "created_by": "user1",
+        "created_timestamp": "2021-08-06T12:45:22.849869596Z",
+        "description": "Platform default policy",
+        "enabled": true,
+        "groups": [],
+        "id": "00000000000000000000000000000011",
+        "modified_by": "api-client-id:fixture-client-6",
+        "modified_timestamp": "2026-12-23T23:47:42.558015142Z",
+        "name": "platform_default",
+        "platform_name": "Mac",
+        "settings": {
+          "build": "21602|n|tagged|18",
+          "is_lts_build": true,
+          "scheduler": {
+            "enabled": true,
+            "schedules": [
+              {
+                "days": [
+                  0,
+                  3
+                ],
+                "end": "16:40",
+                "start": "12:40"
+              }
+            ],
+            "timezone": "Etc/UTC"
+          },
+          "sensor_version": "8.13.21602",
+          "show_early_adopter_builds": false,
+          "show_ltv_builds": false,
+          "stage": "prod",
+          "uninstall_protection": "ENABLED",
+          "variants": null
+        }
+      }
+    ]
+  },
+  "method": "update_policies_v2",
+  "status_code": 200
+}

@@ -1,0 +1,15 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "invalid build 19609|n-1|tagged|5 for platform LinuxArm64"
+      }
+    ],
+    "meta": {
+      "query_time": 0.051476209
+    }
+  },
+  "method": "update_policies_v2",
+  "status_code": 400
+}
