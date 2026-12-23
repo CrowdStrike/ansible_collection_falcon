@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.004459093
+    },
+    "resources": [
+      {
+        "max_active_tokens": 50,
+        "tokens_required": false
+      }
+    ]
+  },
+  "method": "customer_settings_update",
+  "status_code": 200
+}
