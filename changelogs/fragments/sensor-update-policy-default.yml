@@ -1,0 +1,7 @@
+---
+minor_changes:
+  - sensor_update_policy - manage the ``platform_default`` policy of a platform. Find it by ``policy_id``, or by ``name=platform_default`` with ``platform_name``. The module can change the description, ``build``, ``build_arm64``, ``uninstall_protection`` and ``scheduler`` of the default policy. Before any change, the module fails with a clear message when a task deletes, renames or disables the default policy, or assigns host groups to it, because the API does not allow these. With ``name=platform_default`` the module never creates a policy.
+  - sensor_update_policy - new option ``build_arm64`` sets the sensor build of the arm64 hosts of a Linux policy. An empty string turns the sensor updates of those hosts off.
+  - sensor_update_policy - under Flight Control, a search by name can return policies of other CIDs. When the policies with the name belong to more than one CID, the module keeps the policy of the CID of the credentials. This case needs the Sensor download READ API scope. Other searches do not need it.
+bugfixes:
+  - sensor_update_policy - an update sends only the values that change. Before this fix, every update sent the policy name and the other set values. An update of a ``platform_default`` policy then failed, because the API refuses any name in an update of a default policy.
