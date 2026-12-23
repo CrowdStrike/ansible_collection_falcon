@@ -1,0 +1,337 @@
+---
+# Integration tests for the user_role_assignment module
+#
+# Requirements:
+#   FALCON_CLIENT_ID        - API client ID
+#   FALCON_CLIENT_SECRET    - API client secret
+#   FALCON_CLOUD            - Falcon cloud region (optional, defaults to us-1)
+#   FALCON_TEST_USER_EMAIL  - an address on the email domain allowlist of the CID
+#                             whose mailbox accepts +tag addresses; set it to run
+#                             these tests
+#
+# API scopes: User Management [READ, WRITE]
+#
+# The test makes one user with the email
+# <name>+ansible-int-uassign-<timestamp>@<domain>, built from
+# FALCON_TEST_USER_EMAIL, grants and revokes the falconhost_read_only and
+# help_desk roles of that user only, and deletes the user. Falcon sends the
+# mailbox an email with a link to set a password for the new user.
+# The tasks that return a user or an email use no_log, and the asserts use quiet,
+# so the output does not show the address.
+#
+# Cleanup: the always section deletes the user, then searches with filter
+# "uid:*'*+ansible-int-uassign-<timestamp>*'", which matches the emails that
+# contain the prefix of this run, and deletes each user that it finds.
+
+- name: Gather minimal facts for timestamp
+  ansible.builtin.setup:
+    gather_subset:
+      - date_time
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: "SKIP | Skip the user_role_assignment tests"
+  ansible.builtin.debug:
+    msg: >-
+      Set FALCON_TEST_USER_EMAIL=<address> to an address on the email domain allowlist
+      of the CID whose mailbox accepts +tag addresses to run the user_role_assignment tests
+  when: lookup('env', 'FALCON_TEST_USER_EMAIL') | length == 0
+
+- name: Run the user_role_assignment lifecycle
+  when: lookup('env', 'FALCON_TEST_USER_EMAIL') | length > 0
+  block:
+    - name: "SETUP | Set the test prefix"
+      ansible.builtin.set_fact:
+        uassign_prefix: "ansible-int-uassign-{{ ansible_facts.date_time.iso8601_basic_short | lower }}"
+        uassign_mail_local: "{{ lookup('env', 'FALCON_TEST_USER_EMAIL') | split('@') | first }}"
+        uassign_mail_domain: "{{ lookup('env', 'FALCON_TEST_USER_EMAIL') | split('@') | last }}"
+      no_log: true
+
+    - name: "SETUP | Set the test email and the cleanup filter"
+      ansible.builtin.set_fact:
+        uassign_email: "{{ (uassign_mail_local ~ '+' ~ uassign_prefix ~ '@' ~ uassign_mail_domain) | lower }}"
+        uassign_cleanup_filter: "uid:*'*+{{ uassign_prefix }}*'"
+        uassign_missing_uuid: "11111111-2222-3333-4444-555555555555"
+      no_log: true
+
+    - name: "SETUP | Create the test user"
+      crowdstrike.falcon.user:
+        email: "{{ uassign_email }}"
+        first_name: Ansible
+        last_name: Int
+      register: uassign_user
+      no_log: true
+
+    - name: "SETUP | Search for the user of this run with the cleanup filter"
+      crowdstrike.falcon.user_info:
+        filter: "{{ uassign_cleanup_filter }}"
+      register: uassign_prefix_info
+      no_log: true
+
+    - name: "SETUP | Verify the user and that the cleanup filter finds it"
+      ansible.builtin.assert:
+        that:
+          - uassign_user is changed
+          - uassign_user.user.uuid | length > 0
+          - uassign_prefix_info.users | map(attribute='uuid') | list == [uassign_user.user.uuid]
+        fail_msg: "The test user was not created, or the cleanup filter did not find it"
+        quiet: true
+
+    - name: "SETUP | Set the user UUID"
+      ansible.builtin.set_fact:
+        uassign_uuid: "{{ uassign_user.user.uuid }}"
+
+    # =====================================================================
+    # Phase 1: grant by UUID
+    # =====================================================================
+
+    - name: "GRANT | Grant falconhost_read_only by UUID"
+      crowdstrike.falcon.user_role_assignment:
+        user_uuid: "{{ uassign_uuid }}"
+        role_ids:
+          - falconhost_read_only
+      register: uassign_grant
+
+    - name: "GRANT | Verify the grant"
+      ansible.builtin.assert:
+        that:
+          - uassign_grant is changed
+          - uassign_grant.user_uuid == uassign_uuid
+          - uassign_grant.cid | length == 32
+          - uassign_grant.cid == uassign_user.user.cid
+          - uassign_grant.role_ids == ['falconhost_read_only']
+          - uassign_grant.granted == ['falconhost_read_only']
+          - uassign_grant.revoked == []
+          - uassign_grant.roles | map(attribute='role_id') | list == ['falconhost_read_only']
+          - uassign_grant.roles[0].role_name | length > 0
+        fail_msg: "The grant returned unexpected data"
+
+    - name: "GRANT | Grant falconhost_read_only again"
+      crowdstrike.falcon.user_role_assignment:
+        user_uuid: "{{ uassign_uuid }}"
+        role_ids:
+          - falconhost_read_only
+      register: uassign_grant_again
+
+    - name: "GRANT | Verify idempotence"
+      ansible.builtin.assert:
+        that:
+          - uassign_grant_again is not changed
+          - uassign_grant_again.granted == []
+          - uassign_grant_again.revoked == []
+          - uassign_grant_again.role_ids == ['falconhost_read_only']
+        fail_msg: "The second grant was not idempotent"
+
+    # =====================================================================
+    # Phase 2: check mode
+    # =====================================================================
+
+    - name: "CHECK | Add help_desk (check mode)"
+      crowdstrike.falcon.user_role_assignment:
+        user_uuid: "{{ uassign_uuid }}"
+        role_ids:
+          - falconhost_read_only
+          - help_desk
+      check_mode: true
+      register: uassign_check
+
+    - name: "CHECK | Read the grants again with the same role list (check mode)"
+      crowdstrike.falcon.user_role_assignment:
+        user_uuid: "{{ uassign_uuid }}"
+        role_ids:
+          - falconhost_read_only
+          - help_desk
+      check_mode: true
+      register: uassign_check_read
+
+    - name: "CHECK | Verify that check mode predicted the grant and granted nothing"
+      ansible.builtin.assert:
+        that:
+          - uassign_check is changed
+          - uassign_check.granted == ['help_desk']
+          - uassign_check.revoked == []
+          - uassign_check.role_ids == ['falconhost_read_only', 'help_desk']
+          - uassign_check_read is changed
+          - uassign_check_read.granted == ['help_desk']
+          - uassign_check_read.roles | map(attribute='role_id') | list == ['falconhost_read_only']
+        fail_msg: "Check mode did not predict the grant, or it granted the role"
+
+    # =====================================================================
+    # Phase 3: grant by email, diff mode
+    # =====================================================================
+
+    - name: "EMAIL | Grant help_desk by email (diff mode)"
+      crowdstrike.falcon.user_role_assignment:
+        email: "{{ uassign_email }}"
+        role_ids:
+          - help_desk
+      diff: true
+      register: uassign_email_grant
+      no_log: true
+
+    - name: "EMAIL | Verify the grant and the diff"
+      ansible.builtin.assert:
+        that:
+          - uassign_email_grant is changed
+          - uassign_email_grant.user_uuid == uassign_uuid
+          - uassign_email_grant.granted == ['help_desk']
+          - uassign_email_grant.revoked == []
+          - uassign_email_grant.role_ids == ['falconhost_read_only', 'help_desk']
+          - uassign_email_grant.roles | map(attribute='role_id') | sort == ['falconhost_read_only', 'help_desk']
+          - uassign_email_grant.diff.before.role_ids == ['falconhost_read_only']
+          - uassign_email_grant.diff.after.role_ids == ['falconhost_read_only', 'help_desk']
+        fail_msg: "The grant by email returned unexpected data"
+        quiet: true
+
+    # =====================================================================
+    # Phase 4: purge
+    # =====================================================================
+
+    - name: "PURGE | Keep only help_desk"
+      crowdstrike.falcon.user_role_assignment:
+        user_uuid: "{{ uassign_uuid }}"
+        role_ids:
+          - help_desk
+        purge: true
+      register: uassign_purge
+
+    - name: "PURGE | Keep only help_desk again"
+      crowdstrike.falcon.user_role_assignment:
+        user_uuid: "{{ uassign_uuid }}"
+        role_ids:
+          - help_desk
+        purge: true
+      register: uassign_purge_again
+
+    - name: "PURGE | Verify the purge and idempotence"
+      ansible.builtin.assert:
+        that:
+          - uassign_purge is changed
+          - uassign_purge.granted == []
+          - uassign_purge.revoked == ['falconhost_read_only']
+          - uassign_purge.role_ids == ['help_desk']
+          - uassign_purge.roles | map(attribute='role_id') | list == ['help_desk']
+          - uassign_purge_again is not changed
+          - uassign_purge_again.revoked == []
+          - uassign_purge_again.role_ids == ['help_desk']
+        fail_msg: "The purge returned unexpected data"
+
+    # =====================================================================
+    # Phase 5: revoke
+    # =====================================================================
+
+    - name: "REVOKE | Revoke help_desk"
+      crowdstrike.falcon.user_role_assignment:
+        user_uuid: "{{ uassign_uuid }}"
+        role_ids:
+          - help_desk
+        state: absent
+      register: uassign_revoke
+
+    - name: "REVOKE | Revoke help_desk again"
+      crowdstrike.falcon.user_role_assignment:
+        user_uuid: "{{ uassign_uuid }}"
+        role_ids:
+          - help_desk
+        state: absent
+      register: uassign_revoke_again
+
+    - name: "REVOKE | Verify the revoke and idempotence"
+      ansible.builtin.assert:
+        that:
+          - uassign_revoke is changed
+          - uassign_revoke.revoked == ['help_desk']
+          - uassign_revoke.role_ids == []
+          - uassign_revoke.roles == []
+          - uassign_revoke_again is not changed
+          - uassign_revoke_again.revoked == []
+          - uassign_revoke_again.role_ids == []
+        fail_msg: "The revoke returned unexpected data"
+
+    # =====================================================================
+    # Phase 6: errors
+    # =====================================================================
+
+    - name: "ERROR | Grant a role ID that does not exist"
+      crowdstrike.falcon.user_role_assignment:
+        user_uuid: "{{ uassign_uuid }}"
+        role_ids:
+          - ansible_int_no_such_role
+      register: uassign_bad_role
+      ignore_errors: true
+
+    - name: "ERROR | Grant to a user UUID that does not exist"
+      crowdstrike.falcon.user_role_assignment:
+        user_uuid: "{{ uassign_missing_uuid }}"
+        role_ids:
+          - falconhost_read_only
+      register: uassign_missing_user
+      ignore_errors: true
+
+    - name: "ERROR | Read the grants after the errors (check mode)"
+      crowdstrike.falcon.user_role_assignment:
+        user_uuid: "{{ uassign_uuid }}"
+        role_ids: []
+        purge: true
+      check_mode: true
+      register: uassign_error_read
+
+    - name: "ERROR | Verify the errors"
+      ansible.builtin.assert:
+        that:
+          - uassign_bad_role is failed
+          - uassign_bad_role is not changed
+          - "'invalid roleID' in uassign_bad_role.msg"
+          - uassign_missing_user is failed
+          - uassign_missing_user is not changed
+          - "'User not found' in uassign_missing_user.msg"
+          - uassign_error_read.roles == []
+        fail_msg: "An error was not reported as expected, or a role was granted"
+
+  always:
+    - name: "CLEANUP | Delete the test user"
+      crowdstrike.falcon.user:
+        email: "{{ uassign_email }}"
+        state: absent
+      failed_when: false
+      when: uassign_email is defined
+      no_log: true
+
+    - name: "CLEANUP | Search for the users of this run"
+      crowdstrike.falcon.user_info:
+        filter: "{{ uassign_cleanup_filter }}"
+      register: uassign_cleanup_info
+      when: uassign_cleanup_filter is defined
+      no_log: true
+
+    - name: "CLEANUP | Delete the users of this run that are left"
+      crowdstrike.falcon.user:
+        email: "{{ item.uid }}"
+        state: absent
+      loop: "{{ uassign_cleanup_info.users | default([]) }}"
+      loop_control:
+        label: "{{ ansible_loop.index }}"
+        extended: true
+      failed_when: false
+      when: uassign_cleanup_filter is defined
+      no_log: true
+
+    - name: "CLEANUP | Search again for the users of this run"
+      crowdstrike.falcon.user_info:
+        filter: "{{ uassign_cleanup_filter }}"
+      register: uassign_cleanup_left
+      when: uassign_cleanup_filter is defined
+      no_log: true
+
+    - name: "CLEANUP | Verify that no user of this run is left"
+      ansible.builtin.assert:
+        that:
+          - uassign_cleanup_left.users | length == 0
+        fail_msg: "{{ uassign_cleanup_left.users | length }} users of this run are left"
+        quiet: true
+      when: uassign_cleanup_filter is defined
