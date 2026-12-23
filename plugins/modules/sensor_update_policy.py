@@ -37,6 +37,10 @@ options:
       - B(Preferred method) for idempotent operations - works for create, update, and delete.
       - When used with I(platform_name), provides true Ansible idempotency across the entire policy lifecycle.
       - Cannot be used to rename existing policies.
+      - C(platform_default) with I(platform_name) selects the default policy of that platform.
+        The module never creates it, and fails when it is not found. See the notes.
+      - The name C(platform_default) is reserved for the default policies. The module fails when
+        I(policy_id) is the ID of another policy and I(name=platform_default).
     type: str
     required: false
   policy_id:
@@ -73,14 +77,28 @@ options:
       - "Build format examples: C(20008|n-1|tagged|1), C(19320|Auto), C(17804)."
       - "For sensor updates disabled, omit this parameter entirely."
       - "B(Note): Simple values like C(n-1), C(tagged) are not supported by the API."
+      - On a Linux policy, this is the build for x86_64 hosts. Use I(build_arm64) for arm64 hosts.
     type: str
     required: false
+  build_arm64:
+    description:
+      - The sensor version setting for the arm64 hosts of a Linux policy.
+      - Valid only with I(platform_name=Linux) or a Linux policy. The module fails for another platform.
+      - "Build format examples: C(19609|n-1|tagged|12), C(19609)."
+      - The tagged builds are different for each architecture. Use the
+        M(crowdstrike.falcon.sensor_update_builds_info) module with C(platform=linuxarm64) to get the
+        arm64 build values of your tenant.
+      - An empty string turns the sensor updates of the arm64 hosts off.
+      - When not set, the module does not change the arm64 build of the policy.
+    type: str
+    required: false
+    version_added: "4.17.0"
   uninstall_protection:
     description:
       - The uninstall protection setting for hosts with this policy.
       - C(ENABLED) protects the sensor from unauthorized uninstallation.
       - C(DISABLED) allows end users to uninstall the sensor.
-      - C(MAINTENANCE_MODE) enables maintenance mode for the sensor.
+      - C(MAINTENANCE_MODE) turns on bulk maintenance mode for the hosts with this policy.
     type: str
     choices: ["ENABLED", "DISABLED", "MAINTENANCE_MODE"]
     required: false
@@ -140,6 +158,7 @@ options:
       - Whether the policy should be enabled.
       - Policies must be enabled to affect hosts.
       - New policies are disabled by default.
+      - A C(platform_default) policy is always enabled. The module fails with I(enabled=false) for it.
     type: bool
     required: false
 
@@ -176,10 +195,19 @@ notes:
   - B(Policy Deletion:) Policies must be disabled before they can be deleted.
     The module handles this automatically.
   - B(Host Group Management:) Host group changes are made after the policy is created or updated.
+  - B(Default Policy:) Each platform has a default policy named C(platform_default). It applies to
+    every host that has no other sensor update policy, so test a change on another policy first.
+    Find it with I(name=platform_default) and I(platform_name), or with I(policy_id).
+    The module can change its description, I(build), I(build_arm64), I(uninstall_protection) and
+    I(scheduler). It fails before any change when the task deletes, renames or disables the default
+    policy, or assigns host groups to it.
+  - B(Flight Control:) A name search can return policies of other CIDs. When the policies with the
+    name belong to more than one CID, the module keeps the policies of the CID of the credentials.
 
 requirements:
   - Sensor update policies [B(READ), B(WRITE)] API scope
   - Host Groups [B(READ)] API scope, only when I(host_groups) adds host groups or has host group names
+  - Sensor download [B(READ)] API scope, only when a name search returns policies of more than one CID (Flight Control)
 
 author:
   - Carlos Matos (@carlosmmatos)
@@ -228,6 +256,14 @@ EXAMPLES = r"""
           days: [1, 2, 3, 4, 5]  # Weekdays
     state: present
 
+- name: Set the x86_64 and arm64 sensor builds of a Linux policy
+  crowdstrike.falcon.sensor_update_policy:
+    name: "Linux Production Policy"
+    platform_name: Linux
+    build: "19609|n-1|tagged|5"
+    build_arm64: "19609|n-1|tagged|12"
+    state: present
+
 - name: Create policy with sensor updates disabled (omit build parameter)
   crowdstrike.falcon.sensor_update_policy:
     name: "No Updates Policy"
@@ -236,6 +272,23 @@ EXAMPLES = r"""
     uninstall_protection: ENABLED
     # Omit 'build' parameter to disable sensor updates
     state: present
+
+# DEFAULT POLICY (platform_default)
+# The default policy of a platform applies to every host with no other policy.
+
+- name: Set the sensor builds and the update schedule of the default Linux policy
+  crowdstrike.falcon.sensor_update_policy:
+    name: platform_default
+    platform_name: Linux
+    build: "19609|n-1|tagged|5"
+    build_arm64: "19609|n-1|tagged|12"
+    scheduler:
+      enabled: true
+      timezone: "Etc/UTC"
+      schedules:
+        - start: "22:00"
+          end: "23:59"
+          days: [1, 2, 3, 4, 5]
 
 # ALTERNATIVE PATTERNS (using policy_id)
 # These examples show the alternative approach using policy IDs
@@ -335,6 +388,43 @@ sensor_update_policy:
           type: dict
           returned: when configured
           sample: {"enabled": true, "timezone": "America/Chicago"}
+        variants:
+          description:
+            - The builds for other architectures of the policy. A Linux policy has one item with
+              the platform C(LinuxArm64) when its arm64 build is set.
+          type: list
+          elements: dict
+          returned: when the policy has one
+          contains:
+            platform:
+              description: The architecture of the build.
+              type: str
+              returned: success
+              sample: "LinuxArm64"
+            build:
+              description: The sensor version setting for this architecture.
+              type: str
+              returned: success
+              sample: "19609|n-1|tagged|12"
+            sensor_version:
+              description: The sensor version of the build.
+              type: str
+              returned: success
+            stage:
+              description: The release stage of the build.
+              type: str
+              returned: success
+              sample: "prod"
+            is_lts_build:
+              description: Whether the build is a long-term support build.
+              type: bool
+              returned: success
+              sample: false
+            is_future_ltv:
+              description: The C(is_future_ltv) flag of the build, as the API returns it.
+              type: bool
+              returned: success
+              sample: false
     groups:
       description: The host groups assigned to the policy.
       type: list
@@ -391,10 +481,11 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     authenticate,
     check_falconpy_version,
     escape_fql_value,
-    find_by_exact_name,
+    fetch_all_pages,
     get_one_by_id,
     handle_return_errors,
     normalize_id_params,
+    same_name,
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.diff_utils import (
     diff_view,
@@ -405,10 +496,16 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.host_group_util
     membership_changes,
     resolve_host_groups,
 )
+from ansible_collections.crowdstrike.falcon.plugins.module_utils.policy_precedence import (
+    DEFAULT_POLICY_NAME,
+    PrecedenceError,
+    cid_of,
+    read_own_cid,
+)
 
 FALCONPY_IMPORT_ERROR = None
 try:
-    from falconpy import HostGroup, SensorUpdatePolicy
+    from falconpy import HostGroup, SensorDownload, SensorUpdatePolicy
 
     HAS_FALCONPY = True
 except ImportError:
@@ -421,6 +518,21 @@ LABEL = "sensor update policy"
 # The diff keys. The settings keys are under "settings" in the API object.
 DIFF_FIELDS = ("name", "platform_name", "description", "enabled")
 DIFF_SETTINGS = ("build", "uninstall_protection", "scheduler")
+# The platform value of the arm64 build in settings.variants. The API compares it with case.
+ARM64_PLATFORM = "LinuxArm64"
+
+
+def current_arm64(policy):
+    """Return the arm64 build of a policy, or "" when it has none (variants is null)."""
+    for variant in ((policy or {}).get("settings") or {}).get("variants") or []:
+        if variant.get("platform") == ARM64_PLATFORM:
+            return variant.get("build") or ""
+    return ""
+
+
+def is_default(policy):
+    """Return True when the policy is the platform_default policy of its platform."""
+    return bool(policy) and policy.get("name") == DEFAULT_POLICY_NAME
 
 
 def policy_view(module, policy, overrides=None):
@@ -431,7 +543,9 @@ def policy_view(module, policy, overrides=None):
         flat.update((policy.get("settings") or {}).items())
         if module.params.get("host_groups") is not None and module.params["state"] == "present":
             flat["groups"] = sorted(current_group_ids(policy))
-    fields = {key: key for key in DIFF_FIELDS + DIFF_SETTINGS + ("groups",)}
+        if module.params.get("build_arm64") is not None and module.params["state"] == "present":
+            flat["build_arm64"] = current_arm64(policy)
+    fields = {key: key for key in DIFF_FIELDS + DIFF_SETTINGS + ("build_arm64", "groups")}
     return diff_view(flat, fields, overrides)
 
 
@@ -456,12 +570,12 @@ def planned_view(module, policy, changes):
     changes is the tuple of the host group IDs to add and to remove.
     """
     params = module.params
-    overrides = {key: params.get(key) for key in ("description", "enabled") + DIFF_SETTINGS}
+    overrides = {key: params.get(key) for key in ("description", "enabled", "build_arm64") + DIFF_SETTINGS}
     overrides["name"] = params.get("name") or None
     if policy is None:
         overrides["platform_name"] = params.get("platform_name")
         # create_sensor_update_policy() sends only the values that are not empty.
-        for key in ("description",) + DIFF_SETTINGS:
+        for key in ("description", "build_arm64") + DIFF_SETTINGS:
             overrides[key] = params.get(key) or None
     if params.get("host_groups") is not None:
         to_add, to_remove = changes
@@ -478,23 +592,14 @@ def argspec():
             name=dict(type="str", required=False),
             policy_id=dict(type="str", required=False, aliases=["sensor_update_policy"]),
             description=dict(type="str", required=False),
-            platform_name=dict(
-                type="str",
-                choices=["Windows", "Mac", "Linux"],
-                required=False,
-            ),
+            platform_name=dict(type="str", choices=["Windows", "Mac", "Linux"], required=False),
             build=dict(type="str", required=False),
-            uninstall_protection=dict(
-                type="str",
-                choices=["ENABLED", "DISABLED", "MAINTENANCE_MODE"],
-                required=False,
-            ),
+            build_arm64=dict(type="str", required=False),
+            uninstall_protection=dict(type="str", choices=["ENABLED", "DISABLED", "MAINTENANCE_MODE"], required=False),
             scheduler=dict(type="dict", required=False),
             host_groups=dict(type="list", elements="str", required=False),
             purge_host_groups=dict(type="bool", default=False),
-            host_group_action=dict(
-                type="str", choices=["add", "remove"], required=False
-            ),
+            host_group_action=dict(type="str", choices=["add", "remove"], required=False),
             enabled=dict(type="bool", required=False),
         )
     )
@@ -513,38 +618,29 @@ def validate_parameters(module):
     # Validate required parameters for different states
     if state == "present":
         if not policy_id and not name:
-            module.fail_json(
-                msg="Either 'name' (for new policies) or 'policy_id' (for existing policies) is required when state=present"
-            )
+            module.fail_json(msg="Either 'name' (for new policies) or 'policy_id' (for existing policies) is required when state=present")
         # If creating a new policy (name provided but no policy_id), platform_name is required
         if name and not policy_id and not platform_name:
-            module.fail_json(
-                msg="Parameter 'platform_name' is required when creating a new policy with 'name'"
-            )
+            module.fail_json(msg="Parameter 'platform_name' is required when creating a new policy with 'name'")
     elif state == "absent":
         if not policy_id and not name:
-            module.fail_json(
-                msg="Either 'policy_id' (for ID-based deletion) or 'name' (for name-based deletion) is required when state=absent"
-            )
+            module.fail_json(msg="Either 'policy_id' (for ID-based deletion) or 'name' (for name-based deletion) is required when state=absent")
         if name and not policy_id and not platform_name:
-            module.fail_json(
-                msg="Parameter 'platform_name' is required when using 'name' for deletion"
-            )
+            module.fail_json(msg="Parameter 'platform_name' is required when using 'name' for deletion")
 
     # Validate host group action parameters
     if host_group_action and not host_groups:
-        module.fail_json(
-            msg="Parameter 'host_groups' is required when 'host_group_action' is specified"
-        )
+        module.fail_json(msg="Parameter 'host_groups' is required when 'host_group_action' is specified")
 
     if host_groups is not None and not all(host_groups):
         module.fail_json(msg="Parameter 'host_groups' must not contain an empty ID")
 
+    if platform_name:
+        check_arm64_platform(module, {}, platform_name)
+
     # Only purge_host_groups=true conflicts: false is the default.
     if host_group_action and module.params.get("purge_host_groups"):
-        module.fail_json(
-            msg="Parameters are mutually exclusive: purge_host_groups, host_group_action"
-        )
+        module.fail_json(msg="Parameters are mutually exclusive: purge_host_groups, host_group_action")
 
 
 def get_existing_policy(falcon, module, result, policy_id):
@@ -558,20 +654,54 @@ def find_policy_by_name(falcon, module, result, name, platform_name=None):
     The API filter name.raw:'x' is an exact, case-sensitive match. A policy
     name cannot hold a quote or a backslash (the API rejects it), but the
     escape keeps the filter valid for such a name.
+
+    Under Flight Control the search also returns the policies of other CIDs
+    (each CID has its own platform_default policy). When the matches belong
+    to more than one CID, only the policies of the CID of the credentials
+    are kept.
     """
     filter_expr = f"name.raw:'{escape_fql_value(name)}'"
     if platform_name:
         filter_expr += f"+platform_name:'{platform_name}'"
 
-    return find_by_exact_name(
+    items, dummy = fetch_all_pages(
         module,
         result,
         falcon.query_combined_policies_v2,
-        filter_expr,
-        name,
-        label="sensor update policy",
-        match=lambda policy: not platform_name or policy.get("platform_name") == platform_name,
+        {"filter": filter_expr},
+        500,
+        action=f"searching for the {LABEL}",
     )
+    matches = [
+        policy for policy in items
+        if same_name(policy.get("name"), name)
+        and (not platform_name or policy.get("platform_name") == platform_name)
+    ]
+    if len(matches) > 1 and len({cid_of(policy) for policy in matches}) > 1:
+        try:
+            # Only here, so that other tenants make no second login and need no Sensor download scope.
+            own_cid = read_own_cid(lambda: authenticate(module, SensorDownload).get_sensor_installer_ccid())
+        except PrecedenceError as error:
+            failed = dict(result)
+            if error.errors:
+                failed["errors"] = error.errors
+            module.fail_json(msg=str(error), **failed)
+        matches = [policy for policy in matches if cid_of(policy) == own_cid]
+    if len(matches) > 1:
+        module.fail_json(msg=f"More than one {LABEL} is named '{name}'", **result)
+    return matches[0] if matches else None
+
+
+def find_policy(falcon, module, result):
+    """Return the policy found by policy_id or by name and its ID, or (None, None) when no policy has the name."""
+    policy_id = module.params.get("policy_id")
+    if policy_id:
+        policy = get_existing_policy(falcon, module, result, policy_id)
+        if not policy:
+            module.fail_json(msg=f"Sensor update policy with ID '{policy_id}' not found")
+        return policy, policy_id
+    policy = find_policy_by_name(falcon, module, result, module.params["name"], module.params.get("platform_name"))
+    return policy, policy["id"] if policy else None
 
 
 def create_sensor_update_policy(falcon, module):
@@ -592,6 +722,8 @@ def create_sensor_update_policy(falcon, module):
         settings["uninstall_protection"] = module.params["uninstall_protection"]
     if module.params.get("scheduler"):
         settings["scheduler"] = module.params["scheduler"]
+    if module.params.get("build_arm64"):
+        settings["variants"] = [{"platform": ARM64_PLATFORM, "build": module.params["build_arm64"]}]
 
     if settings:
         policy_data["settings"] = settings
@@ -600,29 +732,37 @@ def create_sensor_update_policy(falcon, module):
     return falcon.create_policies_v2(body=body)
 
 
-def update_sensor_update_policy(falcon, module, policy_id):
-    """Update an existing sensor update policy."""
-    policy_data = {"id": policy_id}
+def planned_update(current_policy, module):
+    """Return the fields of the update that differ from the current policy.
 
-    # Only include parameters that should be updated
-    if module.params.get("name"):
-        policy_data["name"] = module.params["name"]
-    if module.params.get("description") is not None:
-        policy_data["description"] = module.params["description"]
+    The API keeps the fields that an update does not send. The name is sent
+    only when it changes: the API refuses any name in an update of a
+    platform_default policy, also its own name.
+    """
+    params = module.params
+    current_settings = current_policy.get("settings") or {}
+    policy_data = {}
+    if params.get("name") and current_policy.get("name") != params["name"]:
+        policy_data["name"] = params["name"]
+    if params.get("description") is not None and current_policy.get("description") != params["description"]:
+        policy_data["description"] = params["description"]
 
-    # Build settings object for updates
     settings = {}
-    if module.params.get("build") is not None:
-        settings["build"] = module.params["build"]
-    if module.params.get("uninstall_protection") is not None:
-        settings["uninstall_protection"] = module.params["uninstall_protection"]
-    if module.params.get("scheduler") is not None:
-        settings["scheduler"] = module.params["scheduler"]
-
+    for key in DIFF_SETTINGS:
+        # The API replaces the scheduler as a whole, so it is sent as given.
+        if params.get(key) is not None and current_settings.get(key) != params[key]:
+            settings[key] = params[key]
+    if params.get("build_arm64") is not None and current_arm64(current_policy) != params["build_arm64"]:
+        # An empty build turns the arm64 sensor updates off (the API then stores variants: null).
+        settings["variants"] = [{"platform": ARM64_PLATFORM, "build": params["build_arm64"]}]
     if settings:
         policy_data["settings"] = settings
+    return policy_data
 
-    body = {"resources": [policy_data]}
+
+def update_sensor_update_policy(falcon, policy_id, policy_data):
+    """Update an existing sensor update policy with the fields that change."""
+    body = {"resources": [dict({"id": policy_id}, **policy_data)]}
     return falcon.update_policies_v2(body=body)
 
 
@@ -660,67 +800,44 @@ def change_groups(falcon, module, result, policy_id, changes):
             handle_return_errors(module, result, api_result)
         successful_groups.extend(group_ids)
         for error in api_result["body"].get("errors") or []:
-            failed_groups.append(
-                {
-                    "code": error.get("code", 0),
-                    "message": error.get("message", "Unknown error"),
-                }
-            )
+            failed_groups.append({"code": error.get("code", 0), "message": error.get("message", "Unknown error")})
     return {"successful_groups": successful_groups, "failed_groups": failed_groups}
 
 
-def policy_needs_update(current_policy, module):
-    """Check if the current policy needs to be updated based on module parameters."""
+def check_arm64_platform(module, result, platform_name):
+    """Fail when build_arm64 is set for a policy of a platform other than Linux."""
+    if module.params.get("build_arm64") is not None and platform_name != "Linux":
+        module.fail_json(msg=f"Parameter 'build_arm64' is only valid for Linux policies, not '{platform_name}'", **result)
+
+
+def check_policy_rules(module, result, current_policy):
+    """Fail before any write call for a change that the API does not allow.
+
+    current_policy is the policy found by ID or by name, or None.
+    """
+    params = module.params
+    name = params.get("name") or ""
     if current_policy is None:
-        return False
-
-    needs_update = False
-
-    # Check name (only if provided and different)
-    if (
-        module.params.get("name")
-        and current_policy.get("name") != module.params["name"]
-    ):
-        needs_update = True
-
-    # Check description (only if provided and different)
-    if (
-        module.params.get("description") is not None
-        and current_policy.get("description") != module.params["description"]
-    ):
-        needs_update = True
-
-    # Check settings
-    current_settings = current_policy.get("settings", {})
-
-    # Check build setting
-    if (
-        module.params.get("build") is not None
-        and current_settings.get("build") != module.params["build"]
-    ):
-        needs_update = True
-
-    # Check uninstall protection setting
-    if (
-        module.params.get("uninstall_protection") is not None
-        and current_settings.get("uninstall_protection")
-        != module.params["uninstall_protection"]
-    ):
-        needs_update = True
-
-    # Check scheduler setting (simplified comparison)
-    if (
-        module.params.get("scheduler") is not None
-        and current_settings.get("scheduler") != module.params["scheduler"]
-    ):
-        needs_update = True
-
-    return needs_update
+        if name == DEFAULT_POLICY_NAME:
+            platform = params.get("platform_name")
+            module.fail_json(msg=f"No {DEFAULT_POLICY_NAME} {LABEL} was found for platform '{platform}'", **result)
+        return
+    if not is_default(current_policy):
+        if name == DEFAULT_POLICY_NAME:
+            module.fail_json(msg=f"The name {DEFAULT_POLICY_NAME} is reserved for the default policy of each platform", **result)
+    elif name and name != DEFAULT_POLICY_NAME:
+        module.fail_json(msg=f"The {DEFAULT_POLICY_NAME} {LABEL} cannot be renamed", **result)
+    elif params.get("host_groups"):
+        module.fail_json(msg=f"Host groups cannot be assigned to the {DEFAULT_POLICY_NAME} {LABEL}", **result)
+    elif params.get("enabled") is False:
+        module.fail_json(msg=f"The {DEFAULT_POLICY_NAME} {LABEL} cannot be disabled", **result)
+    check_arm64_platform(module, result, current_policy.get("platform_name"))
 
 
 def policy_needs_enable_disable(current_policy, module):
     """Check if the policy needs to be enabled or disabled."""
-    if module.params.get("enabled") is None or current_policy is None:
+    # A platform_default policy is always enabled, and the API refuses to enable it.
+    if module.params.get("enabled") is None or current_policy is None or is_default(current_policy):
         return False, None
 
     current_enabled = current_policy.get("enabled", False)
@@ -746,14 +863,13 @@ def main():
     check_falconpy_version(module, HAS_FALCONPY, FALCONPY_IMPORT_ERROR)
 
     normalize_id_params(module, "policy_id", "host_groups")
-
-    # Validate parameters
+    # Strip the name once: the rules, the search filter, the update and the diff all use it.
+    if module.params.get("name") is not None:
+        module.params["name"] = module.params["name"].strip()
     validate_parameters(module)
 
-    # Extract parameters
     state = module.params["state"]
     name = module.params.get("name")
-    policy_id_param = module.params.get("policy_id")
     platform_name = module.params.get("platform_name")
 
     # Authenticate and create service instance
@@ -766,27 +882,12 @@ def main():
             module.params["host_groups"] = resolve_host_groups(
                 module, result, lambda: authenticate(module, HostGroup), module.params["host_groups"]
             )
-            current_policy = None
-            policy_id = policy_id_param
+            current_policy, policy_id = find_policy(falcon, module, result)
 
-            # If a policy ID is given, get the existing policy
-            if policy_id:
-                current_policy = get_existing_policy(falcon, module, result, policy_id)
-                if not current_policy:
-                    module.fail_json(
-                        msg=f"Sensor update policy with ID '{policy_id}' not found"
-                    )
-            # If name provided, check if policy exists
-            elif name:
-                current_policy = find_policy_by_name(falcon, module, result, name, platform_name)
-                if current_policy:
-                    policy_id = current_policy["id"]
-
+            check_policy_rules(module, result, current_policy)
             changes = group_changes(module, current_policy)
             # The add action returns 200 for a missing group and adds nothing.
-            check_host_groups(
-                module, result, lambda: authenticate(module, HostGroup), changes[0], LABEL
-            )
+            check_host_groups(module, result, lambda: authenticate(module, HostGroup), changes[0], LABEL)
             diff_before = policy_view(module, current_policy)
             diff_after = planned_view(module, current_policy, changes)
 
@@ -794,9 +895,7 @@ def main():
             if current_policy is None:
                 # Create new policy
                 if not name:
-                    module.fail_json(
-                        msg="Parameter 'name' is required when creating a new policy"
-                    )
+                    module.fail_json(msg="Parameter 'name' is required when creating a new policy")
 
                 if module.check_mode:
                     result["changed"] = True
@@ -806,46 +905,38 @@ def main():
                         "description": module.params.get("description", ""),
                     }
                 else:
+                    # Set before each write call: a call that fails or raises can still change the policy.
+                    result["changed"] = True
                     create_result = create_sensor_update_policy(falcon, module)
                     if create_result["status_code"] != 200:
                         handle_return_errors(module, result, create_result)
 
                     if create_result["body"]["resources"]:
                         policy_id = create_result["body"]["resources"][0]["id"]
-                        # Set changed before the read: a failed read must still report the write.
-                        result["changed"] = True
                         current_policy = get_existing_policy(falcon, module, result, policy_id)
             else:
                 # Update existing policy if needed
-                if policy_needs_update(current_policy, module):
+                policy_data = planned_update(current_policy, module)
+                if policy_data:
                     if module.check_mode:
                         result["changed"] = True
                     else:
-                        update_result = update_sensor_update_policy(
-                            falcon,
-                            module,
-                            policy_id,
-                        )
+                        result["changed"] = True
+                        update_result = update_sensor_update_policy(falcon, policy_id, policy_data)
                         if update_result["status_code"] != 200:
                             handle_return_errors(module, result, update_result)
-                        result["changed"] = True
                         current_policy = get_existing_policy(falcon, module, result, policy_id)
 
             # Handle enable/disable if needed
-            needs_enable_disable, should_enable = policy_needs_enable_disable(
-                current_policy,
-                module,
-            )
+            needs_enable_disable, should_enable = policy_needs_enable_disable(current_policy, module)
             if needs_enable_disable:
                 if module.check_mode:
                     result["changed"] = True
                 else:
-                    enable_result = enable_disable_policy(
-                        falcon, policy_id, should_enable
-                    )
+                    result["changed"] = True
+                    enable_result = enable_disable_policy(falcon, policy_id, should_enable)
                     if enable_result["status_code"] != 200:
                         handle_return_errors(module, result, enable_result)
-                    result["changed"] = True
                     current_policy = get_existing_policy(falcon, module, result, policy_id)
 
             # Add and remove only the host groups that need a change
@@ -857,9 +948,7 @@ def main():
                         "failed_groups": [],
                     }
                 else:
-                    result["host_group_results"] = change_groups(
-                        falcon, module, result, policy_id, changes
-                    )
+                    result["host_group_results"] = change_groups(falcon, module, result, policy_id, changes)
 
             if result["changed"]:
                 set_diff(module, result, diff_before, diff_after)
@@ -873,27 +962,17 @@ def main():
 
         elif state == "absent":
             # Delete policy - support both ID and name-based lookup
-            current_policy = None
-            policy_id = policy_id_param
+            current_policy, policy_id = find_policy(falcon, module, result)
 
-            # If a policy ID is given, get the existing policy
-            if policy_id:
-                current_policy = get_existing_policy(falcon, module, result, policy_id)
-                if not current_policy:
-                    module.fail_json(
-                        msg=f"Sensor update policy with ID '{policy_id}' not found"
-                    )
-            # If name provided, check if policy exists
-            elif name:
-                current_policy = find_policy_by_name(falcon, module, result, name, platform_name)
-                if current_policy:
-                    policy_id = current_policy["id"]
+            if is_default(current_policy):
+                module.fail_json(msg=f"The {DEFAULT_POLICY_NAME} {LABEL} cannot be deleted", **result)
 
             if current_policy:
                 set_diff(module, result, policy_view(module, current_policy), {})
                 if module.check_mode:
                     result["changed"] = True
                 else:
+                    result["changed"] = True
                     # Disable policy first if enabled
                     if current_policy.get("enabled", False):
                         disable_result = enable_disable_policy(falcon, policy_id, False)
@@ -904,14 +983,9 @@ def main():
                     delete_result = delete_sensor_update_policy(falcon, policy_id)
                     if delete_result["status_code"] != 200:
                         handle_return_errors(module, result, delete_result)
-                    result["changed"] = True
 
     except Exception as e:
-        module.fail_json(
-            msg=f"Unexpected error: {str(e)}",
-            exception=traceback.format_exc(),
-            **result,
-        )
+        module.fail_json(msg=f"Unexpected error: {str(e)}", exception=traceback.format_exc(), **result)
 
     module.exit_json(**result)
 
