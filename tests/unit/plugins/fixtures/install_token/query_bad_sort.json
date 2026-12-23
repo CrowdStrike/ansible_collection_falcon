@@ -1,0 +1,21 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "invalid sort: unsupported property: last_used_timestamp"
+      }
+    ],
+    "meta": {
+      "pagination": {
+        "limit": 1000,
+        "offset": 0,
+        "total": 0
+      },
+      "query_time": 0.000297917
+    },
+    "resources": []
+  },
+  "method": "tokens_query",
+  "status_code": 400
+}

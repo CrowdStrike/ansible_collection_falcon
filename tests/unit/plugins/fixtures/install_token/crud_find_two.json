@@ -1,0 +1,19 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "pagination": {
+        "limit": 1000,
+        "offset": 0,
+        "total": 2
+      },
+      "query_time": 0.003760594
+    },
+    "resources": [
+      "00000000000000000000000000000006",
+      "00000000000000000000000000000008"
+    ]
+  },
+  "method": "tokens_query",
+  "status_code": 200
+}

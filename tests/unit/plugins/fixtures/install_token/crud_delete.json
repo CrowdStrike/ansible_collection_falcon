@@ -1,0 +1,12 @@
+{
+  "body": {
+    "meta": {
+      "query_time": 0.042114948,
+      "writes": {
+        "resources_affected": 1
+      }
+    }
+  },
+  "method": "tokens_delete",
+  "status_code": 200
+}
