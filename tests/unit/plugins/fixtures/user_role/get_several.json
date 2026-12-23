@@ -1,0 +1,34 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.00801604
+    },
+    "resources": [
+      {
+        "description": "View detections and exclusions and search for events. View all Identity Protection info. View FileVantage file integrity policies, rule groups, and activity. View firewall rules, rule groups, policies, and firewall events. Download Forensics app. View data about assets, accounts, and applications in Exposure management. View asset data and registered accounts in Cloud Workloads Discovery.",
+        "display_name": "Falcon Analyst - Read Only",
+        "id": "falconhost_read_only",
+        "is_global": true,
+        "type": "default"
+      },
+      {
+        "description": "View detections, host management, installation tokens, prevention policies, file exclusions, sensor update policies, and dashboards.",
+        "display_name": "Help Desk Analyst",
+        "id": "help_desk",
+        "is_global": true,
+        "type": "default"
+      },
+      {
+        "cid": "00000000000000000000000000000004",
+        "description": "A custom role",
+        "display_name": "Custom role 3",
+        "id": "00000000000000000000000000000001",
+        "is_global": false,
+        "type": "custom"
+      }
+    ]
+  },
+  "method": "get_roles_mssp",
+  "status_code": 200
+}

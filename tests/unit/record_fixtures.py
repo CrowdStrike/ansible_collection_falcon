@@ -1478,6 +1478,38 @@ def record_flight_control(rec, creds):
     )
 
 
+def fake_custom_roles(func):
+    """Wrap a user role get so that custom roles have neutral names.
+
+    The name and the description of a custom role are tenant data. Default
+    roles keep theirs.
+    """
+
+    def call(**kwargs):
+        response = func(**kwargs)
+        for n, item in enumerate(resources(response), 1):
+            if isinstance(item, dict) and item.get("type") != "default":
+                item["display_name"] = "Custom role %d" % n
+                item["description"] = "A custom role"
+        return response
+
+    return call
+
+
+def record_user_role(rec, creds):
+    """Record the UserManagement calls used by user_role_info. Read only."""
+    from falconpy import UserManagement
+
+    falcon = UserManagement(**creds)
+    query = rec.call("query_all", "query_roles", falcon.query_roles)
+    known = resources(query)
+    # Default roles, then one custom role (a 32-hex ID) when the tenant has one.
+    wanted = [i for i in ("falconhost_read_only", "help_desk") if i in known or rec.dry_run]
+    wanted += [i for i in known if HEX32_RE.fullmatch(i)][:1]
+    rec.call("get_several", "get_roles_mssp", fake_custom_roles(falcon.get_roles_mssp), ids=wanted)
+    rec.call("get_missing", "get_roles_mssp", falcon.get_roles_mssp, ids=["f" * 32])
+
+
 # Intel rule records also have descriptions and tags from CrowdStrike
 # Intelligence reports. The fixtures keep only these fields.
 INTEL_RULE_FIELDS = ("id", "name", "type", "created_date", "last_modified_date")
@@ -3712,6 +3744,7 @@ SCENARIOS = {
     "ioa_exclusion": record_ioa_exclusion,
     "certificate_exclusion": record_certificate_exclusion,
     "custom_ioc": record_custom_ioc,
+    "user_role": record_user_role,
 }
 
 
