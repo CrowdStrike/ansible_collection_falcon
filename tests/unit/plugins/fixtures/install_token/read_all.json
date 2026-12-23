@@ -1,0 +1,56 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.002355523
+    },
+    "resources": [
+      {
+        "created_timestamp": "2024-08-07T15:17:02Z",
+        "expires_timestamp": null,
+        "id": "00000000000000000000000000000003",
+        "label": "token1",
+        "last_used_timestamp": null,
+        "revoked_timestamp": null,
+        "status": "valid",
+        "type": "customer_managed",
+        "value": "REDACTED"
+      },
+      {
+        "created_timestamp": "2026-09-15T22:22:01Z",
+        "expires_timestamp": null,
+        "id": "00000000000000000000000000000001",
+        "label": "token2",
+        "last_used_timestamp": null,
+        "revoked_timestamp": null,
+        "status": "valid",
+        "type": "customer_managed",
+        "value": "REDACTED"
+      },
+      {
+        "created_timestamp": "2026-09-24T22:05:20Z",
+        "expires_timestamp": null,
+        "id": "00000000000000000000000000000004",
+        "label": "token3",
+        "last_used_timestamp": null,
+        "revoked_timestamp": null,
+        "status": "valid",
+        "type": "customer_managed",
+        "value": "REDACTED"
+      },
+      {
+        "created_timestamp": "2026-09-24T22:05:21Z",
+        "expires_timestamp": null,
+        "id": "00000000000000000000000000000002",
+        "label": "token4",
+        "last_used_timestamp": null,
+        "revoked_timestamp": null,
+        "status": "valid",
+        "type": "customer_managed",
+        "value": "REDACTED"
+      }
+    ]
+  },
+  "method": "tokens_read",
+  "status_code": 200
+}

@@ -1,0 +1,23 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.007054196
+    },
+    "resources": [
+      {
+        "created_timestamp": "2026-12-23T22:35:37Z",
+        "expires_timestamp": "2026-12-24T22:35:37Z",
+        "id": "00000000000000000000000000000009",
+        "label": "ansible-unit-fixture-itok-revoke",
+        "last_used_timestamp": null,
+        "revoked_timestamp": "2026-12-23T22:35:37Z",
+        "status": "revoked",
+        "type": "customer_managed",
+        "value": "REDACTED"
+      }
+    ]
+  },
+  "method": "tokens_update",
+  "status_code": 200
+}

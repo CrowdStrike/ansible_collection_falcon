@@ -1,0 +1,21 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "invalid FQL request: fql: badfield is an unknown property"
+      }
+    ],
+    "meta": {
+      "pagination": {
+        "limit": 1000,
+        "offset": 0,
+        "total": 0
+      },
+      "query_time": 0.000415195
+    },
+    "resources": []
+  },
+  "method": "tokens_query",
+  "status_code": 400
+}

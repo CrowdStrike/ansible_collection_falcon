@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "token label contains invalid characters"
+      }
+    ],
+    "meta": {
+      "query_time": 0.000348156
+    },
+    "resources": []
+  },
+  "method": "tokens_update",
+  "status_code": 400
+}

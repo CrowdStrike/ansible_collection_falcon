@@ -1,0 +1,23 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.004976894
+    },
+    "resources": [
+      {
+        "created_timestamp": "2026-12-23T22:35:31Z",
+        "expires_timestamp": null,
+        "id": "00000000000000000000000000000006",
+        "label": "ansible-unit-fixture-itok-b",
+        "last_used_timestamp": null,
+        "revoked_timestamp": null,
+        "status": "valid",
+        "type": "customer_managed",
+        "value": "REDACTED"
+      }
+    ]
+  },
+  "method": "tokens_update",
+  "status_code": 200
+}
