@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "pagination": {
+        "limit": 500,
+        "offset": 0,
+        "total": 0
+      },
+      "query_time": 0.056345428
+    },
+    "resources": []
+  },
+  "method": "get_user_roles_combined",
+  "status_code": 200
+}
