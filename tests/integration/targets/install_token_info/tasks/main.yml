@@ -1,0 +1,285 @@
+---
+# Integration tests for the install_token_info module
+#
+# Requirements:
+#   FALCON_CLIENT_ID     - API client ID
+#   FALCON_CLIENT_SECRET - API client secret
+#   FALCON_CLOUD         - Falcon cloud region (optional, defaults to us-1)
+#
+# API scopes: Installation Tokens [READ]
+#
+# The test only reads. It changes nothing in the tenant and makes no tokens,
+# so it has no cleanup. It reads all installation tokens once and derives
+# every ID, name and expected list from that read, so it names no tenant
+# object. When the tenant lacks the data for a check, the check is skipped
+# with a debug message. A token value is a secret and the token names are
+# tenant data, so the tasks that return them use no_log and the asserts use
+# quiet.
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: Set test variables
+  ansible.builtin.set_fact:
+    tok_missing_id: "{{ 'f' * 32 }}"
+
+- name: Run read-only installation token tests
+  block:
+    # =====================================================================
+    # Phase 1: all tokens
+    # =====================================================================
+
+    - name: "EXAMPLE | Get all installation tokens"
+      crowdstrike.falcon.install_token_info:
+      register: tok_all_info
+      no_log: true
+
+    - name: "READ | Derive the expected values from the first read"
+      ansible.builtin.set_fact:
+        tok_all: "{{ tok_all_info.install_tokens }}"
+        tok_has_item: "{{ tok_all_info.install_tokens | length > 0 }}"
+        tok_has_two: "{{ tok_all_info.install_tokens | length > 1 }}"
+        tok_item: "{{ tok_all_info.install_tokens | first | default({}) }}"
+        tok_ids: "{{ tok_all_info.install_tokens | map(attribute='id') | list }}"
+      no_log: true
+
+    - name: "READ | Verify that the result is a list of tokens with unique IDs and no value"
+      ansible.builtin.assert:
+        that:
+          - tok_all_info is not changed
+          - tok_all | type_debug == 'list'
+          - tok_ids | unique | list | length == tok_all | length
+          - tok_all | selectattr('value', 'defined') | list == []
+          - tok_all_info.meta.pagination.total == tok_all | length
+        fail_msg: "Get all did not return a list of tokens with unique IDs and no value"
+        quiet: true
+
+    # =====================================================================
+    # Phase 2: checks that need no tenant data
+    # =====================================================================
+
+    - name: "BY ID | Get tokens with an empty ID list"
+      crowdstrike.falcon.install_token_info:
+        token_ids: []
+      register: tok_by_no_ids
+
+    - name: "BY ID | Verify that an empty ID list gives no tokens"
+      ansible.builtin.assert:
+        that:
+          - tok_by_no_ids is not changed
+          - tok_by_no_ids.install_tokens == []
+        fail_msg: "An empty ID list returned tokens"
+
+    - name: "FILTER | Search with a field that the API does not know"
+      crowdstrike.falcon.install_token_info:
+        filter: "badfield:'x'"
+      register: tok_bad_filter
+      ignore_errors: true
+
+    - name: "FILTER | Verify that an unknown field fails with an error"
+      ansible.builtin.assert:
+        that:
+          - tok_bad_filter is failed
+          - tok_bad_filter is not changed
+          - "'unknown property' in tok_bad_filter.msg"
+        fail_msg: "An unknown filter field did not fail with the API message"
+
+    - name: "SKIP | Skip the checks that need a token"
+      ansible.builtin.debug:
+        msg: "The tenant has no installation token, so the ID, name, filter and sort checks are skipped"
+      when: not tok_has_item
+
+    # =====================================================================
+    # Phase 3: the examples and the checks that need a token
+    # =====================================================================
+
+    - name: Run the checks that need a token
+      when: tok_has_item
+      block:
+        - name: "EXAMPLE | Get installation tokens by ID"
+          crowdstrike.falcon.install_token_info:
+            token_ids: "{{ tok_ids | reverse | list }}"
+          register: tok_by_ids
+          no_log: true
+
+        - name: "BY ID | Verify that the tokens come in the order of the request"
+          ansible.builtin.assert:
+            that:
+              - tok_by_ids is not changed
+              - tok_by_ids.install_tokens | map(attribute='id') | list == tok_ids | reverse | list
+              - tok_by_ids.install_tokens | selectattr('value', 'defined') | list == []
+            fail_msg: "The IDs did not return the tokens in the order of the request"
+            quiet: true
+
+        - name: "BY ID | Get a found and a missing token"
+          crowdstrike.falcon.install_token_info:
+            token_ids:
+              - "{{ tok_item.id }}"
+              - "{{ tok_missing_id }}"
+          register: tok_by_found_and_missing
+          ignore_errors: true
+          no_log: true
+
+        - name: "BY ID | Verify that the failed result keeps the found token"
+          ansible.builtin.assert:
+            that:
+              - tok_by_found_and_missing is failed
+              - tok_by_found_and_missing is not changed
+              - >-
+                tok_by_found_and_missing.msg == 'Installation token not found: ' ~ tok_missing_id
+              - tok_by_found_and_missing.install_tokens | map(attribute='id') | list == [tok_item.id]
+            fail_msg: "A found and a missing ID did not fail with the found token"
+            quiet: true
+
+        - name: "EXAMPLE | Get the installation tokens with a name"
+          crowdstrike.falcon.install_token_info:
+            name: "{{ tok_item.label }}"
+          register: tok_by_name
+          no_log: true
+
+        - name: "NAME | Verify that every token has that exact name"
+          ansible.builtin.assert:
+            that:
+              - tok_by_name is not changed
+              - tok_expected_ids | length > 0
+              - tok_by_name.install_tokens | map(attribute='id') | sort == tok_expected_ids
+              - tok_by_name.install_tokens | rejectattr('label', 'equalto', tok_item.label) | list == []
+            fail_msg: "The name did not return exactly the tokens of that name"
+            quiet: true
+          vars:
+            tok_expected_ids: "{{ tok_all | selectattr('label', 'equalto', tok_item.label) | map(attribute='id') | sort }}"
+
+        - name: "NAME | Get the tokens with the name in another case"
+          crowdstrike.falcon.install_token_info:
+            name: "{{ tok_other_case }}"
+          register: tok_by_other_case
+          no_log: true
+          vars:
+            tok_other_case: "{{ tok_item.label | upper if tok_item.label != tok_item.label | upper else tok_item.label | lower }}"
+
+        - name: "NAME | Verify that the other case returns no token of another name"
+          ansible.builtin.assert:
+            that:
+              - tok_by_other_case is not changed
+              - tok_by_other_case.install_tokens | rejectattr('label', 'equalto', tok_other_case) | list == []
+            fail_msg: "The name in another case returned a token whose name differs from it"
+            quiet: true
+          vars:
+            tok_other_case: "{{ tok_item.label | upper if tok_item.label != tok_item.label | upper else tok_item.label | lower }}"
+
+        - name: "EXAMPLE | Get an installation token with its value"
+          crowdstrike.falcon.install_token_info:
+            name: "{{ tok_item.label }}"
+            include_value: true
+          no_log: true
+          register: token_info
+
+        - name: "VALUE | Verify that every token has a value"
+          ansible.builtin.assert:
+            that:
+              - token_info is not changed
+              - token_info.install_tokens | length > 0
+              - token_info.install_tokens | selectattr('value', 'defined') | list | length == token_info.install_tokens | length
+              - token_info.install_tokens | map(attribute='value') | map('length') | select('equalto', 0) | list == []
+            fail_msg: "A token with include_value true has no value"
+            quiet: true
+          no_log: true
+
+        - name: "VALUE | Get all installation tokens with include_value false"
+          crowdstrike.falcon.install_token_info:
+            include_value: false
+          register: tok_no_value
+          no_log: true
+
+        - name: "VALUE | Verify that no token has a value"
+          ansible.builtin.assert:
+            that:
+              - tok_no_value.install_tokens | length > 0
+              - tok_no_value.install_tokens | selectattr('value', 'defined') | list == []
+            fail_msg: "A token with include_value false has a value"
+            quiet: true
+
+        - name: "EXAMPLE | Get the valid installation tokens, newest first"
+          crowdstrike.falcon.install_token_info:
+            filter: "status:'valid'"
+            sort: created_timestamp.desc
+          register: tok_valid
+          no_log: true
+
+        - name: "FILTER | Verify the status filter and the created_timestamp order"
+          ansible.builtin.assert:
+            that:
+              - tok_valid is not changed
+              - tok_valid.install_tokens | rejectattr('status', 'equalto', 'valid') | list == []
+              - tok_valid.install_tokens | map(attribute='id') | sort == tok_expected_ids
+              - tok_created == tok_created | sort(reverse=true)
+            fail_msg: "The status filter or the created_timestamp sort returned unexpected data"
+            quiet: true
+          vars:
+            tok_expected_ids: "{{ tok_all | selectattr('status', 'equalto', 'valid') | map(attribute='id') | sort }}"
+            tok_created: "{{ tok_valid.install_tokens | map(attribute='created_timestamp') | list }}"
+
+        - name: "FILTER | Get the tokens whose name starts with the first characters of a name"
+          crowdstrike.falcon.install_token_info:
+            filter: "label:*'{{ tok_item.label[:3] }}*'"
+          register: tok_wildcard
+          no_log: true
+
+        - name: "FILTER | Verify the wildcard filter"
+          ansible.builtin.assert:
+            that:
+              - tok_wildcard is not changed
+              - tok_expected_ids | length > 0
+              - tok_wildcard.install_tokens | map(attribute='id') | sort == tok_expected_ids
+            fail_msg: "The wildcard filter did not return the tokens whose name starts with the characters"
+            quiet: true
+          vars:
+            tok_expected_ids: >-
+              {{ tok_all | selectattr('label', 'match', tok_item.label[:3] | regex_escape)
+                 | map(attribute='id') | sort }}
+
+        - name: "SORT | Get all tokens sorted by name"
+          crowdstrike.falcon.install_token_info:
+            sort: label.asc
+          register: tok_by_label
+          no_log: true
+
+        - name: "SORT | Verify the name order without regard to case"
+          ansible.builtin.assert:
+            that:
+              - tok_by_label is not changed
+              - tok_labels | length == tok_all | length
+              - tok_labels == tok_labels | sort
+            fail_msg: "The label sort returned another order"
+            quiet: true
+          vars:
+            tok_labels: "{{ tok_by_label.install_tokens | map(attribute='label') | map('lower') | list }}"
+
+        - name: "SKIP | Skip the page check"
+          ansible.builtin.debug:
+            msg: "The tenant has fewer than two installation tokens, so the second page cannot be checked"
+          when: not tok_has_two
+
+        - name: "PAGE | Get one token at offset 1"
+          crowdstrike.falcon.install_token_info:
+            limit: 1
+            offset: 1
+          register: tok_page
+          no_log: true
+          when: tok_has_two
+
+        - name: "PAGE | Verify the page"
+          ansible.builtin.assert:
+            that:
+              - tok_page is not changed
+              - tok_page.install_tokens | length == 1
+              - tok_page.install_tokens[0].id in tok_ids
+              - tok_page.meta.pagination.offset == 1
+              - tok_page.meta.pagination.limit == 1
+            fail_msg: "limit 1 and offset 1 did not return one token with that pagination"
+            quiet: true
+          when: tok_has_two
