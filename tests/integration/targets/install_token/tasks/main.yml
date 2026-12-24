@@ -176,6 +176,13 @@
         fail_msg: "The expiry clear did not apply or was not idempotent"
 
     # ---- Revoke ----
+    - name: "REVOKE | Revoke the token in check mode"
+      crowdstrike.falcon.install_token:
+        token_id: "{{ itok_a.install_token.id }}"
+        revoked: true
+      check_mode: true
+      register: itok_a_rev_check
+
     - name: "EXAMPLE | Revoke an installation token by ID"
       crowdstrike.falcon.install_token:
         token_id: "{{ itok_a.install_token.id }}"
@@ -194,6 +201,13 @@
           - "{{ itok_a.install_token.id }}"
       register: itok_a_rev_info
 
+    - name: "REVOKE | Make the token valid again in check mode"
+      crowdstrike.falcon.install_token:
+        token_id: "{{ itok_a.install_token.id }}"
+        revoked: false
+      check_mode: true
+      register: itok_a_unrev_check
+
     - name: "REVOKE | Make the token valid again"
       crowdstrike.falcon.install_token:
         token_id: "{{ itok_a.install_token.id }}"
@@ -209,13 +223,22 @@
     - name: "REVOKE | Verify the revoke and the un-revoke"
       ansible.builtin.assert:
         that:
+          - itok_a_rev_check is changed
+          - itok_a_rev_check.install_token.status == 'revoked'
+          # Check mode cannot know the revoke time that the API sets.
+          - "'revoked_timestamp' not in itok_a_rev_check.install_token"
           - itok_a_rev is changed
           - itok_a_rev.install_token.status == 'revoked'
+          - itok_a_rev.install_token.revoked_timestamp is not none
           - itok_a_rev_again is not changed
           - itok_a_rev_info.install_tokens[0].status == 'revoked'
+          - itok_a_unrev_check is changed
+          - itok_a_unrev_check.install_token.status == 'valid'
+          - itok_a_unrev_check.install_token.revoked_timestamp is none
           - itok_a_unrev is changed
+          - itok_a_unrev.install_token.revoked_timestamp is none
           - itok_a_unrev_info.install_tokens[0].status == 'valid'
-        fail_msg: "The revoke or the un-revoke did not apply or was not idempotent"
+        fail_msg: "The revoke or the un-revoke did not apply, was not idempotent, or check mode did not match"
 
     # ---- Rename ----
     - name: "EXAMPLE | Rename an installation token"
@@ -398,10 +421,11 @@
         state: absent
       register: itok_val_del
 
-    - name: "DELETE | Delete the token again"
+    - name: "DELETE | Delete the token again, with a time that state absent ignores"
       crowdstrike.falcon.install_token:
         name: "{{ itok_val_name }}"
         state: absent
+        expires_timestamp: "2027-01-01"
       register: itok_val_del_again
 
     - name: "DELETE | Search for the deleted token"
