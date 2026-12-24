@@ -1,0 +1,25 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.401989926
+    },
+    "resources": [
+      {
+        "cid": "00000000000000000000000000000001",
+        "context": "containment",
+        "created_by": "00000000000000000000000000000002",
+        "created_on": "2026-12-23T23:35:47.693889912Z",
+        "id": "containment|sub.ansible-unit-fixture-ncal.example",
+        "label": "ansible-unit-fixture-ncal-sub",
+        "options": {
+          "allow_subdomain": true
+        },
+        "rule": "sub.ansible-unit-fixture-ncal.example",
+        "type": "fqdn"
+      }
+    ]
+  },
+  "method": "create_allowlist_rules",
+  "status_code": 201
+}

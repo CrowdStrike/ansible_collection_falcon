@@ -1,0 +1,65 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.01627788
+    },
+    "resources": [
+      {
+        "cid": "00000000000000000000000000000001",
+        "context": "containment",
+        "created_by": "00000000000000000000000000000002",
+        "created_on": "2026-12-23T23:35:46.921Z",
+        "id": "containment|2001:db8::/32",
+        "label": "ansible-unit-fixture-ncal-range6",
+        "rule": "2001:db8::/32",
+        "type": "ip_range"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "context": "containment",
+        "created_by": "00000000000000000000000000000002",
+        "created_on": "2026-12-23T23:35:46.015Z",
+        "id": "containment|192.0.2.0/24",
+        "label": "ansible-unit-fixture-ncal-range",
+        "rule": "192.0.2.0/24",
+        "type": "ip_range"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "context": "containment",
+        "created_by": "00000000000000000000000000000002",
+        "created_on": "2026-12-23T23:35:48.487Z",
+        "id": "containment|nosub.ansible-unit-fixture-ncal.example",
+        "label": "ansible-unit-fixture-ncal-nosub",
+        "rule": "nosub.ansible-unit-fixture-ncal.example",
+        "type": "fqdn"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "context": "containment",
+        "created_by": "00000000000000000000000000000002",
+        "created_on": "2026-12-23T23:35:47.693Z",
+        "id": "containment|sub.ansible-unit-fixture-ncal.example",
+        "label": "ansible-unit-fixture-ncal-sub",
+        "options": {
+          "allow_subdomain": true
+        },
+        "rule": "sub.ansible-unit-fixture-ncal.example",
+        "type": "fqdn"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "context": "containment",
+        "created_by": "00000000000000000000000000000002",
+        "created_on": "2026-12-23T23:35:45.123Z",
+        "id": "containment|dns|198.51.100.53",
+        "label": "ansible-unit-fixture-ncal-dns",
+        "rule": "198.51.100.53",
+        "type": "ip_dns"
+      }
+    ]
+  },
+  "method": "get_allowlist_rules",
+  "status_code": 200
+}

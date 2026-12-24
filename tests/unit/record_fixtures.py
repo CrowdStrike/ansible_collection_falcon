@@ -7,7 +7,7 @@
 # /// script
 # requires-python = ">=3.12"
 # dependencies = [
-#     "crowdstrike-falconpy>=1.6.5",
+#     "crowdstrike-falconpy>=1.6.6",
 #     "python-dotenv",
 # ]
 # ///
@@ -3718,6 +3718,171 @@ def record_custom_ioc_crud(rec, clients, group_id, combined):
     )
 
 
+def record_network_containment_allowlist_rule(rec, creds):
+    """Record the calls of the network containment allowlist rule modules.
+
+    An allowlist rule changes what a contained host can reach, so the rules
+    use only documentation addresses and domains under .example, and labels
+    with the fixture prefix. The API builds the ID of a rule from its type and
+    value, so the IDs are known before the writes. The recorder stops when a
+    rule of the tenant already uses one of its values, writes only its own
+    rules, and keeps only them in the responses. The cleanup (also run by
+    --cleanup-only, which skips the clash guard) selects rules only by the
+    fixture label prefix, so it never deletes a tenant rule that the recorder
+    did not make. It deletes the fqdn rules first and the ip_dns rules last,
+    because the API refuses to delete the last ip_dns rule while an fqdn rule
+    exists.
+    """
+    from falconpy import NetworkContainment
+
+    falcon = NetworkContainment(**creds) if not rec.dry_run else None
+    prefix = "%s-ncal-" % PREFIX
+    domain = "ansible-unit-fixture-ncal.example"
+
+    def rule_id(rule_type, value):
+        return "containment|dns|%s" % value if rule_type == "ip_dns" else "containment|%s" % value
+
+    specs = {
+        "dns": ("ip_dns", "198.51.100.53"),
+        "range": ("ip_range", "192.0.2.0/24"),
+        "range6": ("ip_range", "2001:db8::/32"),
+        "sub": ("fqdn", "sub." + domain),
+        "nosub": ("fqdn", "nosub." + domain),
+    }
+    ids = {name: rule_id(*spec) for name, spec in specs.items()}
+    missing_id = rule_id("ip_range", "203.0.113.99/32")
+    own_ids = set(ids.values()) | {missing_id}
+
+    def has_prefix(rule):
+        # Only the label prefix marks a rule that the recorder made.
+        return isinstance(rule, dict) and (rule.get("label") or "").startswith(prefix)
+
+    def is_own(rule):
+        # Only for the fixture responses and the clash guard: a fixture ID also counts.
+        return has_prefix(rule) or (isinstance(rule, dict) and rule.get("id") in own_ids)
+
+    def keep_own(response):
+        # A search returns every rule ID of the tenant; keep only the fixture rules.
+        body = response.get("body") or {}
+        if isinstance(body.get("resources"), list):
+            body["resources"] = [
+                item for item in body["resources"]
+                if (item in own_ids if isinstance(item, str) else is_own(item))
+            ]
+        return response
+
+    def call(case, method, **kwargs):
+        if rec.dry_run:
+            return rec.call(case, method, None, **kwargs)
+        func = getattr(falcon, method)
+        return rec.call(case, method, lambda **kw: keep_own(func(**kw)), **kwargs)
+
+    def all_rules():
+        found = resources(falcon.query_allowlist_rules())
+        rules = []
+        for start in range(0, len(found), 100):
+            rules += resources(falcon.get_allowlist_rules(ids=found[start:start + 100]))
+        return rules
+
+    def create_body(name, label, allow=None):
+        rule_type, value = specs[name]
+        rule = {"context": "containment", "type": rule_type, "rule": value, "label": label}
+        if rule_type == "fqdn":
+            rule["options"] = {"allow_subdomain": bool(allow)}
+        return {"rules": [rule]}
+
+    def cleanup():
+        if rec.dry_run:
+            return
+        found = [r for r in all_rules() if has_prefix(r)]
+        print("cleanup: %d fixture rule(s) found before the deletes" % len(found))
+        for rule_type in ("fqdn", "ip_range", "ip_dns"):
+            for rule in found:
+                if rule.get("type") == rule_type:
+                    status = falcon.delete_allowlist_rules(ids=[rule["id"]]).get("status_code")
+                    print("cleanup: deleted %s (HTTP %s)" % (rule_type, status))
+        left = [r for r in all_rules() if has_prefix(r)]
+        print("cleanup: %d fixture rule(s) left" % len(left))
+        if left:
+            raise SystemExit("error: %d network containment fixture rule(s) were not deleted" % len(left))
+
+    if rec.cleanup_only:
+        cleanup()
+        return
+
+    other_dns = other_fqdn = 0
+    if not rec.dry_run:
+        tenant = all_rules()
+        used = {spec[1] for spec in specs.values()}
+        clash = [r for r in tenant if r.get("rule") in used or is_own(r)]
+        if clash:
+            raise SystemExit("error: %d tenant rule(s) already use a fixture value; nothing written" % len(clash))
+        other_dns = sum(1 for r in tenant if r.get("type") == "ip_dns")
+        other_fqdn = sum(1 for r in tenant if r.get("type") == "fqdn")
+        print("tenant before: %d rule(s), %d ip_dns, %d fqdn" % (len(tenant), other_dns, other_fqdn))
+
+    made = []
+    try:
+        # The tenant reads of the info module before any fixture rule exists.
+        call("query_empty", "query_allowlist_rules")
+        call("get_missing", "get_allowlist_rules", ids=[missing_id])
+        if not other_dns:
+            # Only an empty tenant can give the error of an fqdn rule with no ip_dns rule.
+            call("create_fqdn_no_dns", "create_allowlist_rules", body=create_body("nosub", prefix + "nosub"))
+
+        for case, name, allow in (
+            ("create_ip_dns", "dns", None),
+            ("create_ip_range", "range", None),
+            ("create_ip_range_v6", "range6", None),
+            ("create_fqdn_subdomains", "sub", True),
+            ("create_fqdn", "nosub", False),
+        ):
+            made.append(ids[name])
+            call(case, "create_allowlist_rules", body=create_body(name, prefix + name, allow))
+        call("create_duplicate", "create_allowlist_rules", body=create_body("range", prefix + "range"))
+        bad = {"rules": [{"context": "containment", "type": "ip_range", "rule": "192.0.2.256", "label": prefix + "bad"}]}
+        call("create_bad_value", "create_allowlist_rules", body=bad)
+
+        for case, names in (
+            ("get_ip_range", ["range"]),
+            ("get_ip_dns", ["dns"]),
+            ("get_fqdn_subdomains", ["sub"]),
+            ("get_fqdn", ["nosub"]),
+        ):
+            call(case, "get_allowlist_rules", ids=[ids[n] for n in names])
+        call("get_found_missing", "get_allowlist_rules", ids=[ids["range"], missing_id])
+
+        # The list of the info module: the search, then one get of every ID.
+        listed = call("query_all", "query_allowlist_rules")
+        listed_ids = resources(listed) if not rec.dry_run else sorted(made)
+        call("get_all", "get_allowlist_rules", ids=listed_ids)
+
+        call(
+            "update_label", "update_allowlist_rules",
+            body={"rules": [{"id": ids["range"], "label": prefix + "range-new"}]},
+        )
+        call("get_ip_range_updated", "get_allowlist_rules", ids=[ids["range"]])
+        call(
+            "update_missing", "update_allowlist_rules",
+            body={"rules": [{"id": missing_id, "label": prefix + "missing"}]},
+        )
+
+        # The replace of an fqdn rule whose allow_subdomains changes.
+        call("replace_delete", "delete_allowlist_rules", ids=[ids["sub"]])
+        call("replace_create", "create_allowlist_rules", body=create_body("sub", prefix + "sub", False))
+        call("get_fqdn_replaced", "get_allowlist_rules", ids=[ids["sub"]])
+
+        if not other_dns:
+            # Only the fixture ip_dns rule exists, and fixture fqdn rules exist.
+            call("delete_last_dns", "delete_allowlist_rules", ids=[ids["dns"]])
+
+        call("delete", "delete_allowlist_rules", ids=[ids["range6"]])
+        call("delete_missing", "delete_allowlist_rules", ids=[ids["range6"]])
+        call("get_deleted", "get_allowlist_rules", ids=[ids["range6"]])
+    finally:
+        cleanup()
+
+
 SCENARIOS = {
     "alert_write": record_alert_write,
     "alerts": record_alerts,
@@ -3745,6 +3910,7 @@ SCENARIOS = {
     "certificate_exclusion": record_certificate_exclusion,
     "custom_ioc": record_custom_ioc,
     "user_role": record_user_role,
+    "network_containment_allowlist_rule": record_network_containment_allowlist_rule,
 }
 
 

@@ -66,7 +66,7 @@ options:
     type: dict
 requirements:
   - python >= 3.12
-  - crowdstrike-falconpy >= 1.6.5
+  - crowdstrike-falconpy >= 1.6.6
 """
 
     AUTH = r"""

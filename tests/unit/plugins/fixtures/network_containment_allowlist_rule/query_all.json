@@ -1,0 +1,17 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.008308329
+    },
+    "resources": [
+      "containment|2001:db8::/32",
+      "containment|192.0.2.0/24",
+      "containment|nosub.ansible-unit-fixture-ncal.example",
+      "containment|sub.ansible-unit-fixture-ncal.example",
+      "containment|dns|198.51.100.53"
+    ]
+  },
+  "method": "query_allowlist_rules",
+  "status_code": 200
+}

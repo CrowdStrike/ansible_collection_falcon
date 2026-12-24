@@ -324,7 +324,7 @@ def test_pagination_ends_when_details_return_fewer_hosts_than_ids(falcon_api, fi
     assert len(service.called("get_device_details")) == 2
 
 
-@pytest.mark.parametrize("version, supported", [("1.10.0", True), ("1.6.4", False)])
+@pytest.mark.parametrize("version, supported", [("1.10.0", True), ("1.6.5", False)])
 def test_falconpy_version_is_compared_as_numbers(monkeypatch, api, parse, version, supported):
     monkeypatch.setattr(falconpy_utils, "_VERSION", version)
     service = api(scroll=("scroll_empty",), details=())
@@ -333,7 +333,7 @@ def test_falconpy_version_is_compared_as_numbers(monkeypatch, api, parse, versio
         parse()
         assert service.called("query_devices_by_filter_scroll")
     else:
-        with pytest.raises(AnsibleError, match=r"Unsupported FalconPy version: 1\.6\.4\. Upgrade to 1\.6\.5 or higher\."):
+        with pytest.raises(AnsibleError, match=r"Unsupported FalconPy version: 1\.6\.5\. Upgrade to 1\.6\.6 or higher\."):
             parse()
         assert service.calls == []
 

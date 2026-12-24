@@ -16,7 +16,7 @@ Tested with the Ansible Core >= 2.16.0 versions, and the current development ver
 
 ### Python version compatibility
 
-This collection is reliant on the [CrowdStrike FalconPy SDK](https://www.falconpy.io/) for its Python interface. A minimum Python version of `3.12` and FalconPy `1.6.5` or higher are required for this collection to function properly.
+This collection is reliant on the [CrowdStrike FalconPy SDK](https://www.falconpy.io/) for its Python interface. A minimum Python version of `3.12` and FalconPy `1.6.6` or higher are required for this collection to function properly.
 
 ## Included content
 
@@ -72,6 +72,8 @@ Name | Description
 [crowdstrike.falcon.kernel_support_info](https://crowdstrike.github.io/ansible_collection_falcon/kernel_support_info_module.html)|Get information about kernels supported by the Falcon Sensor for Linux
 [crowdstrike.falcon.ml_exclusion](https://crowdstrike.github.io/ansible_collection_falcon/ml_exclusion_module.html)|Manage Falcon machine learning exclusions
 [crowdstrike.falcon.ml_exclusion_info](https://crowdstrike.github.io/ansible_collection_falcon/ml_exclusion_info_module.html)|Get information about Falcon machine learning exclusions
+[crowdstrike.falcon.network_containment_allowlist_rule](https://crowdstrike.github.io/ansible_collection_falcon/network_containment_allowlist_rule_module.html)|Manage Falcon network containment allowlist rules
+[crowdstrike.falcon.network_containment_allowlist_rule_info](https://crowdstrike.github.io/ansible_collection_falcon/network_containment_allowlist_rule_info_module.html)|Get information about Falcon network containment allowlist rules
 [crowdstrike.falcon.ngsiem_data_connection](https://crowdstrike.github.io/ansible_collection_falcon/ngsiem_data_connection_module.html)|Manage NG-SIEM data connections
 [crowdstrike.falcon.ngsiem_data_connection_info](https://crowdstrike.github.io/ansible_collection_falcon/ngsiem_data_connection_info_module.html)|Get information about NG-SIEM data connections
 [crowdstrike.falcon.ngsiem_data_connector_info](https://crowdstrike.github.io/ansible_collection_falcon/ngsiem_data_connector_info_module.html)|Get information about available NG-SIEM data connectors
@@ -171,10 +173,10 @@ ansible-galaxy collection install -r requirements.yml
 
 The Python module dependencies are not automatically handled by `ansible-galaxy`. To install these dependencies, you have the following options:
 
-1. Install the CrowdStrike FalconPy package directly (version 1.6.5 or higher):
+1. Install the CrowdStrike FalconPy package directly (version 1.6.6 or higher):
 
     ```terminal
-    pip install 'crowdstrike-falconpy>=1.6.5' aiohttp
+    pip install 'crowdstrike-falconpy>=1.6.6' aiohttp
     ```
 
 2. Alternatively, if you clone the repository, you can utilize the `requirements.txt` file to install all required packages:

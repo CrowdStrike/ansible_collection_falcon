@@ -1,0 +1,465 @@
+---
+# Integration tests for the network_containment_allowlist_rule and
+# network_containment_allowlist_rule_info modules
+#
+# Requirements:
+#   FALCON_CLIENT_ID     - API client ID
+#   FALCON_CLIENT_SECRET - API client secret
+#   FALCON_CLOUD         - Falcon cloud region (optional, defaults to us-1)
+#
+# API scopes: Network Containment Allowlist [READ, WRITE]
+#
+# The test makes four allowlist rules, all with labels that start with the
+# prefix <prefix> (ansible-int-ncal-<timestamp>): one ip_dns rule, two
+# ip_range rules (IPv4 CIDR and IPv6 CIDR) and one fqdn rule. The values are
+# only addresses of the documentation ranges (198.51.100.0/24, 192.0.2.0/24,
+# 2001:db8::/32) and a domain under the .example name with the timestamp in
+# it. Before it makes a rule, it reads all rules and fails if a rule with one
+# of its values already exists, so it never changes or deletes a rule that it
+# did not make. It creates, updates and deletes the rules, runs the module
+# examples, check mode, diff mode and a second run of each change, and reads
+# each change back with network_containment_allowlist_rule_info.
+#
+# An fqdn rule needs an ip_dns rule, so the ip_dns rule is created first and
+# deleted last.
+#
+# Cleanup: the API has no label filter, so the always section reads all rules
+# with the info module, keeps the rules whose label starts with the prefix,
+# and deletes them by type and value: fqdn first, then ip_range, then ip_dns
+# (the API refuses to delete the last ip_dns rule while an fqdn rule exists).
+# It then reads all rules again and asserts that no rule with the prefix is
+# left.
+
+- name: Gather minimal facts for timestamp
+  ansible.builtin.setup:
+    gather_subset:
+      - date_time
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: Set the test prefix
+  ansible.builtin.set_fact:
+    ncal_prefix: "ansible-int-ncal-{{ ansible_facts.date_time.iso8601_basic_short | lower }}"
+
+- name: Set the test rules
+  ansible.builtin.set_fact:
+    ncal_dns:
+      type: ip_dns
+      rule: 198.51.100.153
+      id: "containment|dns|198.51.100.153"
+      label: "{{ ncal_prefix }}-dns"
+    ncal_ipv4:
+      type: ip_range
+      rule: 192.0.2.128/25
+      id: "containment|192.0.2.128/25"
+      label: "{{ ncal_prefix }}-ipv4"
+    ncal_ipv6:
+      type: ip_range
+      rule: 2001:db8:ca1::/48
+      id: "containment|2001:db8:ca1::/48"
+      label: "{{ ncal_prefix }}-ipv6"
+    ncal_fqdn:
+      type: fqdn
+      rule: "{{ ncal_prefix }}-updates.example"
+      id: "containment|{{ ncal_prefix }}-updates.example"
+      label: "{{ ncal_prefix }}-fqdn"
+      allow_subdomains: true
+
+- name: Set the list of test rules
+  ansible.builtin.set_fact:
+    ncal_rules:
+      - "{{ ncal_dns }}"
+      - "{{ ncal_ipv4 }}"
+      - "{{ ncal_ipv6 }}"
+      - "{{ ncal_fqdn }}"
+
+- name: Run the network_containment_allowlist_rule lifecycle
+  block:
+    - name: "SETUP | Read all rules before the test"
+      crowdstrike.falcon.network_containment_allowlist_rule_info:
+      register: ncal_before
+      no_log: true
+
+    - name: "SETUP | Verify that no rule has a value of this test"
+      ansible.builtin.assert:
+        that:
+          - >-
+            ncal_before.network_containment_allowlist_rules | map(attribute='id')
+            | intersect(ncal_rules | map(attribute='id')) | length == 0
+        fail_msg: "A rule with a value of this test already exists; the test does not change rules that it did not make"
+        quiet: true
+
+    # ncal_rules starts with the ip_dns rule: the API refuses an fqdn rule when no ip_dns rule exists.
+    - name: "LIFECYCLE | Create, update and check each rule"
+      ansible.builtin.include_tasks: rule.yml
+      loop: "{{ ncal_rules }}"
+      loop_control:
+        loop_var: ncal_item
+        label: "{{ ncal_item.type }}"
+
+    - name: "CLEANUP FILTER | Read all rules"
+      crowdstrike.falcon.network_containment_allowlist_rule_info:
+      register: ncal_filter_check
+      no_log: true
+
+    - name: "CLEANUP FILTER | Verify that the cleanup filter finds the rules of this test"
+      ansible.builtin.assert:
+        that:
+          - >-
+            ncal_filter_check.network_containment_allowlist_rules
+            | selectattr('label', 'match', ncal_prefix ~ '-') | map(attribute='id') | sort
+            == ncal_rules | map(attribute='id') | sort
+        fail_msg: "The label prefix filter of the cleanup does not find the four rules of this test"
+        quiet: true
+
+    - name: "READ | Get the rules of this test by ID"
+      crowdstrike.falcon.network_containment_allowlist_rule_info:
+        ids: "{{ ncal_rules | map(attribute='id') | list }}"
+      register: ncal_read_ids
+
+    - name: "READ | Verify the rules read by ID, sorted by ID"
+      ansible.builtin.assert:
+        that:
+          - ncal_read_ids.network_containment_allowlist_rules | length == 4
+          - >-
+            ncal_read_ids.network_containment_allowlist_rules | map(attribute='id') | list
+            == ncal_rules | map(attribute='id') | sort
+          - >-
+            ncal_read_ids.network_containment_allowlist_rules | map(attribute='label')
+            | select('match', ncal_prefix ~ '-.*-upd$') | list | length == 4
+        fail_msg: "The read by ID did not return the four rules sorted by ID with the updated labels"
+
+    # Example: Get rules by ID (with the IDs of this test)
+    - name: "READ | Get the rules of this test and a missing rule by ID"
+      crowdstrike.falcon.network_containment_allowlist_rule_info:
+        ids:
+          - "{{ ncal_ipv4.id }}"
+          - "{{ ncal_dns.id }}"
+          - "containment|{{ ncal_prefix }}-missing.example"
+      register: ncal_read_missing
+      ignore_errors: true
+
+    - name: "READ | Verify that a missing ID fails and returns the found rules"
+      ansible.builtin.assert:
+        that:
+          - ncal_read_missing is failed
+          - "'not found' in ncal_read_missing.msg"
+          - ncal_prefix ~ '-missing.example' in ncal_read_missing.msg
+          - >-
+            ncal_read_missing.network_containment_allowlist_rules | map(attribute='id') | list
+            == [ncal_dns.id, ncal_ipv4.id] | sort
+        fail_msg: "A missing ID did not fail, or the found rules were not returned"
+
+    - name: "READ | Get the rules of each type"
+      crowdstrike.falcon.network_containment_allowlist_rule_info:
+        type: "{{ item }}"
+      loop:
+        - ip_range
+        - ip_dns
+        - fqdn
+      loop_control:
+        label: "{{ item }}"
+      register: ncal_read_types
+      no_log: true
+
+    - name: "READ | Verify that each type returns the rules of this test of that type"
+      ansible.builtin.assert:
+        that:
+          - >-
+            item.network_containment_allowlist_rules | map(attribute='type') | unique | list
+            == [item.item]
+          - >-
+            item.network_containment_allowlist_rules | selectattr('label', 'match', ncal_prefix ~ '-')
+            | map(attribute='id') | list
+            == ncal_rules | selectattr('type', 'equalto', item.item) | map(attribute='id') | sort
+        fail_msg: "The type option did not return the rules of this test of that type"
+        quiet: true
+      loop: "{{ ncal_read_types.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: "REPLACE | Stop allowing subdomains of the fqdn rule in check mode"
+      crowdstrike.falcon.network_containment_allowlist_rule:
+        type: fqdn
+        rule: "{{ ncal_fqdn.rule }}"
+        label: "{{ ncal_fqdn.label }}-upd"
+        allow_subdomains: false
+      check_mode: true
+      diff: true
+      register: ncal_check_replace
+
+    - name: "REPLACE | Read the fqdn rule after the check mode replace"
+      crowdstrike.falcon.network_containment_allowlist_rule_info:
+        ids:
+          - "{{ ncal_fqdn.id }}"
+      register: ncal_read_check_replace
+
+    - name: "REPLACE | Verify the check mode replace"
+      ansible.builtin.assert:
+        that:
+          - ncal_check_replace is changed
+          - ncal_check_replace.diff.before.allow_subdomains is true
+          - ncal_check_replace.diff.after.allow_subdomains is false
+          - ncal_read_check_replace.network_containment_allowlist_rules[0].allow_subdomains is true
+        fail_msg: "Check mode did not predict the replace, or it changed the rule"
+
+    - name: "REPLACE | Stop allowing subdomains of the fqdn rule"
+      crowdstrike.falcon.network_containment_allowlist_rule:
+        type: fqdn
+        rule: "{{ ncal_fqdn.rule }}"
+        label: "{{ ncal_fqdn.label }}-upd"
+        allow_subdomains: false
+      register: ncal_replace
+
+    - name: "REPLACE | Read the fqdn rule after the replace"
+      crowdstrike.falcon.network_containment_allowlist_rule_info:
+        ids:
+          - "{{ ncal_fqdn.id }}"
+      register: ncal_read_replace
+
+    - name: "REPLACE | Verify that the fqdn rule no longer allows subdomains"
+      ansible.builtin.assert:
+        that:
+          - ncal_replace is changed
+          - ncal_replace.network_containment_allowlist_rule.allow_subdomains is false
+          - ncal_read_replace.network_containment_allowlist_rules | length == 1
+          - ncal_read_replace.network_containment_allowlist_rules[0].allow_subdomains is false
+          - ncal_read_replace.network_containment_allowlist_rules[0].label == ncal_fqdn.label + '-upd'
+        fail_msg: "The replace did not set allow_subdomains to false, or it lost the label"
+
+    - name: "REPLACE | Stop allowing subdomains of the fqdn rule again"
+      crowdstrike.falcon.network_containment_allowlist_rule:
+        type: fqdn
+        rule: "{{ ncal_fqdn.rule }}"
+        label: "{{ ncal_fqdn.label }}-upd"
+        allow_subdomains: false
+      register: ncal_replace_again
+
+    - name: "REPLACE | Verify that a second replace changes nothing"
+      ansible.builtin.assert:
+        that:
+          - ncal_replace_again is not changed
+        fail_msg: "A second run with the same allow_subdomains reported a change"
+
+    - name: "DUPLICATE | Create the IPv4 rule again with another label"
+      crowdstrike.falcon.network_containment_allowlist_rule:
+        type: ip_range
+        rule: "{{ ncal_ipv4.rule }}"
+        label: "{{ ncal_ipv4.label }}-dup"
+      register: ncal_dup
+
+    - name: "DUPLICATE | Read all rules after the duplicate"
+      crowdstrike.falcon.network_containment_allowlist_rule_info:
+      register: ncal_read_dup
+      no_log: true
+
+    - name: "DUPLICATE | Verify that the duplicate value updated the label and made no rule"
+      ansible.builtin.assert:
+        that:
+          - ncal_dup is changed
+          - ncal_dup.network_containment_allowlist_rule.id == ncal_ipv4.id
+          - ncal_dup.network_containment_allowlist_rule.label == ncal_ipv4.label + '-dup'
+          - >-
+            ncal_read_dup.network_containment_allowlist_rules | selectattr('label', 'match', ncal_prefix ~ '-')
+            | list | length == 4
+          - >-
+            ncal_read_dup.network_containment_allowlist_rules | selectattr('id', 'equalto', ncal_ipv4.id)
+            | map(attribute='label') | list == [ncal_ipv4.label + '-dup']
+        fail_msg: "A rule with an existing value made a new rule instead of a label update"
+        quiet: true
+
+    - name: "VALIDATION | Set allow_subdomains on an ip_range rule"
+      crowdstrike.falcon.network_containment_allowlist_rule:
+        type: ip_range
+        rule: "{{ ncal_ipv4.rule }}"
+        label: "{{ ncal_ipv4.label }}"
+        allow_subdomains: true
+      register: ncal_bad_subdomains
+      ignore_errors: true
+
+    - name: "VALIDATION | Set an empty label"
+      crowdstrike.falcon.network_containment_allowlist_rule:
+        type: ip_range
+        rule: "{{ ncal_ipv4.rule }}"
+        label: "  "
+      register: ncal_bad_label
+      ignore_errors: true
+
+    - name: "VALIDATION | Create a rule without a label"
+      crowdstrike.falcon.network_containment_allowlist_rule:  # noqa args[module]
+        type: ip_range
+        rule: "{{ ncal_ipv4.rule }}"
+      register: ncal_no_label
+      ignore_errors: true
+
+    - name: "VALIDATION | Read the IPv4 rule after the validation failures"
+      crowdstrike.falcon.network_containment_allowlist_rule_info:
+        ids:
+          - "{{ ncal_ipv4.id }}"
+      register: ncal_read_validation
+
+    - name: "VALIDATION | Verify the validation failures"
+      ansible.builtin.assert:
+        that:
+          - ncal_bad_subdomains is failed
+          - ncal_bad_subdomains is not changed
+          - "\"'allow_subdomains' is only valid with type 'fqdn'\" in ncal_bad_subdomains.msg"
+          - ncal_bad_label is failed
+          - ncal_bad_label is not changed
+          - "\"'label' must not be empty\" in ncal_bad_label.msg"
+          - ncal_no_label is failed
+          - "'label' in ncal_no_label.msg"
+          - ncal_read_validation.network_containment_allowlist_rules[0].label == ncal_ipv4.label + '-dup'
+        fail_msg: "A validation failure did not fail with the expected message, or it changed the rule"
+
+    # ip_range and fqdn rules share the containment|<rule> ID.
+    - name: "TYPE | Update the fqdn rule as an ip_range rule"
+      crowdstrike.falcon.network_containment_allowlist_rule:
+        type: ip_range
+        rule: "{{ ncal_fqdn.rule }}"
+        label: "{{ ncal_fqdn.label }}-wrong-type"
+      register: ncal_wrong_type_present
+      ignore_errors: true
+
+    - name: "TYPE | Delete the fqdn rule as an ip_range rule"
+      crowdstrike.falcon.network_containment_allowlist_rule:
+        type: ip_range
+        rule: "{{ ncal_fqdn.rule }}"
+        state: absent
+      register: ncal_wrong_type_absent
+      ignore_errors: true
+
+    - name: "TYPE | Read the fqdn rule after the type mismatch"
+      crowdstrike.falcon.network_containment_allowlist_rule_info:
+        ids:
+          - "{{ ncal_fqdn.id }}"
+      register: ncal_read_wrong_type
+
+    - name: "TYPE | Verify that a task of another type fails and keeps the fqdn rule"
+      ansible.builtin.assert:
+        that:
+          - ncal_wrong_type_present is failed
+          - ncal_wrong_type_present is not changed
+          - ncal_wrong_type_present.msg == 'Rule ' + ncal_fqdn.rule + ' already exists with type fqdn'
+          - ncal_wrong_type_absent is failed
+          - ncal_wrong_type_absent is not changed
+          - ncal_wrong_type_absent.msg == 'Rule ' + ncal_fqdn.rule + ' already exists with type fqdn'
+          - ncal_read_wrong_type.network_containment_allowlist_rules | length == 1
+          - ncal_read_wrong_type.network_containment_allowlist_rules[0].type == 'fqdn'
+          - ncal_read_wrong_type.network_containment_allowlist_rules[0].label == ncal_fqdn.label + '-upd'
+        fail_msg: "A task of another type changed or deleted the fqdn rule"
+
+    - name: "DELETE | Delete the fqdn rule in check mode with diff"
+      crowdstrike.falcon.network_containment_allowlist_rule:
+        type: fqdn
+        rule: "{{ ncal_fqdn.rule }}"
+        state: absent
+      check_mode: true
+      diff: true
+      register: ncal_check_delete
+
+    - name: "DELETE | Read the fqdn rule after the check mode delete"
+      crowdstrike.falcon.network_containment_allowlist_rule_info:
+        ids:
+          - "{{ ncal_fqdn.id }}"
+      register: ncal_read_check_delete
+
+    - name: "DELETE | Verify the check mode delete"
+      ansible.builtin.assert:
+        that:
+          - ncal_check_delete is changed
+          - ncal_check_delete.diff.before.id == ncal_fqdn.id
+          - ncal_check_delete.diff.after == {}
+          - ncal_read_check_delete.network_containment_allowlist_rules | length == 1
+        fail_msg: "Check mode did not predict the delete, or it deleted the rule"
+
+    # Example: Delete a rule (with the values of this test), fqdn first and ip_dns last
+    - name: "DELETE | Delete each rule"
+      crowdstrike.falcon.network_containment_allowlist_rule:
+        type: "{{ item.type }}"
+        rule: "{{ item.rule }}"
+        state: absent
+      loop:
+        - "{{ ncal_fqdn }}"
+        - "{{ ncal_ipv4 }}"
+        - "{{ ncal_ipv6 }}"
+        - "{{ ncal_dns }}"
+      loop_control:
+        label: "{{ item.type }}"
+      register: ncal_delete
+
+    - name: "DELETE | Delete each rule again"
+      crowdstrike.falcon.network_containment_allowlist_rule:
+        type: "{{ item.type }}"
+        rule: "{{ item.rule }}"
+        state: absent
+      loop:
+        - "{{ ncal_fqdn }}"
+        - "{{ ncal_ipv4 }}"
+        - "{{ ncal_ipv6 }}"
+        - "{{ ncal_dns }}"
+      loop_control:
+        label: "{{ item.type }}"
+      register: ncal_delete_again
+
+    - name: "DELETE | Read all rules after the deletes"
+      crowdstrike.falcon.network_containment_allowlist_rule_info:
+      register: ncal_read_delete
+      no_log: true
+
+    - name: "DELETE | Verify the deletes"
+      ansible.builtin.assert:
+        that:
+          - ncal_delete.results | select('changed') | list | length == 4
+          - ncal_delete.results | map(attribute='network_containment_allowlist_rule') | unique | list == [{}]
+          - ncal_delete_again.results | select('changed') | list | length == 0
+          - >-
+            ncal_read_delete.network_containment_allowlist_rules | map(attribute='id')
+            | intersect(ncal_rules | map(attribute='id')) | length == 0
+        fail_msg: "A delete did not report a change, a second delete reported a change, or a rule is left"
+        quiet: true
+
+  always:
+    - name: "CLEANUP | Read all rules"
+      crowdstrike.falcon.network_containment_allowlist_rule_info:
+      register: ncal_cleanup_read
+      no_log: true
+      ignore_errors: true
+
+    - name: "CLEANUP | Find the rules of this test"
+      ansible.builtin.set_fact:
+        ncal_leftover: >-
+          {{ (ncal_cleanup_read.network_containment_allowlist_rules | default([]))
+          | selectattr('label', 'match', ncal_prefix ~ '-') | list }}
+
+    - name: "CLEANUP | Delete the rules of this test, fqdn first and ip_dns last"
+      crowdstrike.falcon.network_containment_allowlist_rule:
+        type: "{{ item.type }}"
+        rule: "{{ item.rule }}"
+        state: absent
+      loop: >-
+        {{ (ncal_leftover | selectattr('type', 'equalto', 'fqdn') | list)
+        + (ncal_leftover | selectattr('type', 'equalto', 'ip_range') | list)
+        + (ncal_leftover | selectattr('type', 'equalto', 'ip_dns') | list) }}
+      loop_control:
+        label: "{{ item.type }}"
+      failed_when: false
+
+    - name: "CLEANUP | Read all rules after the cleanup"
+      crowdstrike.falcon.network_containment_allowlist_rule_info:
+      register: ncal_cleanup_after
+      no_log: true
+
+    - name: "CLEANUP | Verify that no rule of this test is left"
+      ansible.builtin.assert:
+        that:
+          - >-
+            ncal_cleanup_after.network_containment_allowlist_rules
+            | selectattr('label', 'match', ncal_prefix ~ '-') | list | length == 0
+        fail_msg: "Rules with labels that start with {{ ncal_prefix }} are left after the cleanup"
+        quiet: true

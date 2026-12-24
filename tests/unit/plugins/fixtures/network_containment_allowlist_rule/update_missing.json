@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "some rules not found"
+      }
+    ],
+    "meta": {
+      "query_time": 0.00370697
+    },
+    "resources": null
+  },
+  "method": "update_allowlist_rules",
+  "status_code": 416
+}

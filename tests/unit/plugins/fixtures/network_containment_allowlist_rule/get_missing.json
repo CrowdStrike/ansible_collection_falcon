@@ -1,0 +1,11 @@
+{
+  "body": {
+    "errors": null,
+    "meta": {
+      "query_time": 0.003951529
+    },
+    "resources": null
+  },
+  "method": "get_allowlist_rules",
+  "status_code": 200
+}
