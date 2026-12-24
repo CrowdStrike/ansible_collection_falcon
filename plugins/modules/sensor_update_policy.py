@@ -734,14 +734,7 @@ def create_sensor_update_policy(falcon, module):
     if module.params.get("description"):
         policy_data["description"] = module.params["description"]
 
-    # Build settings object
-    settings = {}
-    if module.params.get("build"):
-        settings["build"] = module.params["build"]
-    if module.params.get("uninstall_protection"):
-        settings["uninstall_protection"] = module.params["uninstall_protection"]
-    if module.params.get("scheduler"):
-        settings["scheduler"] = module.params["scheduler"]
+    settings = {key: module.params[key] for key in DIFF_SETTINGS if module.params.get(key)}
     if module.params.get("build_arm64"):
         settings["variants"] = [{"platform": ARM64_PLATFORM, "build": module.params["build_arm64"]}]
 
@@ -778,17 +771,6 @@ def planned_update(current_policy, module):
     if settings:
         policy_data["settings"] = settings
     return policy_data
-
-
-def update_sensor_update_policy(falcon, policy_id, policy_data):
-    """Update an existing sensor update policy with the fields that change."""
-    body = {"resources": [dict({"id": policy_id}, **policy_data)]}
-    return falcon.update_policies_v2(body=body)
-
-
-def delete_sensor_update_policy(falcon, policy_id):
-    """Delete a sensor update policy."""
-    return falcon.delete_policies(ids=[policy_id])
 
 
 def enable_disable_policy(falcon, policy_id, enable=True):
@@ -916,22 +898,17 @@ def main():
             diff_before = policy_view(module, current_policy)
             diff_after = planned_view(module, current_policy, changes)
 
-            # Determine if we need to create or update
+            # changed is set before each write call: a call that fails or raises can still change the policy.
+            # find_policy() fails for a policy_id that is not found, so a missing policy always has a name.
             if current_policy is None:
-                # Create new policy
-                if not name:
-                    module.fail_json(msg="Parameter 'name' is required when creating a new policy")
-
+                result["changed"] = True
                 if module.check_mode:
-                    result["changed"] = True
                     result["sensor_update_policy"] = {
                         "name": name,
                         "platform_name": platform_name,
                         "description": module.params.get("description", ""),
                     }
                 else:
-                    # Set before each write call: a call that fails or raises can still change the policy.
-                    result["changed"] = True
                     create_result = create_sensor_update_policy(falcon, module)
                     if create_result["status_code"] != 200:
                         handle_return_errors(module, result, create_result)
@@ -940,25 +917,20 @@ def main():
                         policy_id = create_result["body"]["resources"][0]["id"]
                         current_policy = get_existing_policy(falcon, module, result, policy_id)
             else:
-                # Update existing policy if needed
                 policy_data = planned_update(current_policy, module)
                 if policy_data:
-                    if module.check_mode:
-                        result["changed"] = True
-                    else:
-                        result["changed"] = True
-                        update_result = update_sensor_update_policy(falcon, policy_id, policy_data)
+                    result["changed"] = True
+                    if not module.check_mode:
+                        body = {"resources": [dict({"id": policy_id}, **policy_data)]}
+                        update_result = falcon.update_policies_v2(body=body)
                         if update_result["status_code"] != 200:
                             handle_return_errors(module, result, update_result)
                         current_policy = get_existing_policy(falcon, module, result, policy_id)
 
-            # Handle enable/disable if needed
             needs_enable_disable, should_enable = policy_needs_enable_disable(current_policy, module)
             if needs_enable_disable:
-                if module.check_mode:
-                    result["changed"] = True
-                else:
-                    result["changed"] = True
+                result["changed"] = True
+                if not module.check_mode:
                     enable_result = enable_disable_policy(falcon, policy_id, should_enable)
                     if enable_result["status_code"] != 200:
                         handle_return_errors(module, result, enable_result)
@@ -995,18 +967,15 @@ def main():
 
             if current_policy:
                 set_diff(module, result, policy_view(module, current_policy), {})
-                if module.check_mode:
-                    result["changed"] = True
-                else:
-                    result["changed"] = True
+                result["changed"] = True
+                if not module.check_mode:
                     # Disable policy first if enabled
                     if current_policy.get("enabled", False):
                         disable_result = enable_disable_policy(falcon, policy_id, False)
                         if disable_result["status_code"] != 200:
                             handle_return_errors(module, result, disable_result)
 
-                    # Delete the policy
-                    delete_result = delete_sensor_update_policy(falcon, policy_id)
+                    delete_result = falcon.delete_policies(ids=[policy_id])
                     if delete_result["status_code"] != 200:
                         handle_return_errors(module, result, delete_result)
 
