@@ -3,9 +3,9 @@
 # Copyright: (c) 2026, CrowdStrike Inc.
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
 
-"""Shared logic for the user and user_info modules.
+"""Shared logic for the user, user_info and user_role_assignment modules.
 
-The User Management search API has no exact match for every email, so both
+The User Management search API has no exact match for every email, so the
 modules search by email with email_filter(), get the users and keep only
 the exact email.
 """

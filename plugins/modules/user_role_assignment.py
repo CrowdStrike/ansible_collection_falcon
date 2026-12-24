@@ -51,7 +51,7 @@ options:
         such as C(falconhost_read_only) or C(help_desk).
       - Spaces around each ID are removed and duplicate IDs are removed.
       - With I(state=present) and I(purge=true), an empty list revokes every
-        direct grant of the user.
+        direct grant of the user except the temporary and C(dynauth_) grants.
     type: list
     elements: str
     required: true

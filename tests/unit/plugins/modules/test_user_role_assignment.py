@@ -568,9 +568,9 @@ def test_write_exception_reports_change(api, run_module):
 
 
 def test_read_after_polls_until_the_grants_match(api, fixture, run_module, clock):
-    """An earlier recording read no grant right after a grant. The recorded
-    grants_empty is that lagging first read after the write, and grants_one
-    is the second read.
+    """An earlier recording read no grant right after a grant. This test uses
+    grants_empty, recorded before the grant, as that lagging first read after
+    the write, and grants_one as the second read.
     """
     service = api(
         get_user_roles_combined=["grants_empty", "grants_empty", "grants_one"], user_roles_action=["grant_one"]
