@@ -39,8 +39,9 @@ options:
       - Cannot be used to rename existing policies.
       - C(platform_default) with I(platform_name) selects the default policy of that platform.
         The module never creates it, and fails when it is not found. See the notes.
-      - The name C(platform_default) is reserved for the default policies. The module fails when
-        I(policy_id) is the ID of another policy and I(name=platform_default).
+      - The name C(platform_default) is reserved for the default policies. The module fails before any
+        change when I(policy_id) is the ID of another policy and I(name=platform_default), also with
+        I(state=absent).
     type: str
     required: false
   policy_id:
@@ -201,13 +202,15 @@ notes:
     The module can change its description, I(build), I(build_arm64), I(uninstall_protection) and
     I(scheduler). It fails before any change when the task deletes, renames or disables the default
     policy, or assigns host groups to it.
-  - B(Flight Control:) A name search can return policies of other CIDs. When the policies with the
-    name belong to more than one CID, the module keeps the policies of the CID of the credentials.
+  - B(Flight Control:) A name search can return policies of other CIDs. The module uses only the
+    policies of the CID of the credentials, so it never changes or deletes a policy of another CID.
+    When only another CID has the name, the module creates the policy in its own CID.
 
 requirements:
   - Sensor update policies [B(READ), B(WRITE)] API scope
   - Host Groups [B(READ)] API scope, only when I(host_groups) adds host groups or has host group names
-  - Sensor download [B(READ)] API scope, only when a name search returns policies of more than one CID (Flight Control)
+  - Sensor download [B(READ)] API scope, only when a policy search with no filter returns the policies of more
+    than one CID, for example with I(member_cid) (Flight Control), to read the CID of the credentials
 
 author:
   - Carlos Matos (@carlosmmatos)
@@ -498,6 +501,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.host_group_util
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.policy_precedence import (
     DEFAULT_POLICY_NAME,
+    PAGE_LIMIT,
     PrecedenceError,
     cid_of,
     read_own_cid,
@@ -648,6 +652,29 @@ def get_existing_policy(falcon, module, result, policy_id):
     return get_one_by_id(module, result, falcon.get_policies_v2, "sensor update policy", ids=[policy_id])
 
 
+def credentials_cid(falcon, module, result):
+    """Return the CID of the credentials in lower case.
+
+    A search with no filter returns the policies of the own CID only, or with
+    member_cid also those of the parent. Every CID has its own platform_default
+    policies, so a search with one CID gives the own CID. Only a search with
+    more than one CID reads the CCID, which needs the Sensor download scope.
+    """
+    items, dummy = fetch_all_pages(
+        module, result, falcon.query_combined_policies_v2, {}, PAGE_LIMIT, action=f"reading the CID of the {LABEL}",
+    )
+    cids = {cid_of(policy) for policy in items}
+    if len(cids) == 1:
+        return cids.pop()
+    try:
+        return read_own_cid(lambda: authenticate(module, SensorDownload).get_sensor_installer_ccid())
+    except PrecedenceError as error:
+        failed = dict(result)
+        if error.errors:
+            failed["errors"] = error.errors
+        return module.fail_json(msg=str(error), **failed)
+
+
 def find_policy_by_name(falcon, module, result, name, platform_name=None):
     """Find a sensor update policy by name and optionally platform.
 
@@ -656,9 +683,8 @@ def find_policy_by_name(falcon, module, result, name, platform_name=None):
     escape keeps the filter valid for such a name.
 
     Under Flight Control the search also returns the policies of other CIDs
-    (each CID has its own platform_default policy). When the matches belong
-    to more than one CID, only the policies of the CID of the credentials
-    are kept.
+    (each CID has its own platform_default policy), and the API refuses a
+    cid filter. So only the matches of the CID of the credentials are kept.
     """
     filter_expr = f"name.raw:'{escape_fql_value(name)}'"
     if platform_name:
@@ -677,15 +703,9 @@ def find_policy_by_name(falcon, module, result, name, platform_name=None):
         if same_name(policy.get("name"), name)
         and (not platform_name or policy.get("platform_name") == platform_name)
     ]
-    if len(matches) > 1 and len({cid_of(policy) for policy in matches}) > 1:
-        try:
-            # Only here, so that other tenants make no second login and need no Sensor download scope.
-            own_cid = read_own_cid(lambda: authenticate(module, SensorDownload).get_sensor_installer_ccid())
-        except PrecedenceError as error:
-            failed = dict(result)
-            if error.errors:
-                failed["errors"] = error.errors
-            module.fail_json(msg=str(error), **failed)
+    if matches:
+        # Also for one match: a name that only a child CID has must not select the child's policy.
+        own_cid = credentials_cid(falcon, module, result)
         matches = [policy for policy in matches if cid_of(policy) == own_cid]
     if len(matches) > 1:
         module.fail_json(msg=f"More than one {LABEL} is named '{name}'", **result)
@@ -810,6 +830,12 @@ def check_arm64_platform(module, result, platform_name):
         module.fail_json(msg=f"Parameter 'build_arm64' is only valid for Linux policies, not '{platform_name}'", **result)
 
 
+def check_reserved_name(module, result, current_policy):
+    """Fail when name=platform_default is given with the policy_id of another policy."""
+    if current_policy and not is_default(current_policy) and module.params.get("name") == DEFAULT_POLICY_NAME:
+        module.fail_json(msg=f"The name {DEFAULT_POLICY_NAME} is reserved for the default policy of each platform", **result)
+
+
 def check_policy_rules(module, result, current_policy):
     """Fail before any write call for a change that the API does not allow.
 
@@ -822,15 +848,14 @@ def check_policy_rules(module, result, current_policy):
             platform = params.get("platform_name")
             module.fail_json(msg=f"No {DEFAULT_POLICY_NAME} {LABEL} was found for platform '{platform}'", **result)
         return
-    if not is_default(current_policy):
-        if name == DEFAULT_POLICY_NAME:
-            module.fail_json(msg=f"The name {DEFAULT_POLICY_NAME} is reserved for the default policy of each platform", **result)
-    elif name and name != DEFAULT_POLICY_NAME:
-        module.fail_json(msg=f"The {DEFAULT_POLICY_NAME} {LABEL} cannot be renamed", **result)
-    elif params.get("host_groups"):
-        module.fail_json(msg=f"Host groups cannot be assigned to the {DEFAULT_POLICY_NAME} {LABEL}", **result)
-    elif params.get("enabled") is False:
-        module.fail_json(msg=f"The {DEFAULT_POLICY_NAME} {LABEL} cannot be disabled", **result)
+    check_reserved_name(module, result, current_policy)
+    if is_default(current_policy):
+        if name and name != DEFAULT_POLICY_NAME:
+            module.fail_json(msg=f"The {DEFAULT_POLICY_NAME} {LABEL} cannot be renamed", **result)
+        if params.get("host_groups"):
+            module.fail_json(msg=f"Host groups cannot be assigned to the {DEFAULT_POLICY_NAME} {LABEL}", **result)
+        if params.get("enabled") is False:
+            module.fail_json(msg=f"The {DEFAULT_POLICY_NAME} {LABEL} cannot be disabled", **result)
     check_arm64_platform(module, result, current_policy.get("platform_name"))
 
 
@@ -964,6 +989,7 @@ def main():
             # Delete policy - support both ID and name-based lookup
             current_policy, policy_id = find_policy(falcon, module, result)
 
+            check_reserved_name(module, result, current_policy)
             if is_default(current_policy):
                 module.fail_json(msg=f"The {DEFAULT_POLICY_NAME} {LABEL} cannot be deleted", **result)
 

@@ -654,6 +654,9 @@ def record_sensor_update_default(rec, falcon):
     )
     default = (resources(query) or [{"id": "0" * 32, "description": "Platform default policy"}])[0]
     rec.call("get_default_mac", "get_policies_v2", falcon.get_policies_v2, ids=[default["id"]])
+    # The search with no filter that sensor_update_policy reads the own CID from.
+    search = fake_policy_names(keep_fields(falcon.query_combined_policies_v2, PRECEDENCE_FIELDS), {})
+    rec.call("query_all", "query_combined_policies_v2", search, limit=5000, offset=0)
     if not rec.dry_run and os.environ.get("FALCON_TEST_DEFAULT_POLICY") != "1":
         print(
             "  sensor_update_policy/update_default_same: skipped. Set FALCON_TEST_DEFAULT_POLICY=1 to "

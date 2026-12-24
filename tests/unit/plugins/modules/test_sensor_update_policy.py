@@ -38,6 +38,8 @@ MATCHING = {
 GROUP_NAME = "ansible-unit-fixture-sup-a"
 GROUP_ID = "00000000000000000000000000000009"
 OTHER_ID = "0000000000000000000000000000000a"
+# The search with no filter that gives the CID of the credentials.
+QUERY_ALL = ("query_combined_policies_v2", {"limit": 5000, "offset": 0})
 
 
 @pytest.fixture
@@ -46,9 +48,14 @@ def api(falcon_api, fixture):
 
     The HostGroup calls (get_host_groups, query_combined_host_groups) go to
     the same FakeService: the patched authenticate binds both classes.
+
+    A name search that matches is followed by the search with no filter that
+    gives the own CID, so query_all is added after the given search responses.
     """
 
     def make(**responses):
+        if "query_combined_policies_v2" in responses:
+            responses["query_combined_policies_v2"] = list(responses["query_combined_policies_v2"]) + ["query_all"]
         return falcon_api(
             sensor_update_policy,
             {
@@ -134,7 +141,7 @@ def test_present_matching_policy_is_not_changed(api, run_module):
     result = run_module(sensor_update_policy, MATCHING)
 
     assert result["changed"] is False
-    assert methods(service) == ["query_combined_policies_v2", "get_policies_v2"]
+    assert methods(service) == ["query_combined_policies_v2", "query_combined_policies_v2", "get_policies_v2"]
 
 
 def test_name_is_stripped_before_the_search(api, run_module):
@@ -146,10 +153,11 @@ def test_name_is_stripped_before_the_search(api, run_module):
     result = run_module(sensor_update_policy, dict(MATCHING, name=" %s " % NAME))
 
     assert result["changed"] is False
-    assert service.called("query_combined_policies_v2") == [
-        {"filter": "name.raw:'%s'+platform_name:'Linux'" % NAME, "limit": 500, "offset": 0}
+    assert service.calls == [
+        ("query_combined_policies_v2", {"filter": "name.raw:'%s'+platform_name:'Linux'" % NAME, "limit": 500, "offset": 0}),
+        QUERY_ALL,
+        ("get_policies_v2", {"ids": [POLICY_ID]}),
     ]
-    assert methods(service) == ["query_combined_policies_v2", "get_policies_v2"]
 
 
 def test_present_updates_changed_description(api, run_module):
@@ -214,7 +222,7 @@ def test_check_mode_predicts_update_without_writing(api, run_module):
     )
 
     assert result["changed"] is True
-    assert methods(service) == ["query_combined_policies_v2"]
+    assert methods(service) == ["query_combined_policies_v2", "query_combined_policies_v2"]
 
 
 def test_absent_disables_enabled_policy_before_delete(api, run_module):
@@ -279,10 +287,10 @@ def test_add_host_group_sends_group_parameters(api, run_module):
     )
 
     assert methods(service) == [
-        "query_combined_policies_v2", "get_host_groups", "perform_policies_action", "get_policies_v2",
+        "query_combined_policies_v2", "query_combined_policies_v2", "get_host_groups", "perform_policies_action", "get_policies_v2",
     ]
     assert service.called("get_host_groups") == [{"ids": [GROUP_ID]}]
-    assert service.calls[2] == group_action("add", GROUP_ID)
+    assert service.calls[3] == group_action("add", GROUP_ID)
     assert result["changed"] is True
     assert result["host_group_results"] == {"successful_groups": [GROUP_ID], "failed_groups": []}
 
@@ -299,7 +307,7 @@ def test_host_group_already_assigned_is_not_changed(api, with_groups, run_module
     assert result["changed"] is False
     assert "diff" not in result
     assert "host_group_results" not in result
-    assert methods(service) == ["query_combined_policies_v2", "get_policies_v2"]
+    assert methods(service) == ["query_combined_policies_v2", "query_combined_policies_v2", "get_policies_v2"]
 
 
 def test_host_groups_adds_only_missing_groups(api, with_groups, run_module):
@@ -386,7 +394,7 @@ def test_remove_host_group_not_assigned_is_not_changed(api, run_module):
     result = run_module(sensor_update_policy, dict(MATCHING, host_groups=[GROUP_ID], host_group_action="remove"))
 
     assert result["changed"] is False
-    assert methods(service) == ["query_combined_policies_v2", "get_policies_v2"]
+    assert methods(service) == ["query_combined_policies_v2", "query_combined_policies_v2", "get_policies_v2"]
 
 
 def test_host_group_name_is_resolved(api, run_module):
@@ -440,7 +448,7 @@ def test_host_groups_absent_does_not_read_groups(api, run_module):
     )
 
     assert result["changed"] is True
-    assert methods(service) == ["query_combined_policies_v2", "delete_policies"]
+    assert methods(service) == ["query_combined_policies_v2", "query_combined_policies_v2", "delete_policies"]
 
 
 @pytest.mark.parametrize(
@@ -525,7 +533,7 @@ def test_check_mode_diff_shows_enable_and_host_group(api, run_module):
     assert result["diff"]["after"]["enabled"] is True
     assert result["diff"]["after"]["groups"] == [group_id]
     assert result["host_group_results"] == {"successful_groups": [group_id], "failed_groups": []}
-    assert methods(service) == ["query_combined_policies_v2", "get_host_groups"]
+    assert methods(service) == ["query_combined_policies_v2", "query_combined_policies_v2", "get_host_groups"]
 
 
 def test_check_mode_purge_predicts_remove_without_writing(api, with_groups, run_module):
@@ -540,7 +548,7 @@ def test_check_mode_purge_predicts_remove_without_writing(api, with_groups, run_
     assert result["changed"] is True
     assert result["diff"]["before"]["groups"] == [GROUP_ID, OTHER_ID]
     assert result["diff"]["after"]["groups"] == [GROUP_ID]
-    assert methods(service) == ["query_combined_policies_v2"]
+    assert methods(service) == ["query_combined_policies_v2", "query_combined_policies_v2"]
 
 
 def test_check_mode_assigned_group_is_not_changed(api, with_groups, run_module):
@@ -549,7 +557,7 @@ def test_check_mode_assigned_group_is_not_changed(api, with_groups, run_module):
     result = run_module(sensor_update_policy, dict(MATCHING, host_groups=[GROUP_ID]), check_mode=True)
 
     assert result["changed"] is False
-    assert methods(service) == ["query_combined_policies_v2"]
+    assert methods(service) == ["query_combined_policies_v2", "query_combined_policies_v2"]
 
 
 def test_matching_policy_has_no_diff(api, run_module):
@@ -571,7 +579,7 @@ def test_absent_diff_shows_deleted_policy(api, run_module):
     )
 
     assert result["diff"] == {"before": dict(MATCHING, enabled=False), "after": {}}
-    assert methods(service) == ["query_combined_policies_v2"]
+    assert methods(service) == ["query_combined_policies_v2", "query_combined_policies_v2"]
 
 
 def test_no_diff_without_diff_mode(api, run_module):
@@ -768,7 +776,7 @@ def test_default_policy_refusals_make_no_write(api, run_module, args, message, c
     assert result["failed"] is True
     assert result["msg"] == message
     assert result["changed"] is False
-    assert service.calls == [("query_combined_policies_v2", DEFAULT_QUERY)]
+    assert service.calls == [("query_combined_policies_v2", DEFAULT_QUERY), QUERY_ALL]
 
 
 @pytest.mark.parametrize("check_mode", [False, True], ids=["real", "check"])
@@ -795,7 +803,9 @@ def test_default_policy_noop_makes_no_write(api, run_module, extra):
 
     assert result["changed"] is False
     assert result["sensor_update_policy"]["id"] == DEFAULT_ID
-    assert service.calls == [("query_combined_policies_v2", DEFAULT_QUERY), ("get_policies_v2", {"ids": [DEFAULT_ID]})]
+    assert service.calls == [
+        ("query_combined_policies_v2", DEFAULT_QUERY), QUERY_ALL, ("get_policies_v2", {"ids": [DEFAULT_ID]}),
+    ]
 
 
 @pytest.mark.parametrize("check_mode", [False, True], ids=["real", "check"])
@@ -844,7 +854,7 @@ def test_update_default_policy_sends_no_name(api, run_module):
         {"body": {"resources": [{"id": DEFAULT_ID, "description": "changed"}]}}
     ]
     assert methods(service) == [
-        "query_combined_policies_v2", "update_policies_v2", "get_policies_v2", "get_policies_v2",
+        "query_combined_policies_v2", "query_combined_policies_v2", "update_policies_v2", "get_policies_v2", "get_policies_v2",
     ]
 
 
@@ -1059,12 +1069,69 @@ def own_ccid(fixture):
     return response
 
 
+def with_other_cid(page, index=0):
+    """Return a copy of a recorded search page whose policy at index has another CID."""
+    page = copy.deepcopy(page)
+    page["body"]["resources"][index]["cid"] = OTHER_CID
+    return page
+
+
 def test_flight_control_keeps_policy_of_own_cid(api, fixture, run_module):
     # The other CID's policy comes first, so a module that took the first match would read it.
     page = flight_control_query(fixture, OTHER_CID, None)
     own_id = page["body"]["resources"][1]["id"]
+    service = api(query_combined_policies_v2=[page], get_policies_v2=["get_default_mac"])
+
+    result = run_module(sensor_update_policy, DEFAULT_BY_NAME)
+
+    assert result["changed"] is False
+    # The search with no filter has one CID, so the module reads no CCID.
+    assert service.calls == [
+        ("query_combined_policies_v2", DEFAULT_QUERY),
+        QUERY_ALL,
+        ("get_policies_v2", {"ids": [own_id]}),
+    ]
+
+
+@pytest.mark.parametrize("check_mode", [False, True], ids=["real", "check"])
+def test_flight_control_single_match_of_other_cid_creates_own_policy(api, fixture, run_module, check_mode):
+    # A name that only a child CID has: the module must create its own policy, not update the child's.
     service = api(
-        query_combined_policies_v2=[page],
+        query_combined_policies_v2=[with_other_cid(fixture("sensor_update_policy/query_by_name"))],
+        create_policies_v2=["create"],
+        get_policies_v2=["get_one"],
+    )
+
+    result = run_module(sensor_update_policy, MATCHING, check_mode=check_mode)
+
+    assert result["changed"] is True
+    search = ("query_combined_policies_v2", {"filter": "name.raw:'%s'+platform_name:'Linux'" % NAME, "limit": 500, "offset": 0})
+    create = ("create_policies_v2", {"body": {"resources": [dict(
+        name=NAME, platform_name="Linux", description="Fixture policy",
+        settings={"build": BUILD, "uninstall_protection": "DISABLED", "scheduler": SCHEDULER},
+    )]}})
+    read = ("get_policies_v2", {"ids": [POLICY_ID]})
+    assert service.calls == ([search, QUERY_ALL] if check_mode else [search, QUERY_ALL, create, read, read])
+
+
+@pytest.mark.parametrize("check_mode", [False, True], ids=["real", "check"])
+def test_flight_control_single_match_of_other_cid_is_not_deleted(api, fixture, run_module, check_mode):
+    service = api(query_combined_policies_v2=[with_other_cid(fixture("sensor_update_policy/query_by_name"))])
+
+    result = run_module(
+        sensor_update_policy, {"name": NAME, "platform_name": "Linux", "state": "absent"}, check_mode=check_mode
+    )
+
+    assert result["changed"] is False
+    assert methods(service) == ["query_combined_policies_v2", "query_combined_policies_v2"]
+
+
+def test_flight_control_member_cid_reads_ccid(api, fixture, run_module):
+    # With member_cid, the search with no filter also returns the parent's policies.
+    page = flight_control_query(fixture, OTHER_CID, None)
+    own_id = page["body"]["resources"][1]["id"]
+    service = api(
+        query_combined_policies_v2=[page, with_other_cid(fixture("sensor_update_policy/query_all"))],
         get_sensor_installer_ccid=[own_ccid(fixture)],
         get_policies_v2=["get_default_mac"],
     )
@@ -1074,22 +1141,20 @@ def test_flight_control_keeps_policy_of_own_cid(api, fixture, run_module):
     assert result["changed"] is False
     assert service.calls == [
         ("query_combined_policies_v2", DEFAULT_QUERY),
+        QUERY_ALL,
         ("get_sensor_installer_ccid", {}),
         ("get_policies_v2", {"ids": [own_id]}),
     ]
 
 
 def test_flight_control_two_own_policies_fail(api, fixture, run_module):
-    service = api(
-        query_combined_policies_v2=[flight_control_query(fixture, None, None, OTHER_CID)],
-        get_sensor_installer_ccid=[own_ccid(fixture)],
-    )
+    service = api(query_combined_policies_v2=[flight_control_query(fixture, None, None, OTHER_CID)])
 
     result = run_module(sensor_update_policy, DEFAULT_BY_NAME)
 
     assert result["failed"] is True
     assert result["msg"] == "More than one sensor update policy is named 'platform_default'"
-    assert methods(service) == ["query_combined_policies_v2", "get_sensor_installer_ccid"]
+    assert service.calls == [("query_combined_policies_v2", DEFAULT_QUERY), QUERY_ALL]
 
 
 def test_flight_control_ccid_failure_fails(api, fixture, run_module):
@@ -1099,7 +1164,9 @@ def test_flight_control_ccid_failure_fails(api, fixture, run_module):
     denied["body"]["resources"] = []
     denied["body"]["errors"] = [{"code": 403, "message": "access denied, authorization failed"}]
     service = api(
-        query_combined_policies_v2=[flight_control_query(fixture, None, OTHER_CID)],
+        query_combined_policies_v2=[
+            flight_control_query(fixture, None, OTHER_CID), with_other_cid(fixture("sensor_update_policy/query_all")),
+        ],
         get_sensor_installer_ccid=[denied],
     )
 
@@ -1112,7 +1179,28 @@ def test_flight_control_ccid_failure_fails(api, fixture, run_module):
         "[READ] API scope."
     )
     assert result["errors"] == denied["body"]["errors"]
-    assert methods(service) == ["query_combined_policies_v2", "get_sensor_installer_ccid"]
+    assert methods(service) == [
+        "query_combined_policies_v2", "query_combined_policies_v2", "get_sensor_installer_ccid",
+    ]
+
+
+def test_cid_read_failure_fails(api, fixture, run_module):
+    # Any error response of the search with no filter stands in here; the bad filter one is recorded.
+    service = api(query_combined_policies_v2=["query_default_mac", "query_bad_filter"])
+
+    result = run_module(sensor_update_policy, DEFAULT_BY_NAME)
+
+    assert result["failed"] is True
+    assert result["msg"] == "Invalid filter expression supplied"
+    assert methods(service) == ["query_combined_policies_v2", "query_combined_policies_v2"]
+
+
+def test_no_match_makes_no_cid_read(api, run_module):
+    service = api(query_combined_policies_v2=["query_by_name_missing"])
+
+    run_module(sensor_update_policy, MATCHING, check_mode=True)
+
+    assert methods(service) == ["query_combined_policies_v2"]
 
 
 def test_two_matches_of_one_cid_fail_without_ccid_read(api, fixture, run_module):
@@ -1122,4 +1210,18 @@ def test_two_matches_of_one_cid_fail_without_ccid_read(api, fixture, run_module)
 
     assert result["failed"] is True
     assert result["msg"] == "More than one sensor update policy is named 'platform_default'"
-    assert service.calls == [("query_combined_policies_v2", DEFAULT_QUERY)]
+    assert service.calls == [("query_combined_policies_v2", DEFAULT_QUERY), QUERY_ALL]
+
+
+@pytest.mark.parametrize("check_mode", [False, True], ids=["real", "check"])
+def test_reserved_name_on_other_policy_fails_for_absent(api, run_module, check_mode):
+    service = api(get_policies_v2=["get_one"])
+
+    result = run_module(
+        sensor_update_policy, {"policy_id": POLICY_ID, "name": DEFAULT_NAME, "state": "absent"}, check_mode=check_mode
+    )
+
+    assert result["failed"] is True
+    assert result["changed"] is False
+    assert result["msg"] == "The name platform_default is reserved for the default policy of each platform"
+    assert service.calls == [("get_policies_v2", {"ids": [POLICY_ID]})]
