@@ -67,7 +67,9 @@ def email_filter(email):
 
     An escaped quote or backslash in uid:'...' matches nothing, so such an
     email is searched by the part before it and compared after the get.
+    The email is stripped and put in lower case, as the API stores it.
     """
+    email = email.strip().lower()
     if "'" not in email and "\\" not in email:
         return f"uid:'{escape_fql_value(email)}'"
     before = text_before_special(email)
