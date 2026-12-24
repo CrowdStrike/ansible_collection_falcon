@@ -1,0 +1,12 @@
+{
+  "body": {
+    "meta": {
+      "query_time": 2.761768757,
+      "writes": {
+        "resources_affected": 1
+      }
+    }
+  },
+  "method": "user_roles_action",
+  "status_code": 200
+}

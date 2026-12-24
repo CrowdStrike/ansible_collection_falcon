@@ -1,0 +1,19 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 409,
+        "message": "user with uid/email='user57@example.com' already exists"
+      }
+    ],
+    "meta": {
+      "query_time": 0.025179276,
+      "writes": {
+        "resources_affected": 0
+      }
+    },
+    "resources": null
+  },
+  "method": "create_user_mssp",
+  "status_code": 409
+}

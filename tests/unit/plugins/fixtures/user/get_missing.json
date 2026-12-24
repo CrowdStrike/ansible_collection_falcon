@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 404,
+        "message": "failed to get users by uuid(s)"
+      }
+    ],
+    "meta": {
+      "query_time": 0.005926471
+    },
+    "resources": null
+  },
+  "method": "retrieve_users",
+  "status_code": 404
+}

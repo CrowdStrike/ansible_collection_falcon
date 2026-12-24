@@ -1,0 +1,580 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.010262301
+    },
+    "resources": [
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:24:58.580443Z",
+        "first_name": "First1",
+        "last_name": "Last1",
+        "status": "active",
+        "uid": "user1@example.com",
+        "updated_at": "2026-08-27T18:24:58.557368Z",
+        "uuid": "00000000-0000-0000-0000-000000000030"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2022-06-22T18:41:37.52Z",
+        "first_name": "First2",
+        "last_name": "Last2",
+        "status": "active",
+        "uid": "user2@example.com",
+        "updated_at": "1970-01-01T00:00:00Z",
+        "uuid": "00000000-0000-0000-0000-000000000007"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:25:20.495134Z",
+        "first_name": "First3",
+        "last_name": "Last3",
+        "status": "active",
+        "uid": "user3@example.com",
+        "updated_at": "2026-08-27T18:25:20.479653Z",
+        "uuid": "00000000-0000-0000-0000-000000000050"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:24:40.609042Z",
+        "first_name": "First4",
+        "last_name": "Last4",
+        "status": "active",
+        "uid": "user4@example.com",
+        "updated_at": "2026-08-27T18:24:40.581195Z",
+        "uuid": "00000000-0000-0000-0000-000000000039"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:24:11.472556Z",
+        "first_name": "First5",
+        "last_name": "Last5",
+        "status": "active",
+        "uid": "user5@example.com",
+        "updated_at": "2026-08-27T18:24:11.451374Z",
+        "uuid": "00000000-0000-0000-0000-000000000045"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:23:44.970628Z",
+        "first_name": "First6",
+        "last_name": "Last6",
+        "status": "active",
+        "uid": "user6@example.com",
+        "updated_at": "2026-08-27T18:23:44.945535Z",
+        "uuid": "00000000-0000-0000-0000-000000000010"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2023-04-25T14:17:38.543146Z",
+        "first_name": "First7",
+        "last_name": "Last7",
+        "status": "active",
+        "uid": "user7@example.com",
+        "updated_at": "2023-04-25T14:18:26.71352Z",
+        "uuid": "00000000-0000-0000-0000-000000000003"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-29T01:23:22.662827Z",
+        "first_name": "First8",
+        "last_name": "Last8",
+        "status": "active",
+        "uid": "user8@example.com",
+        "updated_at": "2026-08-29T01:23:22.639955Z",
+        "uuid": "00000000-0000-0000-0000-000000000020"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:24:20.071202Z",
+        "first_name": "First9",
+        "last_name": "Last9",
+        "status": "active",
+        "uid": "user9@example.com",
+        "updated_at": "2026-08-27T18:24:20.044051Z",
+        "uuid": "00000000-0000-0000-0000-000000000051"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:24:12.043327Z",
+        "first_name": "First10",
+        "last_name": "Last10",
+        "status": "active",
+        "uid": "user10@example.com",
+        "updated_at": "2026-08-27T18:24:12.016868Z",
+        "uuid": "00000000-0000-0000-0000-000000000046"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:23:35.238154Z",
+        "first_name": "First11",
+        "last_name": "Last11",
+        "status": "active",
+        "uid": "user11@example.com",
+        "updated_at": "2026-08-27T18:23:35.210716Z",
+        "uuid": "00000000-0000-0000-0000-000000000018"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:24:50.08665Z",
+        "first_name": "First12",
+        "last_name": "Last12",
+        "status": "active",
+        "uid": "user12@example.com",
+        "updated_at": "2026-08-27T18:24:50.068166Z",
+        "uuid": "00000000-0000-0000-0000-000000000027"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:23:53.512069Z",
+        "first_name": "First13",
+        "last_name": "Last13",
+        "status": "active",
+        "uid": "user13@example.com",
+        "updated_at": "2026-08-27T18:23:53.483997Z",
+        "uuid": "00000000-0000-0000-0000-000000000042"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2022-06-28T18:10:09.353Z",
+        "first_name": "First14",
+        "last_name": "Last14",
+        "status": "active",
+        "uid": "user14@example.com",
+        "updated_at": "1970-01-01T00:00:00Z",
+        "uuid": "00000000-0000-0000-0000-000000000002"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-09-24T22:05:22.119604Z",
+        "first_name": "First15",
+        "last_name": "Last15",
+        "status": "active",
+        "uid": "user15@example.com",
+        "updated_at": "2026-09-24T22:05:22.093798Z",
+        "uuid": "00000000-0000-0000-0000-000000000016"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:24:30.682728Z",
+        "first_name": "First16",
+        "last_name": "Last16",
+        "status": "active",
+        "uid": "user16@example.com",
+        "updated_at": "2026-08-27T18:24:30.665012Z",
+        "uuid": "00000000-0000-0000-0000-000000000021"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:25:29.892352Z",
+        "first_name": "First17",
+        "last_name": "Last17",
+        "status": "active",
+        "uid": "user17@example.com",
+        "updated_at": "2026-08-27T18:25:29.868825Z",
+        "uuid": "00000000-0000-0000-0000-000000000056"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:23:55.624923Z",
+        "first_name": "First18",
+        "last_name": "Last18",
+        "status": "active",
+        "uid": "user18@example.com",
+        "updated_at": "2026-08-27T18:23:55.603692Z",
+        "uuid": "00000000-0000-0000-0000-000000000044"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-09-15T22:21:57.080425Z",
+        "first_name": "First19",
+        "last_name": "Last19",
+        "status": "active",
+        "uid": "user19@example.com",
+        "updated_at": "2026-09-15T22:21:57.056058Z",
+        "uuid": "00000000-0000-0000-0000-000000000038"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:23:35.769636Z",
+        "first_name": "First20",
+        "last_name": "Last20",
+        "status": "active",
+        "uid": "user20@example.com",
+        "updated_at": "2026-08-27T18:23:35.741953Z",
+        "uuid": "00000000-0000-0000-0000-000000000019"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:23:55.055148Z",
+        "first_name": "First21",
+        "last_name": "Last21",
+        "status": "active",
+        "uid": "user21@example.com",
+        "updated_at": "2026-08-27T18:23:55.032925Z",
+        "uuid": "00000000-0000-0000-0000-000000000043"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:23:43.412991Z",
+        "first_name": "First22",
+        "last_name": "Last22",
+        "status": "active",
+        "uid": "user22@example.com",
+        "updated_at": "2026-08-27T18:23:43.391666Z",
+        "uuid": "00000000-0000-0000-0000-000000000009"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2022-06-28T18:06:45.732Z",
+        "factors": [
+          "TOTP"
+        ],
+        "first_name": "First23",
+        "last_login_at": "2026-10-27T19:52:36.989749Z",
+        "last_name": "Last23",
+        "status": "active",
+        "uid": "user23@example.com",
+        "updated_at": "2022-09-06T16:17:14Z",
+        "uuid": "00000000-0000-0000-0000-000000000001"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:25:27.710309Z",
+        "first_name": "First24",
+        "last_name": "Last24",
+        "status": "active",
+        "uid": "user24@example.com",
+        "updated_at": "2026-08-27T18:25:27.684699Z",
+        "uuid": "00000000-0000-0000-0000-000000000054"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2021-08-06T19:12:04.241Z",
+        "first_name": "First25",
+        "last_name": "Last25",
+        "status": "active",
+        "uid": "user25@example.com",
+        "updated_at": "1970-01-01T00:00:00Z",
+        "uuid": "00000000-0000-0000-0000-000000000005"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:24:50.604992Z",
+        "first_name": "First26",
+        "last_name": "Last26",
+        "status": "active",
+        "uid": "user26@example.com",
+        "updated_at": "2026-08-27T18:24:50.580389Z",
+        "uuid": "00000000-0000-0000-0000-000000000028"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:25:01.739758Z",
+        "first_name": "First27",
+        "last_name": "Last27",
+        "status": "active",
+        "uid": "user27@example.com",
+        "updated_at": "2026-08-27T18:25:01.720506Z",
+        "uuid": "00000000-0000-0000-0000-000000000032"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:24:42.681634Z",
+        "first_name": "First28",
+        "last_name": "Last28",
+        "status": "active",
+        "uid": "user28@example.com",
+        "updated_at": "2026-08-27T18:24:42.658137Z",
+        "uuid": "00000000-0000-0000-0000-000000000041"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-09-15T22:21:55.706501Z",
+        "first_name": "First29",
+        "last_name": "Last29",
+        "status": "active",
+        "uid": "user29@example.com",
+        "updated_at": "2026-09-15T22:21:55.6804Z",
+        "uuid": "00000000-0000-0000-0000-000000000036"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:24:22.119161Z",
+        "first_name": "First30",
+        "last_name": "Last30",
+        "status": "active",
+        "uid": "user30@example.com",
+        "updated_at": "2026-08-27T18:24:22.100861Z",
+        "uuid": "00000000-0000-0000-0000-000000000053"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:24:02.934586Z",
+        "first_name": "First31",
+        "last_name": "Last31",
+        "status": "active",
+        "uid": "user31@example.com",
+        "updated_at": "2026-08-27T18:24:02.914554Z",
+        "uuid": "00000000-0000-0000-0000-000000000024"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-09-24T22:05:21.616769Z",
+        "first_name": "First32",
+        "last_name": "Last32",
+        "status": "active",
+        "uid": "user32@example.com",
+        "updated_at": "2026-09-24T22:05:21.600219Z",
+        "uuid": "00000000-0000-0000-0000-000000000015"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:25:20.011476Z",
+        "first_name": "First33",
+        "last_name": "Last33",
+        "status": "active",
+        "uid": "user33@example.com",
+        "updated_at": "2026-08-27T18:25:19.981957Z",
+        "uuid": "00000000-0000-0000-0000-000000000049"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:25:09.465419Z",
+        "first_name": "First34",
+        "last_name": "Last34",
+        "status": "active",
+        "uid": "user34@example.com",
+        "updated_at": "2026-08-27T18:25:09.449952Z",
+        "uuid": "00000000-0000-0000-0000-000000000033"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:25:29.319423Z",
+        "first_name": "First35",
+        "last_name": "Last35",
+        "status": "active",
+        "uid": "user35@example.com",
+        "updated_at": "2026-08-27T18:25:29.303058Z",
+        "uuid": "00000000-0000-0000-0000-000000000055"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:24:03.44298Z",
+        "first_name": "First36",
+        "last_name": "Last36",
+        "status": "active",
+        "uid": "user36@example.com",
+        "updated_at": "2026-08-27T18:24:03.421316Z",
+        "uuid": "00000000-0000-0000-0000-000000000025"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-09-15T22:21:56.26913Z",
+        "first_name": "First37",
+        "last_name": "Last37",
+        "status": "active",
+        "uid": "user37@example.com",
+        "updated_at": "2026-09-15T22:21:56.246287Z",
+        "uuid": "00000000-0000-0000-0000-000000000037"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:25:10.66578Z",
+        "first_name": "First38",
+        "last_name": "Last38",
+        "status": "active",
+        "uid": "user38@example.com",
+        "updated_at": "2026-08-27T18:25:10.639746Z",
+        "uuid": "00000000-0000-0000-0000-000000000035"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-09-17T01:48:31.619608Z",
+        "first_name": "First39",
+        "last_name": "Last39",
+        "status": "active",
+        "uid": "user39@example.com",
+        "updated_at": "2026-09-17T01:48:31.597805Z",
+        "uuid": "00000000-0000-0000-0000-000000000013"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:23:33.655064Z",
+        "first_name": "First40",
+        "last_name": "Last40",
+        "status": "active",
+        "uid": "user40@example.com",
+        "updated_at": "2026-08-27T18:23:33.634701Z",
+        "uuid": "00000000-0000-0000-0000-000000000017"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:23:42.926702Z",
+        "first_name": "First41",
+        "last_name": "Last41",
+        "status": "active",
+        "uid": "user41@example.com",
+        "updated_at": "2026-08-27T18:23:42.906608Z",
+        "uuid": "00000000-0000-0000-0000-000000000008"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:24:21.594766Z",
+        "first_name": "First42",
+        "last_name": "Last42",
+        "status": "active",
+        "uid": "user42@example.com",
+        "updated_at": "2026-08-27T18:24:21.568636Z",
+        "uuid": "00000000-0000-0000-0000-000000000052"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:25:00.205238Z",
+        "first_name": "First43",
+        "last_name": "Last43",
+        "status": "active",
+        "uid": "user43@example.com",
+        "updated_at": "2026-08-27T18:25:00.188388Z",
+        "uuid": "00000000-0000-0000-0000-000000000031"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:24:42.203571Z",
+        "first_name": "First44",
+        "last_name": "Last44",
+        "status": "active",
+        "uid": "user44@example.com",
+        "updated_at": "2026-08-27T18:24:42.185435Z",
+        "uuid": "00000000-0000-0000-0000-000000000040"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-09-17T01:48:30.923412Z",
+        "first_name": "First45",
+        "last_name": "Last45",
+        "status": "active",
+        "uid": "user45@example.com",
+        "updated_at": "2026-09-17T01:48:30.903229Z",
+        "uuid": "00000000-0000-0000-0000-000000000012"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:24:03.935428Z",
+        "first_name": "First46",
+        "last_name": "Last46",
+        "status": "active",
+        "uid": "user46@example.com",
+        "updated_at": "2026-08-27T18:24:03.91629Z",
+        "uuid": "00000000-0000-0000-0000-000000000026"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2024-04-26T18:51:14.565409Z",
+        "factors": [
+          "TOTP"
+        ],
+        "first_name": "First47",
+        "last_login_at": "2026-05-04T21:48:46.604345Z",
+        "last_name": "Last47",
+        "status": "active",
+        "uid": "user47@example.com",
+        "updated_at": "2024-04-26T18:52:42.796035Z",
+        "uuid": "00000000-0000-0000-0000-000000000006"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-09-24T22:05:21.170054Z",
+        "first_name": "First48",
+        "last_name": "Last48",
+        "status": "active",
+        "uid": "user48@example.com",
+        "updated_at": "2026-09-24T22:05:21.152266Z",
+        "uuid": "00000000-0000-0000-0000-000000000014"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:25:18.396439Z",
+        "first_name": "First49",
+        "last_name": "Last49",
+        "status": "active",
+        "uid": "user49@example.com",
+        "updated_at": "2026-08-27T18:25:18.371009Z",
+        "uuid": "00000000-0000-0000-0000-000000000048"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:24:51.054077Z",
+        "first_name": "First50",
+        "last_name": "Last50",
+        "status": "active",
+        "uid": "user50@example.com",
+        "updated_at": "2026-08-27T18:24:51.031677Z",
+        "uuid": "00000000-0000-0000-0000-000000000029"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:24:32.779461Z",
+        "first_name": "First51",
+        "last_name": "Last51",
+        "status": "active",
+        "uid": "user51@example.com",
+        "updated_at": "2026-08-27T18:24:32.756514Z",
+        "uuid": "00000000-0000-0000-0000-000000000023"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2023-08-15T15:15:22.033387Z",
+        "first_name": "First52",
+        "last_name": "Last52",
+        "status": "active",
+        "uid": "user52@example.com",
+        "updated_at": "2023-08-15T15:15:22.009726Z",
+        "uuid": "00000000-0000-0000-0000-000000000004"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:24:12.525193Z",
+        "first_name": "First53",
+        "last_name": "Last53",
+        "status": "active",
+        "uid": "user53@example.com",
+        "updated_at": "2026-08-27T18:24:12.507247Z",
+        "uuid": "00000000-0000-0000-0000-000000000047"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-09-17T01:48:30.300609Z",
+        "first_name": "First54",
+        "last_name": "Last54",
+        "status": "active",
+        "uid": "user54@example.com",
+        "updated_at": "2026-09-17T01:48:30.276266Z",
+        "uuid": "00000000-0000-0000-0000-000000000011"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:25:09.944314Z",
+        "first_name": "First55",
+        "last_name": "Last55",
+        "status": "active",
+        "uid": "user55@example.com",
+        "updated_at": "2026-08-27T18:25:09.9267Z",
+        "uuid": "00000000-0000-0000-0000-000000000034"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:24:32.216661Z",
+        "first_name": "First56",
+        "last_name": "Last56",
+        "status": "active",
+        "uid": "user56@example.com",
+        "updated_at": "2026-08-27T18:24:32.199166Z",
+        "uuid": "00000000-0000-0000-0000-000000000022"
+      }
+    ]
+  },
+  "method": "retrieve_users",
+  "status_code": 200
+}

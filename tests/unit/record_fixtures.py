@@ -3718,6 +3718,298 @@ def record_custom_ioc_crud(rec, clients, group_id, combined):
     )
 
 
+def fake_person_names(func, names):
+    """Wrap a user get so that the first and last names of each user are fake.
+
+    The names are of real people. names maps a UUID to its fake names, so a
+    user keeps the same names in every fixture.
+    """
+
+    def call(**kwargs):
+        response = func(**kwargs)
+        for item in resources(response):
+            if isinstance(item, dict) and item.get("uuid"):
+                n = names.setdefault(item["uuid"], len(names) + 1)
+                if "first_name" in item:
+                    item["first_name"] = "First%d" % n
+                if "last_name" in item:
+                    item["last_name"] = "Last%d" % n
+        return response
+
+    return call
+
+
+def record_user(rec, creds):
+    """Record the UserManagement read calls of user_info.
+
+    Every search uses the kwargs of the module: limit and offset always, and
+    limit=500 when the module reads all pages. No object is made.
+    """
+    from falconpy import UserManagement
+
+    falcon = UserManagement(**creds)
+    names = {}
+    get = fake_person_names(falcon.retrieve_users, names)
+    # A UUID that no user has.
+    missing = "00000000-0000-0000-0000-000000000000"
+
+    full = rec.call("query_all", "query_users", falcon.query_users, limit=500, offset=0)
+    uuids = [i for i in resources(full) if isinstance(i, str)]
+    rec.call("query_page", "query_users", falcon.query_users, limit=2, offset=0)
+    rec.call(
+        "query_filter_sort", "query_users", falcon.query_users,
+        filter="status:'active'", sort="uid.asc", limit=500, offset=0,
+    )
+    rec.call("query_offset_only", "query_users", falcon.query_users, limit=100, offset=0)
+    rec.call(
+        "query_none", "query_users", falcon.query_users,
+        filter="uid:'ansible-unit-fixture-nobody@example.com'", limit=500, offset=0,
+    )
+    rec.call(
+        "query_bad_filter", "query_users", falcon.query_users,
+        filter="nosuchfield:'x'", limit=500, offset=0,
+    )
+
+    users = resources(rec.call("get_all", "retrieve_users", get, ids=uuids or [missing]))
+    rec.call("get_several", "retrieve_users", get, ids=uuids[:3] or [missing])
+    rec.call("get_found_missing", "retrieve_users", get, ids=uuids[:1] + [missing])
+    rec.call("get_missing", "retrieve_users", get, ids=[missing])
+
+    # The email of one existing user; the Sanitizer fakes it in the files.
+    email = next((u["uid"] for u in users if isinstance(u, dict) and u.get("uid")), "user@example.com")
+    found = rec.call(
+        "query_by_email", "query_users", falcon.query_users,
+        filter="uid:'%s'" % email.lower(), limit=500, offset=0,
+    )
+    rec.call("get_by_email", "retrieve_users", get, ids=resources(found)[:1] or [missing])
+
+    record_user_crud(rec, falcon, names)
+
+
+# The email of the test mailbox; the tenant's domain allowlist must accept its domain.
+USER_EMAIL_ENV = "FALCON_TEST_USER_EMAIL"
+USER_PREFIX = "+ansible-unit-fixture-user-"
+
+
+def fixture_user_email(base, stamp, tag, prefix=USER_PREFIX):
+    """Return base with <prefix><stamp>-<tag> put before the @."""
+    local, _sep, domain = base.partition("@")
+    return "%s%s%s-%s@%s" % (local, prefix, stamp, tag, domain)
+
+
+def record_user_crud(rec, falcon, names):
+    """Record the UserManagement write calls of the user module.
+
+    The users get the email of USER_EMAIL_ENV with a +ansible-unit-fixture-user-
+    tag, and the names Ansible/Unit. Without USER_EMAIL_ENV no user is made.
+    """
+    base = os.environ.get(USER_EMAIL_ENV, "").strip()
+    if rec.dry_run and not base:
+        base = "name@example.com"
+    if not base or "@" not in base:
+        print("  user: %s is not set; the create, update and delete calls are skipped." % USER_EMAIL_ENV)
+        return
+
+    stamp = time.strftime("%Y%m%d%H%M%S")
+    email = fixture_user_email(base, stamp, "a").lower()
+    _local, _sep, domain = base.partition("@")
+    # USER_PREFIX is in this address too, so the cleanup filter finds it.
+    bad_domain = "x%s%s-bad@example.com" % (USER_PREFIX, stamp)
+    if domain.lower() == "example.com":
+        bad_domain = "x%s%s-bad@invalid.test" % (USER_PREFIX, stamp)
+    get = fake_person_names(falcon.retrieve_users, names)
+    create = fake_person_names(falcon.create_user_mssp, names)
+    update = fake_person_names(falcon.update_user_mssp, names)
+    made = []
+
+    def keep(response):
+        # A create that should fail but made a user still gets cleaned up.
+        made.extend(u["uuid"] for u in resources(response) if isinstance(u, dict) and u.get("uuid"))
+
+    def search(case):
+        return rec.call(
+            case, "query_users", falcon.query_users,
+            filter="uid:'%s'" % email, limit=500, offset=0,
+        )
+
+    try:
+        search("query_new_missing")
+        created = rec.call(
+            "create", "create_user_mssp", create,
+            body={"uid": email, "first_name": "Ansible", "last_name": "Unit"},
+        )
+        uuid = next((u.get("uuid") for u in resources(created) if isinstance(u, dict)), None)
+        if uuid:
+            made.append(uuid)
+        elif not rec.dry_run:
+            raise RuntimeError("create_user_mssp returned no user: %s" % created.get("status_code"))
+        uuid = uuid or "00000000-0000-0000-0000-000000000000"
+        if not rec.dry_run and uuid not in test_user_uuids(falcon):
+            raise SystemExit(
+                "user: the cleanup filter uid:*'*%s*' does not find the new user; "
+                "no cleanup is possible, so the recording stops" % USER_PREFIX
+            )
+        search("query_new_found")
+        rec.call("get_created", "retrieve_users", get, ids=[uuid])
+        keep(rec.call(
+            "create_duplicate", "create_user_mssp", create,
+            body={"uid": email, "first_name": "Ansible", "last_name": "Unit"},
+        ))
+        keep(rec.call(
+            "create_bad_domain", "create_user_mssp", create,
+            body={"uid": bad_domain, "first_name": "Ansible", "last_name": "Unit"},
+        ))
+        rec.call(
+            "update_both", "update_user_mssp", update,
+            user_uuid=uuid, body={"first_name": "Ansible2", "last_name": "Unit2"},
+        )
+        rec.call("get_updated_both", "retrieve_users", get, ids=[uuid])
+        rec.call(
+            "update_one", "update_user_mssp", update,
+            user_uuid=uuid, body={"first_name": "Ansible3", "last_name": "Unit2"},
+        )
+        rec.call("get_updated_one", "retrieve_users", get, ids=[uuid])
+        # The API needs both names on update.
+        rec.call(
+            "update_missing_last_name", "update_user_mssp", update,
+            user_uuid=uuid, body={"first_name": "Ansible4"},
+        )
+        rec.call(
+            "delete_bad_uuid", "delete_user_mssp", falcon.delete_user_mssp,
+            user_uuid="00000000-0000-0000-0000-000000000000",
+        )
+        deleted = rec.call("delete", "delete_user_mssp", falcon.delete_user_mssp, user_uuid=uuid)
+        if deleted.get("status_code") == 200 and uuid in made:
+            made.remove(uuid)
+        rec.call("delete_missing", "delete_user_mssp", falcon.delete_user_mssp, user_uuid=uuid)
+    finally:
+        cleanup_test_users(rec, falcon, made)
+
+
+def test_user_uuids(falcon, prefix=USER_PREFIX):
+    """Return the UUIDs of every user whose email has prefix."""
+    return [
+        u.lower() for u in resources(
+            falcon.query_users(filter="uid:*'*%s*'" % prefix, limit=500, offset=0)
+        ) if isinstance(u, str)
+    ]
+
+
+def cleanup_test_users(rec, falcon, uuids, prefix=USER_PREFIX):
+    """Delete the users that the recording made, and check that none with prefix is left.
+
+    Raises SystemExit(1) when a delete fails or a test user is left.
+    """
+    if rec.dry_run:
+        return
+    problems = []
+    for uuid in uuids:
+        status = falcon.delete_user_mssp(user_uuid=uuid)["status_code"]
+        print("  user cleanup: delete of a made user returned %s" % status)
+        if status not in (200, 404):
+            problems.append("delete returned %s" % status)
+    for uuid in uuids:
+        status = falcon.retrieve_users(ids=[uuid])["status_code"]
+        print("  user cleanup: get of a made user returned %s (expect 404)" % status)
+        if status != 404:
+            problems.append("get after delete returned %s" % status)
+    left = test_user_uuids(falcon, prefix)
+    print("  user cleanup: %d test users left (expect 0)" % len(left))
+    if left:
+        problems.append("%d test users left" % len(left))
+    if problems:
+        print("  user cleanup failed: %s" % "; ".join(problems))
+        raise SystemExit(1)
+
+
+UASSIGN_PREFIX = "+ansible-unit-fixture-uassign-"
+# The recorder grants and revokes only these roles of the default set.
+UASSIGN_ROLES = ("falconhost_read_only", "help_desk")
+
+
+def record_user_role_assignment(rec, creds):
+    """Record the UserManagement calls of user_role_assignment.
+
+    It makes one user with the email of USER_EMAIL_ENV and a
+    +ansible-unit-fixture-uassign- tag, grants and revokes only UASSIGN_ROLES
+    on that user, and deletes it. Without USER_EMAIL_ENV no user is made.
+    The grants calls use the CID of the new user, as the module does.
+    """
+    from falconpy import UserManagement
+
+    falcon = UserManagement(**creds)
+
+    base = os.environ.get(USER_EMAIL_ENV, "").strip()
+    if rec.dry_run and not base:
+        base = "name@example.com"
+    if not base or "@" not in base:
+        print("  user_role_assignment: %s is not set; no user is made and nothing is recorded." % USER_EMAIL_ENV)
+        return
+
+    stamp = time.strftime("%Y%m%d%H%M%S")
+    email = fixture_user_email(base, stamp, "a", prefix=UASSIGN_PREFIX).lower()
+    names = {}
+    get = fake_person_names(falcon.retrieve_users, names)
+    made = []
+    cid = "0" * 32
+
+    def grants(case, uuid):
+        return rec.call(
+            case, "get_user_roles_combined", falcon.get_user_roles_combined,
+            user_uuid=uuid, cid=cid, direct_only=True, limit=500, offset=0,
+        )
+
+    def action(case, uuid, name, role_ids):
+        return rec.call(
+            case, "user_roles_action", falcon.user_roles_action,
+            body={"action": name, "cid": cid, "role_ids": role_ids, "uuid": uuid},
+        )
+
+    try:
+        created = {} if rec.dry_run else falcon.create_user_mssp(
+            body={"uid": email, "first_name": "Ansible", "last_name": "Unit"}
+        )
+        user = next((u for u in resources(created) if isinstance(u, dict)), {})
+        uuid = user.get("uuid")
+        if uuid:
+            made.append(uuid)
+        elif not rec.dry_run:
+            raise RuntimeError("create_user_mssp returned no user: %s" % created.get("status_code"))
+        uuid = uuid or "00000000-0000-0000-0000-000000000000"
+        # The grant API needs the CID in lower case.
+        cid = (user.get("cid") or "").strip().lower() or cid
+        if not rec.dry_run and len(cid) != 32:
+            raise RuntimeError("create_user_mssp returned the user without a CID")
+        if not rec.dry_run and uuid not in test_user_uuids(falcon, UASSIGN_PREFIX):
+            raise SystemExit(
+                "user_role_assignment: the cleanup filter does not find the new user; the recording stops"
+            )
+        rec.call(
+            "query_by_email", "query_users", falcon.query_users,
+            filter="uid:'%s'" % email, limit=500, offset=0,
+        )
+        rec.call("get_user", "retrieve_users", get, ids=[uuid])
+        grants("grants_empty", uuid)
+        action("grant_one", uuid, "grant", [UASSIGN_ROLES[0]])
+        grants("grants_one", uuid)
+        action("grant_two", uuid, "grant", [UASSIGN_ROLES[1]])
+        grants("grants_two", uuid)
+        # The API checks the role IDs on the write and refuses the whole call.
+        action("grant_unknown", uuid, "grant", ["ansible_unit_no_such_role"])
+        action("revoke_unknown", uuid, "revoke", ["ansible_unit_no_such_role"])
+        action("revoke_one", uuid, "revoke", [UASSIGN_ROLES[0]])
+        grants("grants_help_desk", uuid)
+        if not rec.dry_run:
+            status = falcon.delete_user_mssp(user_uuid=uuid)["status_code"]
+            if status == 200:
+                made.remove(uuid)
+        rec.call("get_deleted", "retrieve_users", get, ids=[uuid])
+        # A grant to a deleted user gives a 5xx.
+        action("grant_deleted", uuid, "grant", [UASSIGN_ROLES[0]])
+    finally:
+        cleanup_test_users(rec, falcon, made, UASSIGN_PREFIX)
+
+
 SCENARIOS = {
     "alert_write": record_alert_write,
     "alerts": record_alerts,
@@ -3745,6 +4037,8 @@ SCENARIOS = {
     "certificate_exclusion": record_certificate_exclusion,
     "custom_ioc": record_custom_ioc,
     "user_role": record_user_role,
+    "user": record_user,
+    "user_role_assignment": record_user_role_assignment,
 }
 
 

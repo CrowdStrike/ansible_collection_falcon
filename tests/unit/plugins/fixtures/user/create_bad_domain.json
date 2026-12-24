@@ -1,0 +1,19 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "invalid user domain='example.com' specified"
+      }
+    ],
+    "meta": {
+      "query_time": 0.01385738,
+      "writes": {
+        "resources_affected": 0
+      }
+    },
+    "resources": null
+  },
+  "method": "create_user_mssp",
+  "status_code": 400
+}
