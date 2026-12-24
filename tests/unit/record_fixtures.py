@@ -3791,10 +3791,10 @@ USER_EMAIL_ENV = "FALCON_TEST_USER_EMAIL"
 USER_PREFIX = "+ansible-unit-fixture-user-"
 
 
-def fixture_user_email(base, stamp, tag):
-    """Return base with +ansible-unit-fixture-user-<stamp>-<tag> put before the @."""
+def fixture_user_email(base, stamp, tag, prefix=USER_PREFIX):
+    """Return base with <prefix><stamp>-<tag> put before the @."""
     local, _sep, domain = base.partition("@")
-    return "%s%s%s-%s@%s" % (local, USER_PREFIX, stamp, tag, domain)
+    return "%s%s%s-%s@%s" % (local, prefix, stamp, tag, domain)
 
 
 def record_user_crud(rec, falcon, names):
@@ -3886,23 +3886,24 @@ def record_user_crud(rec, falcon, names):
         cleanup_test_users(rec, falcon, made)
 
 
-def test_user_uuids(falcon):
-    """Return the UUIDs of every user whose email has USER_PREFIX."""
+def test_user_uuids(falcon, prefix=USER_PREFIX):
+    """Return the UUIDs of every user whose email has prefix."""
     return [
         u.lower() for u in resources(
-            falcon.query_users(filter="uid:*'*%s*'" % USER_PREFIX, limit=500, offset=0)
+            falcon.query_users(filter="uid:*'*%s*'" % prefix, limit=500, offset=0)
         ) if isinstance(u, str)
     ]
 
 
-def cleanup_test_users(rec, falcon, uuids):
+def cleanup_test_users(rec, falcon, uuids, prefix=USER_PREFIX, problems=None):
     """Delete the users that the recording made, and check that none is left.
 
-    Raises SystemExit(1) when a delete fails or a test user is left.
+    Raises SystemExit(1) when a delete fails, a test user with prefix is
+    left, or problems (from an earlier cleanup step) is not empty.
     """
     if rec.dry_run:
         return
-    problems = []
+    problems = list(problems or [])
     for uuid in uuids:
         status = falcon.delete_user_mssp(user_uuid=uuid)["status_code"]
         print("  user cleanup: delete of a made user returned %s" % status)
@@ -3913,13 +3914,224 @@ def cleanup_test_users(rec, falcon, uuids):
         print("  user cleanup: get of a made user returned %s (expect 404)" % status)
         if status != 404:
             problems.append("get after delete returned %s" % status)
-    left = test_user_uuids(falcon)
+    left = test_user_uuids(falcon, prefix)
     print("  user cleanup: %d test users left (expect 0)" % len(left))
     if left:
         problems.append("%d test users left" % len(left))
     if problems:
         print("  user cleanup failed: %s" % "; ".join(problems))
         raise SystemExit(1)
+
+
+UG_PREFIX = PREFIX + "-ug-"
+UG_USER_PREFIX = "+" + UG_PREFIX
+UG_DESCRIPTION = "Unit fixture group"
+
+
+def fake_group_text(func, stamped, names):
+    """Wrap a user group call so that no group name or description is tenant data.
+
+    The test names lose their time stamp (stamped is '<UG_PREFIX><stamp>-'),
+    also in error messages. A name or description of a group that the
+    tenant made gets a fake value; names maps each real value to it.
+    """
+
+    def call(**kwargs):
+        response = replace_strings(func(**kwargs), stamped, UG_PREFIX)
+        for item in resources(response):
+            if not isinstance(item, dict):
+                continue
+            name = item.get("name")
+            ours = isinstance(name, str) and name.startswith(UG_PREFIX)
+            if isinstance(name, str) and not ours:
+                item["name"] = names.setdefault(name, "tenant-group-%d" % (len(names) + 1))
+            description = item.get("description")
+            if description and not (ours and description.startswith(UG_DESCRIPTION)):
+                item["description"] = names.setdefault(
+                    "description:" + description, "tenant-description-%d" % (len(names) + 1)
+                )
+        return response
+
+    return call
+
+
+def tenant_cid(creds):
+    """Return the CID of the credentials in lower case (the user create body needs it)."""
+    from falconpy import SensorDownload
+
+    found = resources(SensorDownload(**creds).get_sensor_installer_ccid())
+    cid = found[0].split("-")[0].strip().lower() if found else ""
+    if not cid:
+        raise SystemExit("user_group: could not read the tenant CID")
+    return cid
+
+
+def require_flight_control(falcon):
+    """Stop before any write when the credentials cannot read Flight Control user groups."""
+    if falcon.query_user_groups(limit=1).get("status_code") != 200:
+        raise SystemExit(
+            "user_group: these credentials cannot reach Flight Control user groups "
+            "(needs a Flight Control parent CID)"
+        )
+
+
+def record_user_group(rec, creds):
+    """Record the FlightControl user group calls of user_group_info and user_group.
+
+    The recorder makes two users (FALCON_TEST_USER_EMAIL with a
+    +ansible-unit-fixture-ug- tag) and two groups named
+    ansible-unit-fixture-ug-*, and deletes them at the end. It does not
+    change any other group or user. Only a Flight Control parent has user
+    groups, so the recorder runs only with FALCON_TEST_FLIGHT_CONTROL=1.
+    """
+    from falconpy import FlightControl, UserManagement
+
+    if not rec.dry_run and os.environ.get("FALCON_TEST_FLIGHT_CONTROL") != "1":
+        raise SystemExit(
+            "user_group: set FALCON_TEST_FLIGHT_CONTROL=1 to record it. Only a Flight Control "
+            "parent tenant has user groups."
+        )
+    base = os.environ.get(USER_EMAIL_ENV, "").strip()
+    if rec.dry_run and not base:
+        base = "name@example.com"
+    if not rec.dry_run and (not base or "@" not in base):
+        raise SystemExit("user_group: set %s to the test mailbox to record it" % USER_EMAIL_ENV)
+
+    falcon = FlightControl(**creds)
+    if not rec.dry_run:
+        require_flight_control(falcon)
+    cid = "0" * 32 if rec.dry_run else tenant_cid(creds)
+    users = UserManagement(**creds)
+    stamp = time.strftime("%Y%m%d%H%M%S")
+    stamped = "%s%s-" % (UG_PREFIX, stamp)
+    names = {}
+    # A well-formed UUID that is no user of the tenant.
+    unknown_uuid = "00000000-0000-4000-8000-000000000000"
+    missing_id = "f" * 32
+    made_users = []
+
+    def wrap(method):
+        return fake_group_text(getattr(falcon, method), stamped, names)
+
+    def call(case, method, **kwargs):
+        return rec.call(case, method, wrap(method), **kwargs)
+
+    def query(case, **kwargs):
+        return call(case, "query_user_groups", **dict(kwargs, limit=500, offset=0))
+
+    def members_body(group_id, uuids):
+        return {"resources": [{"user_group_id": group_id, "user_uuids": uuids}]}
+
+    def test_groups():
+        """Return {id: user_uuids} of every group whose name has UG_PREFIX (no wildcard search exists)."""
+        ids = resources(falcon.query_user_groups(limit=500, offset=0))
+        found = {}
+        for start in range(0, len(ids), 100):
+            for group in resources(falcon.get_user_groups_by_id(ids=ids[start:start + 100])):
+                if (group.get("name") or "").startswith(UG_PREFIX):
+                    found[group["user_group_id"]] = []
+        test_ids = list(found)
+        for start in range(0, len(test_ids), 100):
+            for item in resources(falcon.get_user_group_members_by_id(ids=test_ids[start:start + 100])):
+                found[item["user_group_id"]] = item.get("user_uuids") or []
+        return found
+
+    def cleanup():
+        if rec.dry_run:
+            return
+        problems = []
+        for group_id, uuids in test_groups().items():
+            if uuids:
+                status = falcon.delete_user_group_members(body=members_body(group_id, uuids))["status_code"]
+                print("  user_group cleanup: member remove returned %s" % status)
+            status = falcon.delete_user_groups(user_group_ids=[group_id])["status_code"]
+            print("  user_group cleanup: group delete returned %s" % status)
+        left = test_groups()
+        print("  user_group cleanup: %d test groups left (expect 0)" % len(left))
+        if left:
+            problems.append("%d test groups left" % len(left))
+        cleanup_test_users(
+            rec, users, list(dict.fromkeys(made_users + test_user_uuids(users, UG_USER_PREFIX))),
+            UG_USER_PREFIX, problems,
+        )
+
+    if rec.cleanup_only:
+        cleanup()
+        return
+
+    try:
+        if not rec.dry_run:
+            for tag in ("a", "b"):
+                made = users.create_user_mssp(body={
+                    "uid": fixture_user_email(base, stamp, tag, UG_USER_PREFIX).lower(),
+                    "first_name": "Ansible", "last_name": "Unit", "cid": cid,
+                })
+                uuid = next((u.get("uuid") for u in resources(made) if isinstance(u, dict)), None)
+                if not uuid:
+                    raise SystemExit("user_group: create_user_mssp returned %s" % made.get("status_code"))
+                made_users.append(uuid)
+            if sorted(u.lower() for u in made_users) != sorted(test_user_uuids(users, UG_USER_PREFIX)):
+                raise SystemExit("user_group: the user cleanup filter does not find both new users")
+        u1, u2 = (made_users + ["00000000-0000-0000-0000-00000000000%d" % n for n in (1, 2)])[:2]
+        name_a, name_a2, name_b = stamped + "a", stamped + "a2", stamped + "b"
+
+        query("query_name_missing", name=name_a)
+        created = call(
+            "create", "create_user_groups",
+            body={"resources": [{"name": name_a, "description": UG_DESCRIPTION + " A"}]},
+        )
+        group_a = next((g.get("user_group_id") for g in resources(created)), None) or "1" * 32
+        created_b = call("create_no_description", "create_user_groups", body={"resources": [{"name": name_b}]})
+        group_b = next((g.get("user_group_id") for g in resources(created_b)), None) or "2" * 32
+        if not rec.dry_run and len(test_groups()) != 2:
+            raise SystemExit("user_group: the cleanup does not find both new groups; the recording stops")
+        call(
+            "create_duplicate", "create_user_groups",
+            body={"resources": [{"name": name_a, "description": UG_DESCRIPTION + " A"}]},
+        )
+
+        query("query_by_name", name=name_a)
+        all_ids = resources(query("query_all"))
+        query("query_sort", sort="name.desc")
+        call("get_all", "get_user_groups_by_id", ids=all_ids or [group_a])
+        call("members_all", "get_user_group_members_by_id", ids=all_ids or [group_a])
+
+        call("get_created", "get_user_groups_by_id", ids=[group_a])
+        call("members_empty", "get_user_group_members_by_id", ids=[group_a])
+        call("get_missing", "get_user_groups_by_id", ids=[missing_id])
+        call("get_found_missing", "get_user_groups_by_id", ids=[group_a, missing_id])
+        call("get_upper", "get_user_groups_by_id", ids=[group_a.upper()])
+
+        call("add_members", "add_user_group_members", body=members_body(group_a, [u1, u2]))
+        call("add_again", "add_user_group_members", body=members_body(group_a, [u1]))
+        call("add_unknown", "add_user_group_members", body=members_body(group_a, [unknown_uuid]))
+        call("get_several", "get_user_groups_by_id", ids=[group_a, group_b])
+        call("members_found", "get_user_group_members_by_id", ids=[group_a])
+        call("members_mixed", "get_user_group_members_by_id", ids=[group_a, group_b])
+
+        update_body = {"user_group_id": group_a, "name": name_a2, "description": UG_DESCRIPTION + " A2"}
+        call("update", "update_user_groups", body={"resources": [update_body]})
+        call("get_updated", "get_user_groups_by_id", ids=[group_a])
+        call(
+            "update_existing_name", "update_user_groups",
+            body={"resources": [{"user_group_id": group_b, "name": name_a2, "description": ""}]},
+        )
+
+        call("remove_members", "delete_user_group_members", body=members_body(group_a, [u2]))
+        call("remove_non_member", "delete_user_group_members", body=members_body(group_a, [u2]))
+        call("members_after_remove", "get_user_group_members_by_id", ids=[group_a])
+        call("delete_with_members", "delete_user_groups", user_group_ids=[group_a])
+        call("remove_all", "delete_user_group_members", body=members_body(group_a, [u1]))
+        call("delete", "delete_user_groups", user_group_ids=[group_a])
+        call("delete_again", "delete_user_groups", user_group_ids=[group_a])
+        call("get_deleted", "get_user_groups_by_id", ids=[group_a])
+    finally:
+        cleanup()
+    # The Sanitizer does not know the group names, so check them here.
+    text = json.dumps(rec.files).lower()
+    real = [value for value in names if len(value) >= 3 and value.split(":", 1)[-1].lower() in text]
+    if real:
+        raise SystemExit("user_group: %d tenant group name(s) or description(s) left in the fixtures" % len(real))
 
 
 SCENARIOS = {
@@ -3950,6 +4162,7 @@ SCENARIOS = {
     "custom_ioc": record_custom_ioc,
     "user_role": record_user_role,
     "user": record_user,
+    "user_group": record_user_group,
 }
 
 

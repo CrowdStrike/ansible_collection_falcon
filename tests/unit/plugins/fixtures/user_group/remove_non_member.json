@@ -1,0 +1,19 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "Rejected as user=00000000-0000-0000-0000-000000000004 is not associated with user_group_id=00000000000000000000000000000001"
+      }
+    ],
+    "meta": {
+      "query_time": 0.002477814,
+      "writes": {
+        "resources_affected": 0
+      }
+    },
+    "resources": null
+  },
+  "method": "delete_user_group_members",
+  "status_code": 207
+}
