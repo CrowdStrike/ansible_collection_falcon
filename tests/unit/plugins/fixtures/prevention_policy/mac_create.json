@@ -2,20 +2,20 @@
   "body": {
     "errors": [],
     "meta": {
-      "query_time": 0.037774357
+      "query_time": 0.035560518
     },
     "resources": [
       {
         "cid": "00000000000000000000000000000002",
         "created_by": "api-client-id:fixture-client-3",
-        "created_timestamp": "2026-12-23T23:30:09.47952706Z",
+        "created_timestamp": "2026-12-24T18:17:40.950855035Z",
         "description": "Fixture policy",
         "enabled": false,
         "groups": [],
-        "id": "00000000000000000000000000000020",
+        "id": "00000000000000000000000000000021",
         "ioa_rule_groups": [],
         "modified_by": "api-client-id:fixture-client-3",
-        "modified_timestamp": "2026-12-23T23:30:09.47952706Z",
+        "modified_timestamp": "2026-12-24T18:17:40.950855035Z",
         "name": "ansible-unit-fixture-settings-mac",
         "platform_name": "Mac",
         "prevention_settings": [

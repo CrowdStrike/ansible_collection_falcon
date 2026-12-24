@@ -8,7 +8,8 @@
 #   FALCON_TEST_DEFAULT_POLICY=1 - optional, also runs default_policy.yml
 #
 # API scopes: Prevention policies [READ, WRITE], Host Groups [READ, WRITE],
-# Custom IOA rules [READ, WRITE]
+# Custom IOA rules [READ, WRITE]; with FALCON_TEST_DEFAULT_POLICY=1 also
+# Sensor download [READ] (cid_info, to keep the default policy of the CID)
 #
 # The test creates, updates, enables, disables and deletes prevention
 # policies whose names start with the prefix of this run
@@ -23,8 +24,10 @@
 #
 # FALCON_TEST_DEFAULT_POLICY=1 changes one setting (notify_end_users) of the
 # Mac platform_default prevention policy and sets it back to the saved value
-# in always. Run it only inside the snapshot and restore steps for
-# tenant-wide changes (tests/README.md). Without the flag, the target skips it.
+# in always. The always block is the only restore in the target, so run it
+# only between the precedence_guard.py snapshot and restore steps
+# (tests/README.md): the snapshot also saves the settings of the default
+# policies. Without the flag, the target skips it.
 #
 # Cleanup: the always section searches with filter "name:~'<prefix>'". The
 # ~ operator matches names that start with the value, without regard to case,
@@ -666,7 +669,8 @@
       ansible.builtin.debug:
         msg: >-
           Set FALCON_TEST_DEFAULT_POLICY=1 to run the default policy tests (they change one setting of the
-          Mac platform_default prevention policy; run them only inside the snapshot and restore steps)
+          Mac platform_default prevention policy; run them only between the precedence_guard.py snapshot and
+          restore steps of tests/README.md)
       when: lookup('env', 'FALCON_TEST_DEFAULT_POLICY') != '1'
 
     - name: "DEFAULT | Run the default policy tests"

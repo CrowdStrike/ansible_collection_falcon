@@ -7,20 +7,20 @@
         "offset": 1,
         "total": 1
       },
-      "query_time": 0.010690313
+      "query_time": 0.01361941
     },
     "resources": [
       {
         "cid": "00000000000000000000000000000002",
         "created_by": "api-client-id:fixture-client-3",
-        "created_timestamp": "2026-12-23T23:29:45.198415078Z",
+        "created_timestamp": "2026-12-24T18:17:13.042282871Z",
         "description": "Fixture policy",
         "enabled": false,
         "groups": [],
         "id": "00000000000000000000000000000011",
         "ioa_rule_groups": [],
         "modified_by": "api-client-id:fixture-client-3",
-        "modified_timestamp": "2026-12-23T23:29:45.198415078Z",
+        "modified_timestamp": "2026-12-24T18:17:13.042282871Z",
         "name": "ansible-unit-fixture-settings-windows",
         "platform_name": "Windows",
         "prevention_settings": [

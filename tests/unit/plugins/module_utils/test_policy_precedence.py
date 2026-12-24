@@ -303,6 +303,73 @@ def test_read_own_cid_error_raises_scope_hint(fixture, empty):
     assert error.value.changed is False
 
 
+# find_own_cid()
+
+
+def no_ccid():
+    raise AssertionError("the CID of the credentials was read")
+
+
+def recorder(response):
+    """Return a fake search, or a fake CCID read, that keeps the kwargs of each call."""
+    calls = []
+
+    def call(**kwargs):
+        calls.append(kwargs)
+        return response
+
+    return call, calls
+
+
+def test_find_own_cid_one_cid_reads_no_ccid(fixture):
+    # A CID without Flight Control, or a parent CID: the search with no filter has only its policies.
+    search, calls = recorder(fixture("precedence/prevention_query"))
+
+    assert policy_precedence.find_own_cid(search, no_ccid) == OWN_CID
+    assert calls == [{"limit": 5000}]
+
+
+def test_find_own_cid_two_cids_reads_the_ccid(fixture):
+    # A child CID also sees the policies of the parent.
+    search, calls = recorder(flight_control_query(fixture))
+    ccid, ccid_calls = recorder(own_ccid(fixture))
+
+    assert policy_precedence.find_own_cid(search, ccid) == OWN_CID
+    assert calls == [{"limit": 5000}]
+    assert ccid_calls == [{}]
+
+
+def test_find_own_cid_incomplete_page_reads_the_ccid(fixture):
+    response = copy.deepcopy(fixture("precedence/prevention_query"))
+    response["body"]["meta"]["pagination"]["total"] += 1
+    search, calls = recorder(response)
+    ccid, ccid_calls = recorder(own_ccid(fixture, HEX_ID))
+
+    assert policy_precedence.find_own_cid(search, ccid) == HEX_ID
+    assert calls == [{"limit": 5000}]
+    assert ccid_calls == [{}]
+
+
+def test_find_own_cid_policy_without_cid_reads_the_ccid(fixture):
+    response = copy.deepcopy(fixture("precedence/prevention_query"))
+    del response["body"]["resources"][0]["cid"]
+    search, calls = recorder(response)
+    ccid, ccid_calls = recorder(own_ccid(fixture, HEX_ID))
+
+    assert policy_precedence.find_own_cid(search, ccid) == HEX_ID
+    assert calls == [{"limit": 5000}]
+    assert ccid_calls == [{}]
+
+
+def test_find_own_cid_search_error_raises(fixture):
+    search, calls = recorder(fixture("precedence/prevention_query_bad_filter"))
+
+    with pytest.raises(policy_precedence.PrecedenceError) as error:
+        policy_precedence.find_own_cid(search, no_ccid)
+    assert str(error.value) == BAD_FILTER
+    assert calls == [{"limit": 5000}]
+
+
 def test_order_of_mixed_case_ids_split_and_lowered(fixture):
     response = hex_query(fixture)
     for item in response["body"]["resources"]:

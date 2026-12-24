@@ -45,6 +45,8 @@ options:
       - The name of the prevention policy.
       - The module finds an existing policy by this exact name on the platform in I(platform_name),
         without regard to case.
+      - The module finds only the policies of the CID of the credentials. In Flight Control, a policy
+        of another CID with this name is not a match. Use I(policy_id) to manage the policy of another CID.
       - The module does not change the name of an existing policy. A name that differs
         only in case finds the same policy.
       - Requires I(platform_name).
@@ -282,7 +284,7 @@ requirements:
   - Prevention policies [B(READ), B(WRITE)] API scope
   - Host Groups [B(READ)] API scope, only when I(host_groups) adds host groups or has host group names
   - Custom IOA rules [B(READ)] API scope, only when I(ioa_rule_groups) is set
-  - Sensor download [B(READ)] API scope, only when a search for I(name=platform_default) returns the default policies of more than one CID (Flight Control)
+  - Sensor download [B(READ)] API scope, only when I(name) finds a policy and the CID is a Flight Control child CID or has more than 5000 prevention policies
 
 author:
   - Carlos Matos (@carlosmmatos)
@@ -637,7 +639,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.ioa_rule_group_
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.policy_precedence import (
     PrecedenceError,
     cid_of,
-    read_own_cid,
+    find_own_cid,
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.prevention_policy_settings import (
     current_values,
@@ -739,11 +741,15 @@ def find_by_name(falcon, module, result, name, platform_name):
         if (policy.get("name") or "").casefold() == wanted
         and policy.get("platform_name") == platform_name
     ]
-    if len(matches) > 1 and wanted == DEFAULT_NAME and len({cid_of(p) for p in matches}) > 1:
-        # Each CID has its own default policy, and a Flight Control search can
-        # return the policies of other CIDs: keep the one of the credentials.
+    if matches:
+        # A Flight Control search also returns the policies of other CIDs (a
+        # parent sees child policies, a child sees parent policies), and the
+        # API refuses a cid filter: keep only the policies of the credentials.
         try:
-            own = read_own_cid(lambda: authenticate(module, SensorDownload).get_sensor_installer_ccid())
+            own = find_own_cid(
+                falcon.query_combined_policies,
+                lambda: authenticate(module, SensorDownload).get_sensor_installer_ccid(),
+            )
         except PrecedenceError as e:
             module.fail_json(msg=str(e), errors=e.errors, **result)
         matches = [policy for policy in matches if cid_of(policy) == own]

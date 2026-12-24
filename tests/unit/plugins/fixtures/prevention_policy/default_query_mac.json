@@ -7,7 +7,7 @@
         "offset": 1,
         "total": 1
       },
-      "query_time": 0.009173656
+      "query_time": 0.011085379
     },
     "resources": [
       {
@@ -19,8 +19,8 @@
         "groups": [],
         "id": "00000000000000000000000000000019",
         "ioa_rule_groups": [],
-        "modified_by": "api-client-id:fixture-client-3",
-        "modified_timestamp": "2026-12-24T00:20:48.502131652Z",
+        "modified_by": "api-client-id:fixture-client-20",
+        "modified_timestamp": "2026-12-24T16:08:44.131873178Z",
         "name": "platform_default",
         "platform_name": "Mac",
         "prevention_settings": [

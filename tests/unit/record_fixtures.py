@@ -639,9 +639,13 @@ def record_prevention_policy(rec, creds):
 
     if rec.cleanup_only:
         cleanup()
+        cleanup_prevention_policy_ioa_groups(rec, creds)
         return
 
     cleanup()
+    # A stopped run can leave IOA rule groups, and a second group with the
+    # same name would put a duplicate in ioa_search_lin.
+    cleanup_prevention_policy_ioa_groups(rec, creds)
     try:
         ids = []
         for name, platform in created_names:
@@ -756,6 +760,17 @@ def record_prevention_policy(rec, creds):
 
         # After every case above, so that their fake IDs do not move.
         record_prevention_policy_settings(rec, creds, falcon, missing_id)
+
+        # prevention_policy: the search with no filter that gives the CID of
+        # the credentials. It returns every policy of the tenant, so keep only
+        # the id and the cid of each one: the names are tenant data.
+        def own_cid_search(**kwargs):
+            response = falcon.query_combined_policies(**kwargs)
+            body = response.get("body") or {}
+            body["resources"] = [{"id": p.get("id"), "cid": p.get("cid")} for p in resources(response)]
+            return response
+
+        rec.call("query_own_cid", "query_combined_policies", own_cid_search, limit=5000)
     finally:
         cleanup()
         cleanup_prevention_policy_ioa_groups(rec, creds)
