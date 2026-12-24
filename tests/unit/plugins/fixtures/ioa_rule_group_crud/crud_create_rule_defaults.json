@@ -1,0 +1,19 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "at least one field value must be non-default"
+      }
+    ],
+    "meta": {
+      "query_time": 0.000546326,
+      "writes": {
+        "resources_affected": 0
+      }
+    },
+    "resources": []
+  },
+  "method": "create_rule",
+  "status_code": 400
+}

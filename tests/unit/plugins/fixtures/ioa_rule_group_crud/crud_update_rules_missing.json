@@ -1,0 +1,19 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "rule instance ID 999999 does NOT exist"
+      }
+    ],
+    "meta": {
+      "query_time": 0.002447078,
+      "writes": {
+        "resources_affected": 0
+      }
+    },
+    "resources": []
+  },
+  "method": "update_rules_v2",
+  "status_code": 400
+}
