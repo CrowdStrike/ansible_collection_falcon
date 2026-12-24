@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 409,
+        "message": "Rule containment|192.0.2.0/24 already exists"
+      }
+    ],
+    "meta": {
+      "query_time": 0.009392967
+    },
+    "resources": null
+  },
+  "method": "create_allowlist_rules",
+  "status_code": 409
+}

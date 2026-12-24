@@ -72,6 +72,8 @@ Name | Description
 [crowdstrike.falcon.kernel_support_info](https://crowdstrike.github.io/ansible_collection_falcon/kernel_support_info_module.html)|Get information about kernels supported by the Falcon Sensor for Linux
 [crowdstrike.falcon.ml_exclusion](https://crowdstrike.github.io/ansible_collection_falcon/ml_exclusion_module.html)|Manage Falcon machine learning exclusions
 [crowdstrike.falcon.ml_exclusion_info](https://crowdstrike.github.io/ansible_collection_falcon/ml_exclusion_info_module.html)|Get information about Falcon machine learning exclusions
+[crowdstrike.falcon.network_containment_allowlist_rule](https://crowdstrike.github.io/ansible_collection_falcon/network_containment_allowlist_rule_module.html)|Manage Falcon network containment allowlist rules
+[crowdstrike.falcon.network_containment_allowlist_rule_info](https://crowdstrike.github.io/ansible_collection_falcon/network_containment_allowlist_rule_info_module.html)|Get information about Falcon network containment allowlist rules
 [crowdstrike.falcon.ngsiem_data_connection](https://crowdstrike.github.io/ansible_collection_falcon/ngsiem_data_connection_module.html)|Manage NG-SIEM data connections
 [crowdstrike.falcon.ngsiem_data_connection_info](https://crowdstrike.github.io/ansible_collection_falcon/ngsiem_data_connection_info_module.html)|Get information about NG-SIEM data connections
 [crowdstrike.falcon.ngsiem_data_connector_info](https://crowdstrike.github.io/ansible_collection_falcon/ngsiem_data_connector_info_module.html)|Get information about available NG-SIEM data connectors
