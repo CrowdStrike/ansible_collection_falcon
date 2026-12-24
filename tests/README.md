@@ -715,6 +715,7 @@ tenant has. Their tests run only when a flag is set:
 | `FALCON_TEST_HUNTING=1` | `intel_rules` (the `hunting_rule_download` tests) | Falcon Adversary Intelligence Premium |
 | `FALCON_TEST_FLIGHT_CONTROL=1` | `flight_control` | the credentials of a Flight Control parent CID, and no `FALCON_MEMBER_CID` |
 | `FALCON_TEST_PRECEDENCE=1` | `policy_precedence` | a test tenant, and the steps in "Tests that change tenant-wide settings" |
+| `FALCON_TEST_DEFAULT_POLICY=1` | `prevention_policy` (the `platform_default` tests: one setting of the Mac default prevention policy) | a test tenant, and the steps in "Tests that change tenant-wide settings" |
 
 A target with a flag prints why it skips, and puts its tests in a block with
 the opposite condition:

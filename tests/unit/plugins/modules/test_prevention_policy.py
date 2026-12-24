@@ -851,3 +851,1056 @@ def test_host_group_names_are_not_resolved_for_absent(group_api, run_module):
 
     assert result["changed"] is False
     assert groups.calls == []
+
+
+# prevention_settings, ioa_rule_groups and the platform_default policy
+
+# The policies that record_prevention_policy_settings() made, after sanitizing.
+SET_NAME = "ansible-unit-fixture-settings"
+SET_ID = "00000000000000000000000000000010"
+WIN_NAME = "ansible-unit-fixture-settings-windows"
+WIN_ID = "00000000000000000000000000000011"
+WL_NAME = "ansible-unit-fixture-settings-wl"
+# Its IOA rule groups: two Linux groups, a Windows group, a deleted Linux group.
+IOA_LIN = "00000000000000000000000000000013"
+IOA_LIN2 = "00000000000000000000000000000014"
+IOA_WIN = "00000000000000000000000000000015"
+IOA_DEL = "00000000000000000000000000000016"
+IOA_PREFIX = "ansible-unit-fixture-ppioa-"
+# The Mac platform_default policy that the recorder only read.
+DEFAULT_ID = "00000000000000000000000000000019"
+DEFAULT_DESCRIPTION = "managed by terraform"
+
+
+@pytest.fixture
+def services(monkeypatch, falcon_api, fixture):
+    """Return a function that gives PreventionPolicy, HostGroup and CustomIOA each a FakeService.
+
+    The patched authenticate picks the fake by the class name and keeps the
+    names in order, so a test can assert which clients the module built.
+    """
+
+    def fake(responses, spec):
+        # attr: a name that the module does not use, so that falcon_api does
+        # not replace the authenticate that this fixture patches.
+        return falcon_api(prevention_policy, responses, attr="_unit_test_" + spec.__name__, spec=spec)
+
+    def load(responses):
+        return {
+            method: [case if isinstance(case, (dict, Exception)) else fixture("prevention_policy/" + case) for case in cases]
+            for method, cases in responses.items()
+        }
+
+    def make(ioa=None, ccid=None, **policy_responses):
+        fakes = {
+            "PreventionPolicy": fake(load(policy_responses), prevention_policy.PreventionPolicy),
+            "CustomIOA": fake(load(ioa or {}), prevention_policy.CustomIOA),
+            "HostGroup": fake({}, prevention_policy.HostGroup),
+            "SensorDownload": fake(load(ccid or {}), prevention_policy.SensorDownload),
+        }
+        built = []
+
+        def authenticate(module, service_class):
+            built.append(service_class.__name__)
+            return fakes[service_class.__name__]
+
+        monkeypatch.setattr(prevention_policy, "authenticate", authenticate)
+        return fakes["PreventionPolicy"], fakes["CustomIOA"], built
+
+    return make
+
+
+def set_search_call(name=SET_NAME, platform="Linux"):
+    return search_call(name=name, platform=platform)
+
+
+def set_get_call(policy_id=SET_ID):
+    return ("get_policies", {"ids": [policy_id]})
+
+
+def settings_update_call(policy_id, settings, description=None):
+    resource = {"id": policy_id}
+    if description is not None:
+        resource["description"] = description
+    resource["settings"] = settings
+    return ("update_policies", {"body": {"resources": [resource]}})
+
+
+def ioa_action_call(action, *ids, policy_id=SET_ID):
+    return (
+        "perform_policies_action",
+        {
+            "action_name": "%s-rule-group" % action,
+            "ids": [policy_id],
+            "action_parameters": [{"name": "rule_group_id", "value": group_id} for group_id in ids],
+        },
+    )
+
+
+def ioa_get_call(*ids):
+    return ("get_rule_groups", {"ids": list(ids)})
+
+
+def ioa_search_call(name, platform="linux"):
+    return (
+        "query_rule_groups_full",
+        {"filter": "name:'%s'+platform:'%s'" % (name, platform), "limit": 500, "offset": 0},
+    )
+
+
+def set_by_name(**kwargs):
+    return dict({"name": SET_NAME, "platform_name": "Linux"}, **kwargs)
+
+
+def by_set_id(**kwargs):
+    return dict({"policy_id": SET_ID}, **kwargs)
+
+
+def setting(response, setting_id):
+    """Return the stored setting with this ID of the first policy of a response."""
+    for category in response["body"]["resources"][0]["prevention_settings"]:
+        for item in category["settings"]:
+            if item["id"] == setting_id:
+                return item
+    raise KeyError(setting_id)
+
+
+STP = "SensorTamperingProtection"
+CAM = "CloudAntiMalware"
+
+
+# prevention_settings: create, update, idempotence
+
+
+def test_create_with_settings_sends_them_in_the_create(services, run_module):
+    policy, ioa, built = services(
+        query_combined_policies=["query_by_exact_name_missing"],
+        create_policies=["set_create"],
+        get_policies=["set_get"],
+    )
+    settings = {"sensor_tampering_protection": True, "cloud_anti_malware": {"detection": "moderate", "prevention": "Cautious"}}
+
+    result = run_module(
+        prevention_policy,
+        set_by_name(description="Fixture policy", prevention_settings=settings, _ansible_diff=True),
+    )
+
+    assert result["changed"] is True
+    assert result["prevention_policy"]["id"] == SET_ID
+    assert result["diff"] == {
+        "before": {},
+        "after": {
+            "name": SET_NAME,
+            "platform_name": "Linux",
+            "description": "Fixture policy",
+            "enabled": False,
+            "prevention_settings": {
+                "cloud_anti_malware": {"detection": "MODERATE", "prevention": "CAUTIOUS"},
+                "sensor_tampering_protection": True,
+            },
+        },
+    }
+    assert policy.calls == [
+        set_search_call(),
+        (
+            "create_policies",
+            {"body": {"resources": [{
+                "name": SET_NAME,
+                "platform_name": "Linux",
+                "description": "Fixture policy",
+                "settings": [
+                    {"id": CAM, "value": {"detection": "MODERATE", "prevention": "CAUTIOUS"}},
+                    {"id": STP, "value": {"enabled": True}},
+                ],
+            }]}},
+        ),
+        set_get_call(),
+    ]
+    assert built == ["PreventionPolicy"]
+    assert ioa.calls == []
+
+
+def test_create_sends_settings_that_equal_the_assumed_new_policy_values(services, run_module):
+    """A create sends every wanted setting: the values of a new policy differ by platform."""
+    policy, _ioa, _built = services(
+        query_combined_policies=["query_by_exact_name_missing"],
+        create_policies=["set_create"],
+        get_policies=["set_get"],
+    )
+
+    result = run_module(prevention_policy, set_by_name(prevention_settings={"quarantine": False}))
+
+    assert result["changed"] is True
+    assert policy.calls[1] == (
+        "create_policies",
+        {"body": {"resources": [{
+            "name": SET_NAME, "platform_name": "Linux",
+            "settings": [{"id": "NextGenAV", "value": {"enabled": False}}],
+        }]}},
+    )
+
+
+def create_call_for(name, platform="Linux"):
+    return ("create_policies", {"body": {"resources": [{"name": name, "platform_name": platform}]}})
+
+
+def test_check_mode_predicts_create_with_settings_without_writing(services, run_module):
+    policy, _ioa, _built = services(query_combined_policies=["query_by_exact_name_missing"])
+
+    result = run_module(
+        prevention_policy, set_by_name(prevention_settings={"sensor_tampering_protection": True}), check_mode=True
+    )
+
+    assert result["changed"] is True
+    assert policy.calls == [set_search_call()]
+
+
+def test_create_level_order_uses_new_policy_levels_and_fails_before_create(services, run_module):
+    policy, _ioa, _built = services(query_combined_policies=["query_by_exact_name_missing"])
+
+    result = run_module(prevention_policy, set_by_name(prevention_settings={"cloud_anti_malware": {"prevention": "CAUTIOUS"}}))
+
+    assert result["failed"] is True
+    assert result["msg"] == (
+        "Prevention setting 'cloud_anti_malware': CAUTIOUS prevention is more restrictive than DISABLED detection"
+    )
+    assert policy.calls == [set_search_call()]
+
+
+def test_update_settings_and_description_in_one_call(services, run_module):
+    policy, ioa, built = services(
+        query_combined_policies=["set_query_by_name"],
+        update_policies=["set_update"],
+        get_policies=["set_get_after_update"],
+    )
+
+    result = run_module(
+        prevention_policy,
+        set_by_name(
+            description=UPDATED,
+            prevention_settings={"sensor_tampering_protection": False, "cloud_anti_malware": {"detection": "aggressive"}},
+            _ansible_diff=True,
+        ),
+    )
+
+    assert result["changed"] is True
+    assert result["prevention_policy"]["description"] == UPDATED
+    assert result["diff"] == {
+        "before": {
+            "name": SET_NAME,
+            "platform_name": "Linux",
+            "description": "Fixture policy",
+            "enabled": False,
+            "prevention_settings": {
+                "cloud_anti_malware": {"detection": "MODERATE", "prevention": "CAUTIOUS"},
+                "sensor_tampering_protection": True,
+            },
+        },
+        "after": {
+            "name": SET_NAME,
+            "platform_name": "Linux",
+            "description": UPDATED,
+            "enabled": False,
+            "prevention_settings": {
+                "cloud_anti_malware": {"detection": "AGGRESSIVE", "prevention": "CAUTIOUS"},
+                "sensor_tampering_protection": False,
+            },
+        },
+    }
+    # One update with the description and only the slider key that the user set; never the name.
+    assert policy.calls == [
+        set_search_call(),
+        settings_update_call(
+            SET_ID,
+            [{"id": CAM, "value": {"detection": "AGGRESSIVE"}}, {"id": STP, "value": {"enabled": False}}],
+            description=UPDATED,
+        ),
+        set_get_call(),
+    ]
+    assert built == ["PreventionPolicy"]
+    assert ioa.calls == []
+
+
+def test_update_sends_only_the_settings_that_differ(services, run_module):
+    policy, _ioa, _built = services(
+        get_policies=["set_get", "set_get_after_update"],
+        update_policies=["set_update"],
+    )
+
+    result = run_module(
+        prevention_policy,
+        by_set_id(prevention_settings={
+            "sensor_tampering_protection": True,
+            "cloud_anti_malware": {"detection": "AGGRESSIVE", "prevention": "CAUTIOUS"},
+        }),
+    )
+
+    # sensor_tampering_protection is already true, so only the slider is sent.
+    assert result["changed"] is True
+    assert policy.calls == [
+        set_get_call(),
+        settings_update_call(SET_ID, [{"id": CAM, "value": {"detection": "AGGRESSIVE", "prevention": "CAUTIOUS"}}]),
+        set_get_call(),
+    ]
+
+
+def test_same_settings_make_no_write(services, run_module):
+    policy, ioa, built = services(get_policies=["set_get_after_update"])
+
+    result = run_module(
+        prevention_policy,
+        by_set_id(
+            description=UPDATED,
+            prevention_settings={
+                "sensor_tampering_protection": "no",
+                "cloud_anti_malware": {"detection": "AGGRESSIVE", "prevention": "cautious"},
+                "sensor_anti_malware": {"prevention": "DISABLED"},
+            },
+        ),
+    )
+
+    assert result["changed"] is False
+    assert policy.calls == [set_get_call()]
+    assert built == ["PreventionPolicy"]
+    assert ioa.calls == []
+
+
+def test_empty_settings_dict_makes_no_write(services, run_module):
+    policy, _ioa, _built = services(get_policies=["set_get_after_update"])
+
+    result = run_module(prevention_policy, by_set_id(prevention_settings={}, _ansible_diff=True))
+
+    assert result["changed"] is False
+    assert "diff" not in result
+    assert policy.calls == [set_get_call()]
+
+
+def test_stored_empty_toggle_counts_as_different(services, run_module, fixture):
+    """A stored toggle value of {} (a wrong-shape write corrupts it so) differs from false.
+
+    The recorder does not write a wrong shape, so the copy empties the
+    stored value of the toggle.
+    """
+    current = copy.deepcopy(fixture("prevention_policy/set_get_after_update"))
+    setting(current, STP)["value"] = {}
+    policy, _ioa, _built = services(get_policies=[current, "set_get_after_update"], update_policies=["set_update"])
+
+    result = run_module(prevention_policy, by_set_id(prevention_settings={"sensor_tampering_protection": False}))
+
+    assert result["changed"] is True
+    assert policy.calls == [
+        set_get_call(),
+        settings_update_call(SET_ID, [{"id": STP, "value": {"enabled": False}}]),
+        set_get_call(),
+    ]
+
+
+def test_check_mode_predicts_settings_update_without_writing(services, run_module):
+    policy, _ioa, _built = services(query_combined_policies=["set_query_by_name"])
+
+    result = run_module(
+        prevention_policy,
+        set_by_name(prevention_settings={"sensor_tampering_protection": False}, _ansible_diff=True),
+        check_mode=True,
+    )
+
+    assert result["changed"] is True
+    assert result["diff"] == {
+        "before": {
+            "name": SET_NAME, "platform_name": "Linux", "description": "Fixture policy", "enabled": False,
+            "prevention_settings": {"sensor_tampering_protection": True},
+        },
+        "after": {
+            "name": SET_NAME, "platform_name": "Linux", "description": "Fixture policy", "enabled": False,
+            "prevention_settings": {"sensor_tampering_protection": False},
+        },
+    }
+    assert policy.calls == [set_search_call()]
+
+
+def test_no_settings_diff_without_diff_mode(services, run_module):
+    policy, _ioa, _built = services(query_combined_policies=["set_query_by_name"])
+
+    result = run_module(
+        prevention_policy, set_by_name(prevention_settings={"sensor_tampering_protection": False}), check_mode=True
+    )
+
+    assert result["changed"] is True
+    assert "diff" not in result
+    assert policy.calls == [set_search_call()]
+
+
+# prevention_settings: validation, before any write
+
+
+def valid_linux_names():
+    from ansible_collections.crowdstrike.falcon.plugins.module_utils.prevention_policy_settings import SETTINGS
+
+    return ", ".join(sorted(SETTINGS["Linux"]))
+
+
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_unknown_setting_fails_before_any_write(services, run_module, check_mode):
+    # The API resets every setting for an update whose IDs are all unknown, so
+    # no write call may be made. force_aslr is a Windows setting.
+    policy, ioa, built = services(query_combined_policies=["set_query_by_name"])
+
+    result = run_module(
+        prevention_policy,
+        set_by_name(prevention_settings={"force_aslr": True, "no_such_setting": False, "quarantine": True}),
+        check_mode=check_mode,
+    )
+
+    assert result["failed"] is True
+    assert result["msg"] == (
+        "Unknown prevention settings for Linux: force_aslr, no_such_setting. Valid settings: %s" % valid_linux_names()
+    )
+    assert policy.calls == [set_search_call()]
+    assert built == ["PreventionPolicy"]
+    assert ioa.calls == []
+
+
+def test_unknown_setting_by_policy_id_uses_the_platform_of_the_policy(services, run_module):
+    policy, _ioa, _built = services(get_policies=["set_get"])
+
+    result = run_module(prevention_policy, by_set_id(prevention_settings={"SensorTamperingProtection": True}))
+
+    assert result["failed"] is True
+    assert result["msg"].startswith("Unknown prevention settings for Linux: SensorTamperingProtection. Valid settings: ")
+    assert policy.calls == [set_get_call()]
+
+
+def test_unknown_setting_fails_before_create(services, run_module):
+    policy, _ioa, _built = services(query_combined_policies=["query_by_exact_name_missing"])
+
+    result = run_module(prevention_policy, set_by_name(prevention_settings={"force_aslr": True}))
+
+    assert result["failed"] is True
+    assert result["msg"].startswith("Unknown prevention settings for Linux: force_aslr. ")
+    assert policy.calls == [set_search_call()]
+
+
+SLIDER_MSG = "Prevention setting 'cloud_anti_malware' needs a dict with detection and prevention levels"
+TOGGLE_MSG = "Prevention setting 'sensor_tampering_protection' needs true or false"
+
+
+@pytest.mark.parametrize(
+    "settings, msg",
+    [
+        ({"sensor_tampering_protection": "maybe"}, TOGGLE_MSG),
+        ({"sensor_tampering_protection": {"enabled": True}}, TOGGLE_MSG),
+        ({"sensor_tampering_protection": None}, TOGGLE_MSG),
+        ({"cloud_anti_malware": "MODERATE"}, SLIDER_MSG),
+        ({"cloud_anti_malware": True}, SLIDER_MSG),
+        ({"cloud_anti_malware": {}}, SLIDER_MSG),
+        ({"cloud_anti_malware": {"detection": "NOPE"}}, SLIDER_MSG),
+        ({"cloud_anti_malware": {"detection": 1}}, SLIDER_MSG),
+        ({"cloud_anti_malware": {"detection": "MODERATE", "enabled": True}}, SLIDER_MSG),
+    ],
+)
+def test_wrong_setting_value_fails_before_any_write(services, run_module, settings, msg):
+    policy, _ioa, _built = services(query_combined_policies=["set_query_by_name"])
+
+    result = run_module(prevention_policy, set_by_name(prevention_settings=settings))
+
+    assert result["failed"] is True
+    assert result["msg"] == msg
+    assert policy.calls == [set_search_call()]
+
+
+def test_detection_only_slider_with_prevention_fails(services, run_module):
+    policy, _ioa, _built = services(query_combined_policies=["win_query_by_name"])
+
+    result = run_module(
+        prevention_policy,
+        {
+            "name": WIN_NAME,
+            "platform_name": "Windows",
+            "prevention_settings": {"cloud_based_anomalous_process_execution": {"detection": "MODERATE", "prevention": "DISABLED"}},
+        },
+    )
+
+    assert result["failed"] is True
+    assert result["msg"] == "Prevention setting 'cloud_based_anomalous_process_execution' has only a detection level"
+    assert policy.calls == [set_search_call(WIN_NAME, "Windows")]
+
+
+def test_windows_detection_slider_and_slider_are_sent(services, run_module, fixture):
+    """A detection_slider sends only detection, a slider both keys.
+
+    The recorder does not update the Windows policy, so the read after the
+    update is a copy of its recorded search result with the sent values (the
+    update response is the recorded one of the Linux policy: only its status
+    is used).
+    """
+    after = copy.deepcopy(fixture("prevention_policy/win_query_by_name"))
+    after["method"] = "get_policies"
+    setting(after, "CloudBasedAnomalousProcessExecution")["value"] = {"detection": "MODERATE"}
+    setting(after, "ExtendedUserModeDataSlider")["value"] = {"detection": "MODERATE", "prevention": "CAUTIOUS"}
+    policy, _ioa, _built = services(
+        query_combined_policies=["win_query_by_name"],
+        update_policies=["set_update"],
+        get_policies=[after],
+    )
+
+    result = run_module(
+        prevention_policy,
+        {
+            "name": WIN_NAME,
+            "platform_name": "Windows",
+            "prevention_settings": {
+                "cloud_based_anomalous_process_execution": {"detection": "MODERATE"},
+                "extended_user_mode_data": {"detection": "MODERATE", "prevention": "CAUTIOUS"},
+            },
+        },
+    )
+
+    assert result["changed"] is True
+    assert policy.calls == [
+        set_search_call(WIN_NAME, "Windows"),
+        settings_update_call(
+            WIN_ID,
+            [
+                {"id": "CloudBasedAnomalousProcessExecution", "value": {"detection": "MODERATE"}},
+                {"id": "ExtendedUserModeDataSlider", "value": {"detection": "MODERATE", "prevention": "CAUTIOUS"}},
+            ],
+        ),
+        set_get_call(WIN_ID),
+    ]
+
+
+@pytest.mark.parametrize(
+    "value, msg",
+    [
+        (
+            {"detection": "CAUTIOUS", "prevention": "AGGRESSIVE"},
+            "Prevention setting 'cloud_anti_malware': AGGRESSIVE prevention is more restrictive than CAUTIOUS detection",
+        ),
+        # The stored prevention level is CAUTIOUS.
+        (
+            {"detection": "DISABLED"},
+            "Prevention setting 'cloud_anti_malware': CAUTIOUS prevention is more restrictive than DISABLED detection",
+        ),
+        # The stored detection level is MODERATE.
+        (
+            {"prevention": "extra_aggressive"},
+            "Prevention setting 'cloud_anti_malware': EXTRA_AGGRESSIVE prevention is more restrictive than "
+            "MODERATE detection",
+        ),
+    ],
+)
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_level_order_fails_before_any_write(services, run_module, value, msg, check_mode):
+    policy, _ioa, _built = services(query_combined_policies=["set_query_by_name"])
+
+    result = run_module(prevention_policy, set_by_name(prevention_settings={"cloud_anti_malware": value}), check_mode=check_mode)
+
+    assert result["failed"] is True
+    assert result["msg"] == msg
+    assert policy.calls == [set_search_call()]
+
+
+def test_setting_that_the_policy_does_not_have_fails(services, run_module, fixture):
+    """A cloud or subscription can lack a setting of the table.
+
+    The recorder cannot record a policy without a setting of its platform,
+    so the copy removes one setting from the recorded policy.
+    """
+    current = copy.deepcopy(fixture("prevention_policy/set_get"))
+    for category in current["body"]["resources"][0]["prevention_settings"]:
+        category["settings"] = [s for s in category["settings"] if s["id"] != STP]
+    policy, _ioa, _built = services(get_policies=[current])
+
+    result = run_module(
+        prevention_policy, by_set_id(prevention_settings={"sensor_tampering_protection": False, "quarantine": True})
+    )
+
+    assert result["failed"] is True
+    assert result["msg"] == "Prevention settings that this policy does not have: sensor_tampering_protection"
+    assert policy.calls == [set_get_call()]
+
+
+def test_setting_not_applied_fails_with_changed(services, run_module):
+    # The final read is the policy before the update, so the sent value is not stored.
+    policy, _ioa, _built = services(get_policies=["set_get", "set_get"], update_policies=["set_update"])
+
+    result = run_module(prevention_policy, by_set_id(prevention_settings={"sensor_tampering_protection": False}))
+
+    assert result["failed"] is True
+    assert result["changed"] is True
+    assert result["msg"] == "The API did not apply these prevention settings: sensor_tampering_protection"
+    assert policy.calls == [
+        set_get_call(),
+        settings_update_call(SET_ID, [{"id": STP, "value": {"enabled": False}}]),
+        set_get_call(),
+    ]
+
+
+def test_settings_are_ignored_for_absent(services, run_module):
+    policy, _ioa, _built = services(get_policies=["set_get"], delete_policies=["delete"])
+
+    result = run_module(
+        prevention_policy, by_set_id(state="absent", prevention_settings={"no_such_setting": True})
+    )
+
+    assert result["changed"] is True
+    assert policy.calls == [set_get_call(), ("delete_policies", {"ids": [SET_ID]})]
+
+
+# ioa_rule_groups
+
+
+def test_ioa_group_by_name_is_added(services, run_module):
+    policy, ioa, built = services(
+        ioa={"query_rule_groups_full": ["ioa_search_lin"], "get_rule_groups": ["ioa_get_lin"]},
+        get_policies=["set_get_after_update", "ioa_get_with_group"],
+        perform_policies_action=["ioa_add"],
+    )
+
+    result = run_module(prevention_policy, by_set_id(ioa_rule_groups=[" %slin " % IOA_PREFIX], _ansible_diff=True))
+
+    assert result["changed"] is True
+    assert [g["id"] for g in result["prevention_policy"]["ioa_rule_groups"]] == [IOA_LIN]
+    assert result["diff"]["before"]["ioa_rule_groups"] == []
+    assert result["diff"]["after"]["ioa_rule_groups"] == [IOA_LIN]
+    assert set(result["diff"]["before"]) == {"name", "platform_name", "description", "enabled", "ioa_rule_groups"}
+    assert built == ["PreventionPolicy", "CustomIOA"]
+    assert ioa.calls == [ioa_search_call(IOA_PREFIX + "lin"), ioa_get_call(IOA_LIN)]
+    assert policy.calls == [set_get_call(), ioa_action_call("add", IOA_LIN), set_get_call()]
+
+
+def test_ioa_group_upper_case_id_is_sent_in_lower_case(services, run_module, fixture):
+    """The Sanitizer writes digit-only IDs, so .lower() cannot change them.
+
+    The copies give the recorded group and policy a hex ID with letters.
+    """
+    hex_id = "abcdef1234567890abcdef1234567890"
+    group = copy.deepcopy(fixture("prevention_policy/ioa_get_lin"))
+    group["body"]["resources"][0]["id"] = hex_id
+    after = copy.deepcopy(fixture("prevention_policy/ioa_get_with_group"))
+    after["body"]["resources"][0]["ioa_rule_groups"][0]["id"] = hex_id
+    policy, ioa, _built = services(
+        ioa={"get_rule_groups": [group]},
+        get_policies=["set_get_after_update", after],
+        perform_policies_action=["ioa_add"],
+    )
+
+    result = run_module(prevention_policy, by_set_id(ioa_rule_groups=[hex_id.upper(), hex_id]))
+
+    assert result["changed"] is True
+    assert ioa.calls == [ioa_get_call(hex_id)]
+    assert policy.calls == [set_get_call(), ioa_action_call("add", hex_id), set_get_call()]
+
+
+def test_ioa_group_ids_do_not_search_names(services, run_module):
+    policy, ioa, _built = services(
+        ioa={"get_rule_groups": ["ioa_get_lin"]},
+        get_policies=["set_get_after_update", "ioa_get_with_group"],
+        perform_policies_action=["ioa_add"],
+    )
+
+    run_module(prevention_policy, by_set_id(ioa_rule_groups=[IOA_LIN]))
+
+    assert ioa.calls == [ioa_get_call(IOA_LIN)]
+    assert policy.calls == [set_get_call(), ioa_action_call("add", IOA_LIN), set_get_call()]
+
+
+def test_ioa_groups_are_added_after_create(services, run_module):
+    policy, ioa, _built = services(
+        ioa={"get_rule_groups": ["ioa_get_lin"]},
+        query_combined_policies=["query_by_exact_name_missing"],
+        create_policies=["set_create"],
+        perform_policies_action=["ioa_add"],
+        get_policies=["ioa_get_with_group"],
+    )
+
+    result = run_module(prevention_policy, set_by_name(ioa_rule_groups=[IOA_LIN], _ansible_diff=True))
+
+    assert result["changed"] is True
+    assert result["diff"]["after"]["ioa_rule_groups"] == [IOA_LIN]
+    assert ioa.calls == [ioa_get_call(IOA_LIN)]
+    assert policy.calls == [set_search_call(), create_call_for(SET_NAME), ioa_action_call("add", IOA_LIN), set_get_call()]
+
+
+def test_check_mode_predicts_ioa_add_with_reads_only(services, run_module):
+    policy, ioa, _built = services(ioa={"get_rule_groups": ["ioa_get_lin"]}, get_policies=["set_get_after_update"])
+
+    result = run_module(prevention_policy, by_set_id(ioa_rule_groups=[IOA_LIN], _ansible_diff=True), check_mode=True)
+
+    assert result["changed"] is True
+    assert result["diff"]["before"]["ioa_rule_groups"] == []
+    assert result["diff"]["after"]["ioa_rule_groups"] == [IOA_LIN]
+    assert ioa.calls == [ioa_get_call(IOA_LIN)]
+    assert policy.calls == [set_get_call()]
+
+
+def test_check_mode_predicts_create_with_ioa_groups(services, run_module):
+    policy, ioa, _built = services(
+        ioa={"get_rule_groups": ["ioa_get_lin"]}, query_combined_policies=["query_by_exact_name_missing"]
+    )
+
+    result = run_module(prevention_policy, set_by_name(ioa_rule_groups=[IOA_LIN]), check_mode=True)
+
+    assert result["changed"] is True
+    assert result["prevention_policy"]["ioa_rule_groups"] == [{"id": IOA_LIN}]
+    assert ioa.calls == [ioa_get_call(IOA_LIN)]
+    assert policy.calls == [set_search_call()]
+
+
+def test_same_ioa_groups_make_no_write_and_no_ioa_call(services, run_module):
+    policy, ioa, built = services(get_policies=["ioa_get_with_group"])
+
+    result = run_module(prevention_policy, by_set_id(ioa_rule_groups=[IOA_LIN], purge_ioa_rule_groups=True))
+
+    assert result["changed"] is False
+    assert built == ["PreventionPolicy"]
+    assert ioa.calls == []
+    assert policy.calls == [set_get_call()]
+
+
+def test_without_purge_extra_ioa_groups_stay(services, run_module):
+    policy, ioa, built = services(get_policies=["ioa_get_with_group"])
+
+    result = run_module(prevention_policy, by_set_id(ioa_rule_groups=[]))
+
+    assert result["changed"] is False
+    assert built == ["PreventionPolicy"]
+    assert policy.calls == [set_get_call()]
+
+
+def test_ioa_purge_removes_then_adds_with_one_call_each(services, run_module):
+    policy, ioa, _built = services(
+        ioa={"get_rule_groups": ["ioa_get_lin2"]},
+        get_policies=["ioa_get_with_group", "ioa_get_with_group2"],
+        perform_policies_action=["ioa_remove", "ioa_add2"],
+    )
+
+    result = run_module(
+        prevention_policy, by_set_id(ioa_rule_groups=[IOA_LIN2], purge_ioa_rule_groups=True, _ansible_diff=True)
+    )
+
+    assert result["changed"] is True
+    assert result["diff"]["before"]["ioa_rule_groups"] == [IOA_LIN]
+    assert result["diff"]["after"]["ioa_rule_groups"] == [IOA_LIN2]
+    assert ioa.calls == [ioa_get_call(IOA_LIN2)]
+    assert policy.calls == [
+        set_get_call(),
+        ioa_action_call("remove", IOA_LIN),
+        ioa_action_call("add", IOA_LIN2),
+        set_get_call(),
+    ]
+
+
+def test_ioa_empty_list_with_purge_removes_all(services, run_module):
+    policy, ioa, built = services(
+        get_policies=["ioa_get_with_group", "ioa_get_after_remove"],
+        perform_policies_action=["ioa_remove"],
+    )
+
+    result = run_module(prevention_policy, by_set_id(ioa_rule_groups=[], purge_ioa_rule_groups=True, _ansible_diff=True))
+
+    assert result["changed"] is True
+    assert result["diff"]["after"]["ioa_rule_groups"] == []
+    assert built == ["PreventionPolicy"]
+    assert ioa.calls == []
+    assert policy.calls == [set_get_call(), ioa_action_call("remove", IOA_LIN), set_get_call()]
+
+
+def test_missing_ioa_group_fails_before_any_write(services, run_module):
+    # The get returns 200 with only the groups that it found.
+    policy, ioa, _built = services(ioa={"get_rule_groups": ["ioa_get_missing"]}, get_policies=["set_get_after_update"])
+
+    result = run_module(prevention_policy, by_set_id(ioa_rule_groups=[IOA_LIN, MISSING_ID]))
+
+    assert result["failed"] is True
+    assert result["msg"] == "IOA rule groups not found: %s" % MISSING_ID
+    assert ioa.calls == [ioa_get_call(MISSING_ID, IOA_LIN)]
+    assert policy.calls == [set_get_call()]
+
+
+def test_deleted_ioa_group_fails_before_any_write(services, run_module):
+    policy, ioa, _built = services(ioa={"get_rule_groups": ["ioa_get_deleted"]}, get_policies=["set_get_after_update"])
+
+    result = run_module(prevention_policy, by_set_id(ioa_rule_groups=[IOA_DEL]))
+
+    assert result["failed"] is True
+    assert result["msg"] == "IOA rule groups not found: %s" % IOA_DEL
+    assert ioa.calls == [ioa_get_call(IOA_DEL)]
+    assert policy.calls == [set_get_call()]
+
+
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_ioa_group_of_other_platform_fails_before_any_write(services, run_module, check_mode):
+    policy, ioa, _built = services(ioa={"get_rule_groups": ["ioa_get_win"]}, get_policies=["set_get_after_update"])
+
+    result = run_module(prevention_policy, by_set_id(ioa_rule_groups=[IOA_WIN]), check_mode=check_mode)
+
+    assert result["failed"] is True
+    assert result["msg"] == "IOA rule groups of another platform: %s" % IOA_WIN
+    assert ioa.calls == [ioa_get_call(IOA_WIN)]
+    assert policy.calls == [set_get_call()]
+
+
+def test_ioa_group_name_not_found_fails_before_any_write(services, run_module):
+    policy, ioa, _built = services(ioa={"query_rule_groups_full": ["ioa_search_missing"]}, get_policies=["set_get_after_update"])
+
+    result = run_module(prevention_policy, by_set_id(ioa_rule_groups=[IOA_PREFIX + "missing"]))
+
+    assert result["failed"] is True
+    assert result["msg"] == "IOA rule groups not found: %smissing" % IOA_PREFIX
+    assert ioa.calls == [ioa_search_call(IOA_PREFIX + "missing")]
+    assert policy.calls == [set_get_call()]
+
+
+def test_two_ioa_groups_with_the_name_fail(services, run_module):
+    policy, ioa, _built = services(ioa={"query_rule_groups_full": ["ioa_search_dup"]}, get_policies=["set_get_after_update"])
+
+    result = run_module(prevention_policy, by_set_id(ioa_rule_groups=[IOA_PREFIX + "dup"]))
+
+    assert result["failed"] is True
+    assert result["msg"] == "More than one IOA rule group is named '%sdup'" % IOA_PREFIX
+    assert ioa.calls == [ioa_search_call(IOA_PREFIX + "dup")]
+    assert policy.calls == [set_get_call()]
+
+
+def test_ioa_group_not_added_fails_with_changed(services, run_module):
+    # The final read has no group: the add did not apply.
+    policy, _ioa, _built = services(
+        ioa={"get_rule_groups": ["ioa_get_lin"]},
+        get_policies=["set_get_after_update", "ioa_get_after_remove"],
+        perform_policies_action=["ioa_add"],
+    )
+
+    result = run_module(prevention_policy, by_set_id(ioa_rule_groups=[IOA_LIN]))
+
+    assert result["failed"] is True
+    assert result["changed"] is True
+    assert result["msg"] == "IOA rule groups were not added: %s" % IOA_LIN
+    assert policy.calls == [set_get_call(), ioa_action_call("add", IOA_LIN), set_get_call()]
+
+
+def test_empty_ioa_group_item_fails_before_any_call(services, run_module):
+    policy, ioa, built = services()
+
+    result = run_module(prevention_policy, by_set_id(ioa_rule_groups=[IOA_LIN, " "]))
+
+    assert result["failed"] is True
+    assert result["msg"] == "Parameter 'ioa_rule_groups' must not contain an empty ID"
+    assert built == []
+    assert policy.calls == []
+    assert ioa.calls == []
+
+
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_windows_legacy_ioa_groups_fail_before_any_write(services, run_module, check_mode):
+    policy, ioa, built = services(query_combined_policies=["wl_query_by_name"])
+
+    result = run_module(
+        prevention_policy,
+        {"name": WL_NAME, "platform_name": "Windows_Legacy", "ioa_rule_groups": [IOA_WIN]},
+        check_mode=check_mode,
+    )
+
+    assert result["failed"] is True
+    assert result["msg"] == "Windows_Legacy prevention policies cannot have IOA rule groups"
+    assert built == ["PreventionPolicy"]
+    assert ioa.calls == []
+    assert policy.calls == [set_search_call(WL_NAME, "Windows_Legacy")]
+
+
+def test_windows_legacy_empty_ioa_groups_with_purge_is_unchanged(services, run_module):
+    policy, ioa, built = services(query_combined_policies=["wl_query_by_name"])
+
+    result = run_module(
+        prevention_policy,
+        {
+            "name": WL_NAME, "platform_name": "Windows_Legacy", "ioa_rule_groups": [], "purge_ioa_rule_groups": True,
+            "prevention_settings": {"detection_enabled": False},
+        },
+    )
+
+    assert result["changed"] is False
+    assert built == ["PreventionPolicy"]
+    assert policy.calls == [set_search_call(WL_NAME, "Windows_Legacy")]
+
+
+def test_ioa_groups_are_ignored_for_absent(services, run_module):
+    policy, ioa, built = services(get_policies=["set_get"], delete_policies=["delete"])
+
+    result = run_module(prevention_policy, by_set_id(state="absent", ioa_rule_groups=["Some group"]))
+
+    assert result["changed"] is True
+    assert built == ["PreventionPolicy"]
+    assert ioa.calls == []
+    assert policy.calls == [set_get_call(), ("delete_policies", {"ids": [SET_ID]})]
+
+
+# The platform_default policy
+
+
+def default_search_call(name="platform_default"):
+    return search_call(name=name, platform="Mac")
+
+
+def default_by_name(**kwargs):
+    return dict({"name": "platform_default", "platform_name": "Mac"}, **kwargs)
+
+
+def default_after(fixture, description=DEFAULT_DESCRIPTION):
+    """The read of the default policy after the update.
+
+    The recorder does not write to a default policy: the update and the read
+    after it come from a Mac test policy (the same shape). The copy gives the
+    read the ID, the name and the description of the default policy.
+    """
+    after = copy.deepcopy(fixture("prevention_policy/mac_get_after_update"))
+    resource = after["body"]["resources"][0]
+    resource.update(id=DEFAULT_ID, name="platform_default", description=description, enabled=True)
+    return after
+
+
+def test_default_policy_settings_are_updated(services, run_module, fixture):
+    policy, _ioa, _built = services(
+        query_combined_policies=["default_query_mac"],
+        update_policies=["mac_update"],
+        get_policies=[default_after(fixture)],
+    )
+
+    result = run_module(
+        prevention_policy,
+        default_by_name(enabled=True, host_groups=[], purge_host_groups=True, prevention_settings={"sensor_tampering_protection": False}),
+    )
+
+    assert result["changed"] is True
+    assert result["prevention_policy"]["id"] == DEFAULT_ID
+    # The update has no name: the API refuses it for the default policy.
+    assert policy.calls == [
+        default_search_call(),
+        settings_update_call(DEFAULT_ID, [{"id": STP, "value": {"enabled": False}}]),
+        set_get_call(DEFAULT_ID),
+    ]
+
+
+def test_default_policy_description_is_updated(services, run_module, fixture):
+    policy, _ioa, _built = services(
+        query_combined_policies=["default_query_mac"],
+        update_policies=["mac_update"],
+        get_policies=[default_after(fixture, UPDATED)],
+    )
+
+    result = run_module(prevention_policy, default_by_name(description=UPDATED))
+
+    assert result["changed"] is True
+    assert policy.calls == [
+        default_search_call(),
+        ("update_policies", {"body": {"resources": [{"id": DEFAULT_ID, "description": UPDATED}]}}),
+        set_get_call(DEFAULT_ID),
+    ]
+
+
+def two_cid_defaults(fixture):
+    """The Mac default read with a second default policy of another CID (Flight Control).
+
+    The test tenant has one CID, so no recording can give this response.
+    """
+    response = copy.deepcopy(fixture("prevention_policy/default_query_mac"))
+    other = copy.deepcopy(response["body"]["resources"][0])
+    other.update(id="0" * 31 + "a", cid="0" * 31 + "b", description="Other CID")
+    response["body"]["resources"].insert(0, other)
+    return response
+
+
+def test_default_policy_of_the_credentials_cid_is_kept(services, run_module, fixture):
+    ccid = copy.deepcopy(fixture("sensor_download/ccid"))
+    own_cid = fixture("prevention_policy/default_query_mac")["body"]["resources"][0]["cid"]
+    ccid["body"]["resources"] = ["%s-0F" % own_cid.upper()]
+    policy, _ioa, built = services(
+        query_combined_policies=[two_cid_defaults(fixture)],
+        update_policies=["mac_update"],
+        get_policies=[default_after(fixture, UPDATED)],
+        ccid={"get_sensor_installer_ccid": [ccid]},
+    )
+
+    result = run_module(prevention_policy, default_by_name(description=UPDATED))
+
+    assert result["changed"] is True
+    assert built == ["PreventionPolicy", "SensorDownload"]
+    assert policy.calls[1] == ("update_policies", {"body": {"resources": [{"id": DEFAULT_ID, "description": UPDATED}]}})
+
+
+def test_default_policy_of_two_cids_fails_when_the_cid_read_fails(services, run_module, fixture):
+    denied = {"status_code": 403, "body": {"errors": [{"code": 403, "message": "access denied, scope not permitted"}], "resources": None}}
+    policy, _ioa, _built = services(
+        query_combined_policies=[two_cid_defaults(fixture)],
+        ccid={"get_sensor_installer_ccid": [denied]},
+    )
+
+    result = run_module(prevention_policy, default_by_name(description=UPDATED))
+
+    assert result["failed"] is True
+    assert "access denied, scope not permitted" in result["msg"]
+    assert "Sensor download [READ]" in result["msg"]
+    assert policy.calls == [default_search_call()]
+
+
+def test_default_policy_enabled_true_is_unchanged(services, run_module):
+    policy, _ioa, _built = services(query_combined_policies=["default_query_mac"])
+
+    result = run_module(prevention_policy, default_by_name(enabled=True, description=DEFAULT_DESCRIPTION))
+
+    assert result["changed"] is False
+    assert policy.calls == [default_search_call()]
+
+
+@pytest.mark.parametrize(
+    "args, msg",
+    [
+        ({"state": "absent"}, "The platform_default prevention policy cannot be deleted"),
+        ({"enabled": False}, "The platform_default prevention policy cannot be disabled"),
+        ({"host_groups": [GROUP_1]}, "The platform_default prevention policy cannot have host groups"),
+    ],
+)
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_default_policy_refusals_make_no_write(services, run_module, args, msg, check_mode):
+    policy, ioa, built = services(query_combined_policies=["default_query_mac"])
+
+    result = run_module(prevention_policy, default_by_name(**args), check_mode=check_mode)
+
+    assert result["failed"] is True
+    assert result["changed"] is False
+    assert result["msg"] == msg
+    assert built == ["PreventionPolicy"]
+    assert policy.calls == [default_search_call()]
+
+
+def test_default_policy_by_id_cannot_be_deleted(services, run_module, fixture):
+    """The recorder reads the default policy only by name; the copy gives that read to get_policies."""
+    current = copy.deepcopy(fixture("prevention_policy/default_query_mac"))
+    current["method"] = "get_policies"
+    policy, _ioa, _built = services(get_policies=[current])
+
+    result = run_module(prevention_policy, {"policy_id": DEFAULT_ID, "state": "absent"})
+
+    assert result["failed"] is True
+    assert result["msg"] == "The platform_default prevention policy cannot be deleted"
+    assert policy.calls == [set_get_call(DEFAULT_ID)]
+
+
+@pytest.mark.parametrize("name", ["platform_default", "Platform_Default"])
+def test_default_policy_not_found_is_not_created(services, run_module, name):
+    policy, _ioa, _built = services(query_combined_policies=["query_by_exact_name_missing"])
+
+    result = run_module(prevention_policy, default_by_name(name=name))
+
+    assert result["failed"] is True
+    assert result["msg"] == "The platform_default prevention policy of Mac was not found"
+    assert policy.calls == [default_search_call(name)]
+
+
+def test_default_policy_absent_when_not_found_is_unchanged(services, run_module):
+    policy, _ioa, _built = services(query_combined_policies=["query_by_exact_name_missing"])
+
+    result = run_module(prevention_policy, default_by_name(state="absent"))
+
+    assert result["changed"] is False
+    assert policy.calls == [default_search_call()]

@@ -753,8 +753,184 @@ def record_prevention_policy(rec, creds):
             ids=[missing_id], action_parameters=[{"name": "group_id", "value": group_ids[0]}],
         )
         rec.call("delete", "delete_policies", falcon.delete_policies, ids=[crud_id])
+
+        # After every case above, so that their fake IDs do not move.
+        record_prevention_policy_settings(rec, creds, falcon, missing_id)
     finally:
         cleanup()
+        cleanup_prevention_policy_ioa_groups(rec, creds)
+
+
+# The IOA rule groups of the prevention_policy ioa_rule_groups cases.
+PP_IOA_PREFIX = "%s-ppioa-" % PREFIX
+
+
+def cleanup_prevention_policy_ioa_groups(rec, creds):
+    """Delete the IOA rule groups that record_prevention_policy_settings() made.
+
+    The search can lag a few seconds after a create, so the count of the
+    groups that are left is read again after a wait.
+    """
+    if rec.dry_run:
+        return
+    from falconpy import CustomIOA
+
+    ioa = CustomIOA(**creds)
+    cleanup_filter = "name:*'%s*'" % PP_IOA_PREFIX
+
+    def fixture_ids():
+        found = resources(ioa.query_rule_groups_full(filter=cleanup_filter, limit=500))
+        return [g["id"] for g in found if (g.get("name") or "").startswith(PP_IOA_PREFIX)]
+
+    for _attempt in range(3):
+        ids = fixture_ids()
+        if ids:
+            ioa.delete_rule_groups(ids=ids, comment="Fixture cleanup")
+        time.sleep(5)
+    left = fixture_ids()
+    print("prevention_policy cleanup: %d IOA rule group fixture(s) left" % len(left))
+    if left:
+        sys.stderr.write("warning: %d IOA rule group fixture(s) were not deleted\n" % len(left))
+
+
+def record_prevention_policy_settings(rec, creds, falcon, missing_id):
+    """Record the prevention_settings, ioa_rule_groups and platform_default cases of prevention_policy.
+
+    The writes go only to disabled test policies with no host groups, and to
+    disabled IOA rule groups with no rules. The Mac platform_default policy
+    is only read: its tests use the update responses of a Mac test policy,
+    which have the same shape.
+    """
+    from falconpy import CustomIOA
+
+    ioa = CustomIOA(**creds)
+    update = drop_long_setting_ids(falcon.update_policies)
+    action = drop_long_setting_ids(falcon.perform_policies_action)
+    get_policies = drop_long_setting_ids(falcon.get_policies)
+
+    def search(case, name, platform):
+        return rec.call(
+            case, "query_combined_policies", drop_long_setting_ids(falcon.query_combined_policies),
+            filter="name:~'%s'+platform_name:'%s'" % (name, platform), limit=5000,
+        )
+
+    def create(name, platform, **extra):
+        body = {"resources": [dict({"name": name, "platform_name": platform, "description": "Fixture policy"}, **extra)]}
+        return body
+
+    # prevention_settings: a Linux policy made with settings, then updated.
+    linux = "%s-settings" % PREFIX
+    created = rec.call(
+        "set_create", "create_policies", drop_long_setting_ids(falcon.create_policies),
+        body=create(linux, "Linux", settings=[
+            {"id": "SensorTamperingProtection", "value": {"enabled": True}},
+            {"id": "CloudAntiMalware", "value": {"detection": "MODERATE", "prevention": "CAUTIOUS"}},
+        ]),
+    )
+    linux_id = "0" * 32 if rec.dry_run else resources(created)[0]["id"]
+    search("set_query_by_name", linux, "Linux")
+    rec.call("set_get", "get_policies", get_policies, ids=[linux_id])
+    rec.call(
+        "set_update", "update_policies", update,
+        body={"resources": [{
+            "id": linux_id,
+            "description": "Updated fixture policy",
+            "settings": [
+                {"id": "CloudAntiMalware", "value": {"detection": "AGGRESSIVE"}},
+                {"id": "SensorTamperingProtection", "value": {"enabled": False}},
+            ],
+        }]},
+    )
+    rec.call("set_get_after_update", "get_policies", get_policies, ids=[linux_id])
+
+    # A Windows policy and a Windows_Legacy policy, read by name. A name of 40
+    # or more characters looks like an opaque token to test_fixtures_clean.py.
+    for case, platform, suffix in (("win_query_by_name", "Windows", "windows"), ("wl_query_by_name", "Windows_Legacy", "wl")):
+        name = "%s-settings-%s" % (PREFIX, suffix)
+        if not rec.dry_run:
+            falcon.create_policies(body=create(name, platform))
+        search(case, name, platform)
+
+    # ioa_rule_groups: disabled empty groups. dup is the name of two groups.
+    specs = [("lin", "linux"), ("lin2", "linux"), ("win", "windows"), ("del", "linux"), ("dup", "linux"),
+             ("dup", "linux")]
+    groups = {}
+    for suffix, platform in specs:
+        if rec.dry_run:
+            groups.setdefault(suffix, "%032d" % (len(groups) + 1))
+            continue
+        response = ioa.create_rule_group(
+            name=PP_IOA_PREFIX + suffix, platform=platform,
+            description="Fixture group", comment="Fixture rule group",
+        )
+        groups.setdefault(suffix, resources(response)[0]["id"])
+    if not rec.dry_run:
+        ioa.delete_rule_groups(ids=[groups["del"]], comment="Fixture deleted case")
+        # The name search can lag a few seconds after a create.
+        time.sleep(10)
+
+    def ioa_search(case, suffix):
+        return rec.call(
+            case, "query_rule_groups_full", ioa.query_rule_groups_full,
+            filter="name:'%s%s'+platform:'linux'" % (PP_IOA_PREFIX, suffix), limit=500, offset=0,
+        )
+
+    rec.call("ioa_get_lin", "get_rule_groups", ioa.get_rule_groups, ids=[groups["lin"]])
+    rec.call("ioa_get_lin2", "get_rule_groups", ioa.get_rule_groups, ids=[groups["lin2"]])
+    rec.call("ioa_get_missing", "get_rule_groups", ioa.get_rule_groups, ids=[groups["lin"], missing_id])
+    rec.call("ioa_get_win", "get_rule_groups", ioa.get_rule_groups, ids=[groups["win"]])
+    rec.call("ioa_get_deleted", "get_rule_groups", ioa.get_rule_groups, ids=[groups["del"]])
+    ioa_search("ioa_search_lin", "lin")
+    ioa_search("ioa_search_dup", "dup")
+    ioa_search("ioa_search_missing", "missing")
+
+    def rule_group_action(case, name, group_id):
+        return rec.call(
+            case, "perform_policies_action", action, action_name=name, ids=[linux_id],
+            action_parameters=[{"name": "rule_group_id", "value": group_id}],
+        )
+
+    rule_group_action("ioa_add", "add-rule-group", groups["lin"])
+    rec.call("ioa_get_with_group", "get_policies", get_policies, ids=[linux_id])
+    rule_group_action("ioa_remove", "remove-rule-group", groups["lin"])
+    rec.call("ioa_get_after_remove", "get_policies", get_policies, ids=[linux_id])
+    rule_group_action("ioa_add2", "add-rule-group", groups["lin2"])
+    rec.call("ioa_get_with_group2", "get_policies", get_policies, ids=[linux_id])
+
+    # platform_default: a read of the Mac default only. A Mac test policy gets
+    # the other value of one toggle of the default, for the update responses.
+    # A default policy can name a tenant user in created_by or modified_by.
+    default_search = drop_long_setting_ids(falcon.query_combined_policies)
+
+    def default_read(**kwargs):
+        response = default_search(**kwargs)
+        for policy in resources(response):
+            for key in ("created_by", "modified_by"):
+                if not str(policy.get(key) or "").startswith("api-client-id:"):
+                    policy[key] = "user@example.com"
+        return response
+
+    default = rec.call(
+        "default_query_mac", "query_combined_policies", default_read,
+        filter="name:~'platform_default'+platform_name:'Mac'", limit=5000,
+    )
+    stored = True
+    for category in (resources(default) or [{}])[0].get("prevention_settings") or []:
+        for setting in category.get("settings") or []:
+            if setting.get("id") == "SensorTamperingProtection":
+                stored = bool((setting.get("value") or {}).get("enabled"))
+    mac = "%s-settings-mac" % PREFIX
+    created = rec.call(
+        "mac_create", "create_policies", drop_long_setting_ids(falcon.create_policies), body=create(mac, "Mac"),
+    )
+    mac_id = "0" * 32 if rec.dry_run else resources(created)[0]["id"]
+    rec.call(
+        "mac_update", "update_policies", update,
+        body={"resources": [{"id": mac_id, "settings": [
+            {"id": "SensorTamperingProtection", "value": {"enabled": not stored}},
+        ]}]},
+    )
+    rec.call("mac_get_after_update", "get_policies", get_policies, ids=[mac_id])
 
 
 def record_correlation_rule(rec, creds):
