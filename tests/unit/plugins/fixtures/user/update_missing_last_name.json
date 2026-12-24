@@ -1,0 +1,19 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "invalid last_name='' specified"
+      }
+    ],
+    "meta": {
+      "query_time": 0.000401573,
+      "writes": {
+        "resources_affected": 0
+      }
+    },
+    "resources": null
+  },
+  "method": "update_user_mssp",
+  "status_code": 400
+}

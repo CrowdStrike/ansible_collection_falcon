@@ -1,0 +1,18 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "pagination": {
+        "limit": 500,
+        "offset": 0,
+        "total": 1
+      },
+      "query_time": 0.046845721
+    },
+    "resources": [
+      "00000000-0000-0000-0000-000000000057"
+    ]
+  },
+  "method": "query_users",
+  "status_code": 200
+}
