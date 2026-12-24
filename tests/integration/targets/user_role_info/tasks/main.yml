@@ -1,0 +1,262 @@
+---
+# Integration tests for the user_role_info module
+#
+# Requirements:
+#   FALCON_CLIENT_ID     - API client ID
+#   FALCON_CLIENT_SECRET - API client secret
+#   FALCON_CLOUD         - Falcon cloud region (optional, defaults to us-1)
+#
+# API scopes: User Management [READ]
+#
+# The test only reads. It changes nothing in the tenant and makes no objects,
+# so it has no cleanup. It reads all roles first and derives every ID and
+# count from that result. Role data is tenant data, so the tasks that return
+# it use no_log and the asserts use quiet.
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: Set test variables
+  ansible.builtin.set_fact:
+    ur_missing_id: "ffffffffffffffffffffffffffffffff"
+
+# Example: Get all user roles
+- name: "READ | Get all user roles"
+  crowdstrike.falcon.user_role_info:
+  register: ur_all
+  no_log: true
+
+- name: "READ | Derive role lists"
+  ansible.builtin.set_fact:
+    ur_all_ids: "{{ ur_all.user_roles | map(attribute='id') | list }}"
+    ur_custom: "{{ ur_all.user_roles | selectattr('type', '==', 'custom') | list }}"
+    ur_default: "{{ ur_all.user_roles | selectattr('type', '==', 'default') | list }}"
+  no_log: true
+
+- name: "READ | Verify the full list and the return keys"
+  ansible.builtin.assert:
+    that:
+      - ur_all is not changed
+      - ur_all.user_roles | length > 0
+      - ur_all_ids | unique | length == ur_all_ids | length
+      - (ur_custom | length) + (ur_default | length) == ur_all.user_roles | length
+      - ur_default | length > 0
+      - ur_all.user_roles | rejectattr('id', 'string') | list | length == 0
+      - ur_all.user_roles | rejectattr('display_name', 'string') | list | length == 0
+      - ur_all.user_roles | rejectattr('description', 'string') | list | length == 0
+      - ur_all.user_roles | rejectattr('type', 'string') | list | length == 0
+      - ur_all.user_roles | rejectattr('is_global', 'boolean') | list | length == 0
+      - ur_default | selectattr('cid', 'defined') | list | length == 0
+      - ur_default | rejectattr('is_global') | list | length == 0
+      - ur_custom | rejectattr('cid', 'defined') | list | length == 0
+      - ur_custom | selectattr('is_global') | list | length == 0
+    quiet: true
+    fail_msg: "The full role list has unexpected data"
+
+- name: "READ | Show the role counts"
+  ansible.builtin.debug:
+    msg: "roles={{ ur_all.user_roles | length }} default={{ ur_default | length }} custom={{ ur_custom | length }}"
+
+# Example: Get user roles by ID
+- name: "READ | Get user roles by ID"
+  crowdstrike.falcon.user_role_info:
+    ids:
+      - falconhost_read_only
+      - help_desk
+  register: ur_byid
+  no_log: true
+
+- name: "READ | Verify the roles by ID"
+  ansible.builtin.assert:
+    that:
+      - ur_byid is not changed
+      - ur_byid.user_roles | map(attribute='id') | list == ['falconhost_read_only', 'help_desk']
+      - >-
+        ur_byid.user_roles
+        == [ur_all.user_roles | selectattr('id', '==', 'falconhost_read_only') | first,
+            ur_all.user_roles | selectattr('id', '==', 'help_desk') | first]
+    quiet: true
+    fail_msg: "The roles by ID are not the expected roles"
+
+- name: "READ | Get user roles by ID in reverse order"
+  crowdstrike.falcon.user_role_info:
+    ids:
+      - help_desk
+      - falconhost_read_only
+  register: ur_reverse
+  no_log: true
+
+- name: "READ | Verify that the request order is kept"
+  ansible.builtin.assert:
+    that:
+      - ur_reverse.user_roles | map(attribute='id') | list == ['help_desk', 'falconhost_read_only']
+    quiet: true
+    fail_msg: "The module did not keep the order of the IDs"
+
+- name: "READ | Set a mixed ID list from the full read"
+  ansible.builtin.set_fact:
+    ur_mixed_ids: "{{ ((ur_custom | map(attribute='id') | list)[:2] + (ur_default | map(attribute='id') | list)[:3]) | reverse | list }}"
+  no_log: true
+
+- name: "READ | Get a mixed ID list"
+  crowdstrike.falcon.user_role_info:
+    ids: "{{ ur_mixed_ids }}"
+  register: ur_mixed
+  no_log: true
+
+- name: "READ | Verify the mixed ID list and its order"
+  ansible.builtin.assert:
+    that:
+      - ur_mixed_ids | length >= 3
+      - ur_mixed.user_roles | map(attribute='id') | list == ur_mixed_ids
+    quiet: true
+    fail_msg: "The mixed ID list returned unexpected data"
+
+# Without a custom role the custom asserts above check an empty list
+- name: "READ | Note that the tenant has no custom role"
+  ansible.builtin.debug:
+    msg: "The tenant has no custom role, so the custom role checks are skipped"
+  when: ur_custom | length == 0
+
+- name: "READ | Get and verify one custom role by ID"
+  when: ur_custom | length > 0
+  block:
+    - name: "READ | Get one custom role by ID"
+      crowdstrike.falcon.user_role_info:
+        ids:
+          - "{{ ur_custom[0].id }}"
+      register: ur_one_custom
+      no_log: true
+
+    - name: "READ | Verify the custom role"
+      ansible.builtin.assert:
+        that:
+          - ur_one_custom is not changed
+          - ur_one_custom.user_roles | length == 1
+          - ur_one_custom.user_roles[0] == ur_custom[0]
+          - ur_one_custom.user_roles[0].type == 'custom'
+          - ur_one_custom.user_roles[0].is_global is false
+          - ur_one_custom.user_roles[0].cid is match('^[0-9a-f]{32}$')
+        quiet: true
+        fail_msg: "The custom role by ID returned unexpected data"
+
+# Examples: Get the custom user roles, and find a role ID by display name
+- name: "READ | Get the custom user roles"
+  crowdstrike.falcon.user_role_info:
+  register: role_info
+  no_log: true
+
+- name: "READ | Show the custom user roles"
+  ansible.builtin.debug:
+    msg: "{{ role_info.user_roles | selectattr('type', '==', 'custom') | list }}"
+  no_log: true
+
+- name: "READ | Verify the custom roles"
+  ansible.builtin.assert:
+    that:
+      - >-
+        role_info.user_roles | selectattr('type', '==', 'custom') | map(attribute='id') | sort
+        == ur_custom | map(attribute='id') | sort
+      - ur_custom | map(attribute='id') | reject('match', '^[0-9a-f]{32}$') | list | length == 0
+    quiet: true
+    fail_msg: "The custom roles are not the expected roles"
+
+- name: "READ | Show the ID of a user role"
+  ansible.builtin.debug:
+    msg: >-
+      {{ role_info.user_roles | selectattr('display_name', '==', 'Falcon Analyst - Read Only')
+      | map(attribute='id') | first }}
+  register: ur_by_name
+
+- name: "READ | Verify the ID of the role by display name"
+  ansible.builtin.assert:
+    that:
+      - ur_by_name.msg | length > 0
+      - >-
+        (ur_all.user_roles | selectattr('id', '==', ur_by_name.msg) | first).display_name
+        == 'Falcon Analyst - Read Only'
+    quiet: true
+    fail_msg: "The display name lookup returned an unexpected ID"
+
+# Errors and edge cases
+- name: "READ | Get a missing role ID"
+  crowdstrike.falcon.user_role_info:
+    ids:
+      - help_desk
+      - "{{ ur_missing_id }}"
+  register: ur_missing
+  ignore_errors: true
+
+- name: "READ | Verify that a missing ID fails"
+  ansible.builtin.assert:
+    that:
+      - ur_missing is failed
+      - >-
+        ur_missing.msg == 'User role not found: ' ~ ur_missing_id
+      - ur_missing.user_roles == []
+    fail_msg: "A missing ID did not fail as expected"
+
+- name: "READ | Get an empty ID list"
+  crowdstrike.falcon.user_role_info:
+    ids: []
+  register: ur_empty
+
+- name: "READ | Verify that an empty ID list returns no roles"
+  ansible.builtin.assert:
+    that:
+      - ur_empty is not changed
+      - ur_empty.user_roles == []
+    fail_msg: "An empty ID list returned roles"
+
+- name: "READ | Get a blank ID"
+  crowdstrike.falcon.user_role_info:
+    ids:
+      - help_desk
+      - "  "
+  register: ur_blank
+  ignore_errors: true
+
+- name: "READ | Verify that a blank ID fails"
+  ansible.builtin.assert:
+    that:
+      - ur_blank is failed
+      - >-
+        ur_blank.msg == "Parameter 'ids' must not contain an empty ID"
+    fail_msg: "A blank ID did not fail as expected"
+
+- name: "READ | Get IDs with duplicates and spaces"
+  crowdstrike.falcon.user_role_info:
+    ids:
+      - " help_desk "
+      - falconhost_read_only
+      - help_desk
+  register: ur_dups
+  no_log: true
+
+- name: "READ | Verify that duplicates and spaces are handled"
+  ansible.builtin.assert:
+    that:
+      - ur_dups.user_roles | map(attribute='id') | list == ['help_desk', 'falconhost_read_only']
+    quiet: true
+    fail_msg: "Duplicate or spaced IDs returned unexpected data"
+
+- name: "READ | Get user roles by ID in check mode"
+  crowdstrike.falcon.user_role_info:
+    ids:
+      - falconhost_read_only
+      - help_desk
+  check_mode: true
+  register: ur_check
+  no_log: true
+
+- name: "READ | Verify check mode"
+  ansible.builtin.assert:
+    that:
+      - ur_check is not changed
+      - ur_check.user_roles == ur_byid.user_roles
+    quiet: true
+    fail_msg: "Check mode returned a different result"
