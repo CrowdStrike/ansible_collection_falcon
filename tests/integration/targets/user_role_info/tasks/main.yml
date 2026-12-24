@@ -116,6 +116,34 @@
     quiet: true
     fail_msg: "The mixed ID list returned unexpected data"
 
+# Without a custom role the custom asserts above check an empty list
+- name: "READ | Note that the tenant has no custom role"
+  ansible.builtin.debug:
+    msg: "The tenant has no custom role, so the custom role checks are skipped"
+  when: ur_custom | length == 0
+
+- name: "READ | Get and verify one custom role by ID"
+  when: ur_custom | length > 0
+  block:
+    - name: "READ | Get one custom role by ID"
+      crowdstrike.falcon.user_role_info:
+        ids:
+          - "{{ ur_custom[0].id }}"
+      register: ur_one_custom
+      no_log: true
+
+    - name: "READ | Verify the custom role"
+      ansible.builtin.assert:
+        that:
+          - ur_one_custom is not changed
+          - ur_one_custom.user_roles | length == 1
+          - ur_one_custom.user_roles[0] == ur_custom[0]
+          - ur_one_custom.user_roles[0].type == 'custom'
+          - ur_one_custom.user_roles[0].is_global is false
+          - ur_one_custom.user_roles[0].cid is match('^[0-9a-f]{32}$')
+        quiet: true
+        fail_msg: "The custom role by ID returned unexpected data"
+
 # Examples: Get the custom user roles, and find a role ID by display name
 - name: "READ | Get the custom user roles"
   crowdstrike.falcon.user_role_info:
