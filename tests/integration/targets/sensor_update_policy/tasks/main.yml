@@ -7,11 +7,24 @@
 #   FALCON_CLIENT_SECRET - API client secret
 #   FALCON_CLOUD         - Falcon cloud region (optional, defaults to us-1)
 #
+#   FALCON_TEST_DEFAULT_POLICY - set to 1 to also test the platform_default
+#                        policy (optional, see below)
+#
 # API scopes: Sensor update policies [READ, WRITE], Host Groups [READ, WRITE]
 #
 # The test makes its own Linux policy and an empty host group, and deletes
 # both at the end (the policy first). The group has no hosts, so enabling the
-# policy changes no real host.
+# policy changes no real host. Cleanup filter: name.raw:*'<prefix>*' is a
+# case-sensitive starts-with match on the policy name.
+#
+# With FALCON_TEST_DEFAULT_POLICY=1, the target also changes the update
+# schedule of the Mac platform_default sensor update policy, and restores it
+# at the end. This policy applies to every Mac host with no other sensor
+# update policy, so run it only on a test tenant. It saves the policy first,
+# restores the scheduler in always, and fails when the policy then differs
+# from what it saved. Two runs must not overlap on one tenant. It also checks
+# that the module refuses to delete, rename or disable the default policy or
+# to assign host groups to it.
 
 - name: Gather minimal facts for timestamp
   ansible.builtin.setup:
@@ -61,6 +74,28 @@
     - name: "BUILDS | Pick a tagged build for the policy"
       ansible.builtin.set_fact:
         sup_build: "{{ (sup_builds.builds | selectattr('build', 'search', '\\|tagged\\|') | first).build }}"
+
+    # The tagged builds are different for each architecture.
+    - name: "BUILDS | Get the Linux arm64 builds"
+      crowdstrike.falcon.sensor_update_builds_info:
+        platform: linuxarm64
+        stage: prod
+      register: sup_arm64_builds
+
+    - name: "BUILDS | Pick two arm64 builds for the policy"
+      ansible.builtin.set_fact:
+        sup_arm64_build: "{{ (sup_arm64_builds.builds | selectattr('build', 'search', '\\|tagged\\|') | first).build }}"
+        sup_arm64_build2: "{{ (sup_arm64_builds.builds | rejectattr('build', 'search', '\\|tagged\\|') | first).build }}"
+
+    - name: "BUILDS | Verify the arm64 builds"
+      ansible.builtin.assert:
+        that:
+          - sup_arm64_builds.builds | length > 1
+          - sup_arm64_builds.builds | map(attribute='stage') | unique == ['prod']
+          - sup_arm64_build | length > 0
+          - sup_arm64_build2 | length > 0
+          - sup_arm64_build != sup_arm64_build2
+        fail_msg: "sensor_update_builds_info returned no two arm64 builds"
 
     - name: "KERNELS | Get the kernels of one distro and architecture"
       crowdstrike.falcon.kernel_support_info:
@@ -126,6 +161,17 @@
     - name: Save the policy ID
       ansible.builtin.set_fact:
         sup_id: "{{ sup_create.sensor_update_policy.id }}"
+
+    - name: "CREATE | Find the policy with the prefix filter of the leftover check"
+      crowdstrike.falcon.sensor_update_policy_info:
+        filter: "name.raw:*'{{ sup_name }}*'"
+      register: sup_prefix_info
+
+    - name: "CREATE | Verify the prefix filter finds the policy"
+      ansible.builtin.assert:
+        that:
+          - sup_prefix_info.policies | map(attribute='id') | list == [sup_id]
+        fail_msg: "The prefix filter did not find the new policy"
 
     - name: "CREATE | Create the same policy again on the Linux platform"
       crowdstrike.falcon.sensor_update_policy:
@@ -204,6 +250,145 @@
           - sup_update_missing is failed
           - "'not found' in sup_update_missing.msg"
         fail_msg: "Updating a policy ID that does not exist should fail"
+
+    # =====================================================================
+    # Phase 3b: ARM64 BUILD (build_arm64, settings.variants)
+    # =====================================================================
+
+    - name: "ARM64 | Set the arm64 build in check mode with diff"
+      crowdstrike.falcon.sensor_update_policy:
+        name: "{{ sup_name }}"
+        platform_name: Linux
+        build: "{{ sup_build }}"
+        build_arm64: "{{ sup_arm64_build }}"
+      check_mode: true
+      diff: true
+      register: sup_arm64_check
+
+    - name: "ARM64 | Read the policy after check mode"
+      crowdstrike.falcon.sensor_update_policy_info:
+        policy_ids:
+          - "{{ sup_id }}"
+      register: sup_arm64_check_info
+
+    - name: "ARM64 | Verify check mode predicted the change and wrote nothing"
+      ansible.builtin.assert:
+        that:
+          - sup_arm64_check is changed
+          - sup_arm64_check.diff.before.build_arm64 == ''
+          - sup_arm64_check.diff.after.build_arm64 == sup_arm64_build
+          - sup_arm64_check_info.policies[0].settings.variants is none
+        fail_msg: "Check mode did not predict the arm64 build, or it changed the policy"
+
+    - name: "EXAMPLE | Set the x86_64 and arm64 sensor builds of a Linux policy"
+      crowdstrike.falcon.sensor_update_policy:
+        name: "{{ sup_name }}"
+        platform_name: Linux
+        build: "{{ sup_build }}"
+        build_arm64: "{{ sup_arm64_build }}"
+        state: present
+      register: sup_arm64_set
+
+    - name: "ARM64 | Set the same builds again"
+      crowdstrike.falcon.sensor_update_policy:
+        name: "{{ sup_name }}"
+        platform_name: Linux
+        build: "{{ sup_build }}"
+        build_arm64: "{{ sup_arm64_build }}"
+        state: present
+      register: sup_arm64_again
+
+    - name: "ARM64 | Read the policy after the arm64 build"
+      crowdstrike.falcon.sensor_update_policy_info:
+        policy_ids:
+          - "{{ sup_id }}"
+      register: sup_arm64_info
+
+    - name: "ARM64 | Verify the arm64 build and its idempotence"
+      ansible.builtin.assert:
+        that:
+          - sup_arm64_set is changed
+          - sup_arm64_again is not changed
+          - sup_arm64_info.policies[0].settings.build == sup_build
+          - >-
+            sup_arm64_info.policies[0].settings.variants
+            | selectattr('platform', 'equalto', 'LinuxArm64') | map(attribute='build') | list
+            == [sup_arm64_build]
+          - >-
+            sup_arm64_set.sensor_update_policy.settings.variants
+            | selectattr('platform', 'equalto', 'LinuxArm64') | map(attribute='build') | list
+            == [sup_arm64_build]
+        fail_msg: "The arm64 build was not set, or a second run changed the policy"
+
+    - name: "ARM64 | Change the arm64 build by ID"
+      crowdstrike.falcon.sensor_update_policy:
+        policy_id: "{{ sup_id }}"
+        build_arm64: "{{ sup_arm64_build2 }}"
+      diff: true
+      register: sup_arm64_change
+
+    - name: "ARM64 | Read the policy after the change"
+      crowdstrike.falcon.sensor_update_policy_info:
+        policy_ids:
+          - "{{ sup_id }}"
+      register: sup_arm64_change_info
+
+    - name: "ARM64 | Verify the arm64 build changed and the x86_64 build stayed"
+      ansible.builtin.assert:
+        that:
+          - sup_arm64_change is changed
+          - sup_arm64_change.diff.before.build_arm64 == sup_arm64_build
+          - sup_arm64_change.diff.after.build_arm64 == sup_arm64_build2
+          - sup_arm64_change_info.policies[0].settings.build == sup_build
+          - >-
+            sup_arm64_change_info.policies[0].settings.variants
+            | selectattr('platform', 'equalto', 'LinuxArm64') | map(attribute='build') | list
+            == [sup_arm64_build2]
+        fail_msg: "The arm64 build did not change, or the x86_64 build changed"
+
+    - name: "ARM64 | Turn the arm64 sensor updates off"
+      crowdstrike.falcon.sensor_update_policy:
+        policy_id: "{{ sup_id }}"
+        build_arm64: ""
+      register: sup_arm64_off
+
+    - name: "ARM64 | Turn the arm64 sensor updates off again"
+      crowdstrike.falcon.sensor_update_policy:
+        policy_id: "{{ sup_id }}"
+        build_arm64: ""
+      register: sup_arm64_off_again
+
+    - name: "ARM64 | Read the policy after the arm64 updates are off"
+      crowdstrike.falcon.sensor_update_policy_info:
+        policy_ids:
+          - "{{ sup_id }}"
+      register: sup_arm64_off_info
+
+    - name: "ARM64 | Verify the arm64 updates are off"
+      ansible.builtin.assert:
+        that:
+          - sup_arm64_off is changed
+          - sup_arm64_off_again is not changed
+          - sup_arm64_off_info.policies[0].settings.variants is none
+          - sup_arm64_off_info.policies[0].settings.build == sup_build
+        fail_msg: "An empty build_arm64 did not turn the arm64 updates off"
+
+    - name: "ARM64 | Set an arm64 build for a Windows policy"
+      crowdstrike.falcon.sensor_update_policy:
+        name: "{{ sup_name }}"
+        platform_name: Windows
+        build_arm64: "{{ sup_arm64_build }}"
+      register: sup_arm64_windows
+      ignore_errors: true
+
+    - name: "ARM64 | Verify build_arm64 fails for another platform"
+      ansible.builtin.assert:
+        that:
+          - sup_arm64_windows is failed
+          - sup_arm64_windows is not changed
+          - >-
+            "Parameter 'build_arm64' is only valid for Linux policies" in sup_arm64_windows.msg
+        fail_msg: "build_arm64 for a Windows policy did not fail"
 
     # =====================================================================
     # Phase 4: ENABLE / DISABLE
@@ -403,6 +588,21 @@
           - sup_purge.sensor_update_policy.groups | default([], true) | length == 0
           - sup_purge_again is not changed
         fail_msg: "The purge did not remove all host groups, or was not idempotent"
+
+    # =====================================================================
+    # Phase 5b: DEFAULT POLICY (opt-in, the Mac platform_default policy)
+    # =====================================================================
+
+    - name: "SKIP | Skip the platform_default tests"
+      ansible.builtin.debug:
+        msg: >-
+          Set FALCON_TEST_DEFAULT_POLICY=1 to run the platform_default tests (they change the
+          Mac default policy and restore it; test tenant only, see tests/README.md)
+      when: lookup('env', 'FALCON_TEST_DEFAULT_POLICY') != '1'
+
+    - name: Run the platform_default tests
+      ansible.builtin.include_tasks: default_policy.yml
+      when: lookup('env', 'FALCON_TEST_DEFAULT_POLICY') == '1'
 
     # =====================================================================
     # Phase 6: READ - sensor_update_policy_info

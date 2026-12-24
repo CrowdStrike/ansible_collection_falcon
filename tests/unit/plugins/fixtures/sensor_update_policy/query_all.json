@@ -1,0 +1,129 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "pagination": {
+        "limit": 5000,
+        "offset": 16,
+        "total": 16
+      },
+      "query_time": 0.234144252
+    },
+    "resources": [
+      {
+        "cid": "00000000000000000000000000000005",
+        "enabled": true,
+        "id": "00000000000000000000000000000013",
+        "name": "tenant-policy-1",
+        "platform_name": "Mac"
+      },
+      {
+        "cid": "00000000000000000000000000000005",
+        "enabled": false,
+        "id": "00000000000000000000000000000014",
+        "name": "tenant-policy-2",
+        "platform_name": "Windows"
+      },
+      {
+        "cid": "00000000000000000000000000000005",
+        "enabled": true,
+        "id": "00000000000000000000000000000015",
+        "name": "tenant-policy-3",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000005",
+        "enabled": true,
+        "id": "00000000000000000000000000000016",
+        "name": "tenant-policy-4",
+        "platform_name": "Windows"
+      },
+      {
+        "cid": "00000000000000000000000000000005",
+        "enabled": true,
+        "id": "00000000000000000000000000000017",
+        "name": "tenant-policy-5",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000005",
+        "enabled": true,
+        "id": "00000000000000000000000000000018",
+        "name": "tenant-policy-6",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000005",
+        "enabled": false,
+        "id": "00000000000000000000000000000019",
+        "name": "tenant-policy-7",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000005",
+        "enabled": true,
+        "id": "00000000000000000000000000000020",
+        "name": "tenant-policy-8",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000005",
+        "enabled": true,
+        "id": "00000000000000000000000000000021",
+        "name": "tenant-policy-9",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000005",
+        "enabled": false,
+        "id": "00000000000000000000000000000007",
+        "name": "ansible-unit-fixture-b",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000005",
+        "enabled": false,
+        "id": "00000000000000000000000000000008",
+        "name": "ansible-unit-fixture-c",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000005",
+        "enabled": false,
+        "id": "00000000000000000000000000000010",
+        "name": "ansible-unit-fixture-arm64",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000005",
+        "enabled": true,
+        "id": "00000000000000000000000000000011",
+        "name": "platform_default",
+        "platform_name": "Mac"
+      },
+      {
+        "cid": "00000000000000000000000000000005",
+        "enabled": true,
+        "id": "00000000000000000000000000000022",
+        "name": "platform_default",
+        "platform_name": "Linux"
+      },
+      {
+        "cid": "00000000000000000000000000000005",
+        "enabled": true,
+        "id": "00000000000000000000000000000023",
+        "name": "platform_default",
+        "platform_name": "Windows"
+      },
+      {
+        "cid": "00000000000000000000000000000005",
+        "enabled": true,
+        "id": "00000000000000000000000000000024",
+        "name": "platform_default",
+        "platform_name": "K8S"
+      }
+    ]
+  },
+  "method": "query_combined_policies_v2",
+  "status_code": 200
+}

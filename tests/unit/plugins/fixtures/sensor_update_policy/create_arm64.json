@@ -1,0 +1,49 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.102263643
+    },
+    "resources": [
+      {
+        "cid": "00000000000000000000000000000005",
+        "created_by": "api-client-id:fixture-client-6",
+        "created_timestamp": "2026-12-23T23:11:41.317335762Z",
+        "description": "Fixture policy",
+        "enabled": false,
+        "groups": [],
+        "id": "00000000000000000000000000000010",
+        "modified_by": "api-client-id:fixture-client-6",
+        "modified_timestamp": "2026-12-23T23:11:41.317335762Z",
+        "name": "ansible-unit-fixture-arm64",
+        "platform_name": "Linux",
+        "settings": {
+          "build": "",
+          "is_lts_build": false,
+          "scheduler": {
+            "enabled": false,
+            "schedules": [],
+            "timezone": ""
+          },
+          "sensor_version": "",
+          "show_early_adopter_builds": false,
+          "show_ltv_builds": false,
+          "stage": "",
+          "uninstall_protection": "DISABLED",
+          "variants": [
+            {
+              "build": "19609|n-1|tagged|12",
+              "is_future_ltv": false,
+              "is_lts_build": false,
+              "platform": "LinuxArm64",
+              "sensor_version": "8.12.19609",
+              "stage": "prod"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "method": "create_policies_v2",
+  "status_code": 201
+}

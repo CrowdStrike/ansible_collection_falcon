@@ -51,6 +51,10 @@ has. They skip their tests unless you opt in:
   * ``FALCON_TEST_PRECEDENCE=1``: the policy_precedence target
     (changes the tenant-wide policy precedence; run it between
     precedence_guard.py snapshot and restore, see tests/README.md)
+  * ``FALCON_TEST_DEFAULT_POLICY=1``: the sensor_update_policy target also
+    changes the Mac platform_default sensor update policy, restores it and
+    checks it against the copy it saved first (test tenant only, one run at
+    a time; see tests/README.md)
 
 'uv run' reads the script metadata at the top of this file and installs
 ansible-core, FalconPy and python-dotenv in a temporary environment. The

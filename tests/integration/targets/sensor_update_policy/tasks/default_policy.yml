@@ -1,0 +1,248 @@
+---
+# The opt-in platform_default tests, included from main.yml with
+# FALCON_TEST_DEFAULT_POLICY=1. They use sup_name and sup_group of main.yml,
+# and run inside its block, so its always still deletes the test objects.
+
+# These tasks never send build, build_arm64, uninstall_protection or
+# description to the default policy: they change only its scheduler.
+- name: Run the platform_default tests
+  vars:
+    # The values of sup_default_policy that the module can write, for the snapshot compare.
+    sup_default_writable:
+      name: "{{ sup_default_policy.name }}"
+      description: "{{ sup_default_policy.description | default('') }}"
+      enabled: "{{ sup_default_policy.enabled }}"
+      groups: "{{ sup_default_policy.groups | default([]) }}"
+      build: "{{ sup_default_policy.settings.build | default('') }}"
+      uninstall_protection: "{{ sup_default_policy.settings.uninstall_protection | default('') }}"
+      scheduler: "{{ sup_default_policy.settings.scheduler | default({}) }}"
+      variants: "{{ sup_default_policy.settings.variants | default([]) }}"
+  block:
+    - name: "DEFAULT | Read the Mac platform_default policy"
+      crowdstrike.falcon.sensor_update_policy_info:
+        name: platform_default
+        filter: "platform_name:'Mac'"
+      register: sup_default_info
+
+    - name: "DEFAULT | Verify one Mac platform_default policy was found"
+      ansible.builtin.assert:
+        that:
+          - sup_default_info.policies | length == 1
+          - sup_default_info.policies[0].name == 'platform_default'
+          - sup_default_info.policies[0].platform_name == 'Mac'
+          - sup_default_info.policies[0].settings.scheduler is mapping
+          - sup_default_info.policies[0].settings.scheduler.timezone | default('') | length > 0
+        fail_msg: >-
+          The Mac platform_default policy was not found, or its scheduler has no timezone.
+          The block stops here, before any write, because the restore needs a timezone
+
+    # The snapshot: the always section restores the scheduler and compares the values that the
+    # module can write. The API fills in others (sensor_version, stage) that a sensor release can change.
+    - name: "DEFAULT | Save the policy ID, the scheduler to restore and the policy to compare"
+      ansible.builtin.set_fact:
+        sup_default_id: "{{ sup_default_info.policies[0].id }}"
+        sup_default_scheduler: "{{ sup_default_info.policies[0].settings.scheduler }}"
+        sup_default_saved: "{{ sup_default_writable }}"
+      vars:
+        sup_default_policy: "{{ sup_default_info.policies[0] }}"
+
+    # A timezone that differs from the saved one, so that the update is a change.
+    - name: "DEFAULT | Set the scheduler of the test"
+      ansible.builtin.set_fact:
+        sup_default_test_scheduler: >-
+          {{ sup_default_scheduler | combine({'timezone': 'America/Chicago'
+          if sup_default_scheduler.timezone != 'America/Chicago' else 'Etc/UTC'}) }}
+
+    - name: "DEFAULT | Delete the default policy"
+      crowdstrike.falcon.sensor_update_policy:
+        name: platform_default
+        platform_name: Mac
+        state: absent
+      check_mode: "{{ item }}"
+      loop: [true, false]
+      loop_control:
+        label: "check_mode={{ item }}"
+      register: sup_default_absent
+      failed_when: >-
+        sup_default_absent is changed
+        or sup_default_absent.msg | default('') != 'The platform_default sensor update policy cannot be deleted'
+
+    - name: "DEFAULT | Rename the default policy"
+      crowdstrike.falcon.sensor_update_policy:
+        policy_id: "{{ sup_default_id }}"
+        name: "{{ sup_name }}-default"
+      check_mode: "{{ item }}"
+      loop: [true, false]
+      loop_control:
+        label: "check_mode={{ item }}"
+      register: sup_default_rename
+      failed_when: >-
+        sup_default_rename is changed
+        or sup_default_rename.msg | default('') != 'The platform_default sensor update policy cannot be renamed'
+
+    - name: "DEFAULT | Assign the empty test host group to the default policy"
+      crowdstrike.falcon.sensor_update_policy:
+        policy_id: "{{ sup_default_id }}"
+        host_groups:
+          - "{{ sup_group.host_group.id }}"
+      check_mode: "{{ item }}"
+      loop: [true, false]
+      loop_control:
+        label: "check_mode={{ item }}"
+      register: sup_default_group
+      failed_when: >-
+        sup_default_group is changed
+        or sup_default_group.msg | default('')
+        != 'Host groups cannot be assigned to the platform_default sensor update policy'
+
+    - name: "DEFAULT | Disable the default policy"
+      crowdstrike.falcon.sensor_update_policy:
+        policy_id: "{{ sup_default_id }}"
+        enabled: false
+      check_mode: "{{ item }}"
+      loop: [true, false]
+      loop_control:
+        label: "check_mode={{ item }}"
+      register: sup_default_disable
+      failed_when: >-
+        sup_default_disable is changed
+        or sup_default_disable.msg | default('') != 'The platform_default sensor update policy cannot be disabled'
+
+    - name: "DEFAULT | Read the Mac default policy after the refusals"
+      crowdstrike.falcon.sensor_update_policy_info:
+        policy_ids:
+          - "{{ sup_default_id }}"
+      register: sup_default_after_refusals
+
+    - name: "DEFAULT | Verify the refusals changed nothing"
+      ansible.builtin.assert:
+        that:
+          - sup_default_after_refusals.policies[0].name == 'platform_default'
+          - sup_default_after_refusals.policies[0].enabled == true
+          - sup_default_after_refusals.policies[0].groups | default([], true) | length == 0
+          - sup_default_after_refusals.policies[0].settings.scheduler == sup_default_scheduler
+        fail_msg: "A refused change modified the default policy"
+
+    - name: "DEFAULT | Change the scheduler in check mode with diff"
+      crowdstrike.falcon.sensor_update_policy:
+        name: platform_default
+        platform_name: Mac
+        scheduler: "{{ sup_default_test_scheduler }}"
+      check_mode: true
+      diff: true
+      register: sup_default_check
+
+    - name: "DEFAULT | Read the scheduler after check mode"
+      crowdstrike.falcon.sensor_update_policy_info:
+        policy_ids:
+          - "{{ sup_default_id }}"
+      register: sup_default_check_info
+
+    - name: "DEFAULT | Verify check mode predicted the change and wrote nothing"
+      ansible.builtin.assert:
+        that:
+          - sup_default_check is changed
+          - sup_default_check.diff.before.scheduler == sup_default_scheduler
+          - sup_default_check.diff.after.scheduler == sup_default_test_scheduler
+          - sup_default_check_info.policies[0].settings.scheduler == sup_default_scheduler
+        fail_msg: "Check mode did not predict the scheduler change, or it changed the policy"
+
+    - name: "DEFAULT | Change the scheduler of the default policy"
+      crowdstrike.falcon.sensor_update_policy:
+        name: platform_default
+        platform_name: Mac
+        scheduler: "{{ sup_default_test_scheduler }}"
+      register: sup_default_change
+
+    - name: "DEFAULT | Change the scheduler again"
+      crowdstrike.falcon.sensor_update_policy:
+        name: platform_default
+        platform_name: Mac
+        scheduler: "{{ sup_default_test_scheduler }}"
+      register: sup_default_change_again
+
+    - name: "DEFAULT | Enable the default policy, which is always enabled"
+      crowdstrike.falcon.sensor_update_policy:
+        name: platform_default
+        platform_name: Mac
+        enabled: true
+      register: sup_default_enable
+
+    - name: "DEFAULT | Read the default policy after the change"
+      crowdstrike.falcon.sensor_update_policy_info:
+        policy_ids:
+          - "{{ sup_default_id }}"
+      register: sup_default_change_info
+
+    - name: "DEFAULT | Verify the change, its idempotence and the enable"
+      ansible.builtin.assert:
+        that:
+          - sup_default_change is changed
+          - sup_default_change.sensor_update_policy.id == sup_default_id
+          - sup_default_change_again is not changed
+          - sup_default_enable is not changed
+          - sup_default_change_info.policies[0].settings.scheduler == sup_default_test_scheduler
+          - sup_default_change_info.policies[0].enabled == true
+        fail_msg: "The scheduler change failed or was not idempotent"
+
+    - name: "DEFAULT | Change the scheduler back in check mode with diff"
+      crowdstrike.falcon.sensor_update_policy:
+        name: platform_default
+        platform_name: Mac
+        scheduler: "{{ sup_default_scheduler }}"
+      check_mode: true
+      diff: true
+      register: sup_default_back_check
+
+    - name: "DEFAULT | Verify check mode predicted the change back"
+      ansible.builtin.assert:
+        that:
+          - sup_default_back_check is changed
+          - sup_default_back_check.diff.before.scheduler == sup_default_test_scheduler
+          - sup_default_back_check.diff.after.scheduler == sup_default_scheduler
+        fail_msg: "Check mode did not predict the change back"
+
+    - name: "DEFAULT | Find the Linux default policy with no change in check mode"
+      crowdstrike.falcon.sensor_update_policy:
+        name: platform_default
+        platform_name: Linux
+      check_mode: true
+      register: sup_default_linux
+
+    - name: "DEFAULT | Verify the Linux default policy was found and not changed"
+      ansible.builtin.assert:
+        that:
+          - sup_default_linux is not changed
+          - sup_default_linux.sensor_update_policy.name == 'platform_default'
+          - sup_default_linux.sensor_update_policy.platform_name == 'Linux'
+        fail_msg: "The Linux default policy was not found, or check mode predicted a change"
+
+  always:
+    - name: "DEFAULT | Restore the scheduler of the Mac default policy"
+      crowdstrike.falcon.sensor_update_policy:
+        policy_id: "{{ sup_default_id }}"
+        scheduler: "{{ sup_default_scheduler }}"
+      when:
+        - sup_default_id is defined
+        - sup_default_scheduler is defined
+      register: sup_default_restore
+
+    - name: "DEFAULT | Read the Mac default policy after the restore"
+      crowdstrike.falcon.sensor_update_policy_info:
+        policy_ids:
+          - "{{ sup_default_id }}"
+      when: sup_default_restore is not skipped
+      register: sup_default_restored
+
+    - name: "DEFAULT | Verify the Mac default policy matches the snapshot"
+      ansible.builtin.assert:
+        that:
+          - sup_default_restored.policies[0].settings.scheduler == sup_default_scheduler
+          - sup_default_now == sup_default_saved
+        fail_msg: >-
+          The Mac default policy does not match the snapshot of the start of the run. Set it back by hand.
+          Snapshot: {{ sup_default_saved | to_json }}
+      vars:
+        sup_default_policy: "{{ sup_default_restored.policies[0] }}"
+        sup_default_now: "{{ sup_default_writable }}"
+      when: sup_default_restore is not skipped

@@ -715,6 +715,7 @@ tenant has. Their tests run only when a flag is set:
 | `FALCON_TEST_HUNTING=1` | `intel_rules` (the `hunting_rule_download` tests) | Falcon Adversary Intelligence Premium |
 | `FALCON_TEST_FLIGHT_CONTROL=1` | `flight_control` | the credentials of a Flight Control parent CID, and no `FALCON_MEMBER_CID` |
 | `FALCON_TEST_PRECEDENCE=1` | `policy_precedence` | a test tenant, and the steps in "Tests that change tenant-wide settings" |
+| `FALCON_TEST_DEFAULT_POLICY=1` | `sensor_update_policy` (the `platform_default` tests), and the `update_default_same` case of the `sensor_update_policy` recorder | a test tenant, and the steps in "The default policy tests" |
 
 A target with a flag prints why it skips, and puts its tests in a block with
 the opposite condition:
@@ -789,6 +790,29 @@ starts with the prefix (case-sensitive). The prefix must be `ansible-int-` or
 
 7. If `restore` printed anything, report it. It means that the cleanup of the
    target missed something.
+
+### The default policy tests
+
+The `platform_default` policy of a platform applies to every host that has no
+other policy, so `FALCON_TEST_DEFAULT_POLICY=1` runs only on a test tenant.
+
+- The target makes its own snapshot. It reads the Mac `platform_default`
+  sensor update policy before any write, changes only its scheduler timezone,
+  sets the scheduler back in `always`, and then compares the values that the
+  module can write (name, description, enabled, host groups, builds,
+  uninstall protection and scheduler) with the snapshot.
+  If they differ, the run fails and prints the snapshot. Set the policy back
+  by hand from it.
+- The recorder (`tests/unit/record_fixtures.py sensor_update_policy`) records
+  `update_default_same` only with the flag. It sends the current description
+  of the Mac default policy again, so the policy does not change.
+- Two runs with the flag must not overlap on one tenant, also not a run of
+  the target and a run of the recorder: each one saves and sets back the same
+  Mac default policy, so one can restore the other's change.
+
+```shell
+FALCON_TEST_DEFAULT_POLICY=1 uv run tests/integration/run.py --env-file <path to .env> sensor_update_policy
+```
 
 ## Running the tests
 
