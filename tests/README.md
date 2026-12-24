@@ -713,7 +713,7 @@ tenant has. Their tests run only when a flag is set:
 | Flag | Target | Needs |
 | --- | --- | --- |
 | `FALCON_TEST_HUNTING=1` | `intel_rules` (the `hunting_rule_download` tests) | Falcon Adversary Intelligence Premium |
-| `FALCON_TEST_FLIGHT_CONTROL=1` | `flight_control` | the credentials of a Flight Control parent CID, and no `FALCON_MEMBER_CID` |
+| `FALCON_TEST_FLIGHT_CONTROL=1` | `flight_control`, `user_group` | the credentials of a Flight Control parent CID, and no `FALCON_MEMBER_CID`. `user_group` also needs `FALCON_TEST_USER_EMAIL` |
 | `FALCON_TEST_PRECEDENCE=1` | `policy_precedence` | a test tenant, and the steps in "Tests that change tenant-wide settings" |
 
 A target with a flag prints why it skips, and puts its tests in a block with

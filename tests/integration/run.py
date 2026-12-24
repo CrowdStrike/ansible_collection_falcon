@@ -54,6 +54,10 @@ has. They skip their tests unless you opt in:
   * ``FALCON_TEST_USER_EMAIL=<address>``: the user target (an address on the
     CID's email domain allowlist whose mailbox accepts +tag addresses; the
     target makes and deletes users at <name>+ansible-int-user-<ts>-<tag>@<domain>)
+  * ``FALCON_TEST_FLIGHT_CONTROL=1`` and ``FALCON_TEST_USER_EMAIL=<address>``
+    together: the user_group target (needs a Flight Control parent CID; the
+    target makes and deletes user groups and two users at
+    <name>+ansible-int-ug-<ts>-<tag>@<domain>)
 
 'uv run' reads the script metadata at the top of this file and installs
 ansible-core, FalconPy and python-dotenv in a temporary environment. The
