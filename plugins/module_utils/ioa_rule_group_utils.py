@@ -166,7 +166,8 @@ def validate_rules(module):
                 f"its fields are {', '.join(TYPE_FIELDS[rule['type']])}"
             )
         if not any(
-            (value if FIELDS[key][2] == "set" else value["include"] != ".*") for key, value in fields.items()
+            (value if FIELDS[key][2] == "set" else (value["include"] or ".*") != ".*")
+            for key, value in fields.items()
         ):
             module.fail_json(
                 msg=f"Rule '{rule['name']}': set an include regex other than '.*' on at least one field, "
@@ -188,10 +189,14 @@ def validate_actions(module, platform, result=None):
 
 
 def field_key(include, exclude):
-    """Return the compare key of an excludable field, or None for a default field."""
-    if include in (None, ".*") and not exclude:
+    """Return the compare key of an excludable field, or None for a default field.
+
+    An empty include is the same as '.*': the API stores both as '.*'.
+    """
+    include = include or ".*"
+    if include == ".*" and not exclude:
         return None
-    return (include or ".*", exclude or "")
+    return (include, exclude or "")
 
 
 def live_fields(rule):
@@ -505,12 +510,8 @@ class GroupWriter:
             self.module.fail_json(msg=f"IOA rule group not found: {self.group['id']}", **self.result)
         self.group = group
 
-    def create_group(self, params, known_ids=()):
-        """Create the group.
-
-        known_ids are the IDs of the groups with the name that the search
-        before the create found (none, for a create).
-        """
+    def create_group(self, params):
+        """Create the group."""
         body = {
             "name": params["name"],
             "platform": PLATFORMS[params["platform"]],
@@ -519,7 +520,7 @@ class GroupWriter:
         }
         api_result = self.call(
             self.falcon.create_rule_group, "creating the IOA rule group", (200, 201),
-            recover=lambda: self.recover_group(params, known_ids), body=body,
+            recover=lambda: self.recover_group(params), body=body,
         )
         if api_result is None:
             return
@@ -528,13 +529,13 @@ class GroupWriter:
             self.module.fail_json(msg="The API returned no IOA rule group after the create", **self.result)
         self.group = resources[0]
 
-    def recover_group(self, params, known_ids):
+    def recover_group(self, params):
         """Return True and keep the group when a create that returned a 5xx made one new group.
 
         The API can return a 5xx on a create and still create the group. The
         search waits for it, as a new group can be missing from a search for
-        a few seconds. known_ids are the IDs that the search before the create
-        found (none for a create).
+        a few seconds. The module creates a group only when the search before
+        the create found none, so any group with the name and platform is new.
         """
         platform = PLATFORMS[params["platform"]]
         args = {"filter": name_filter(params["name"], platform)}
@@ -549,7 +550,6 @@ class GroupWriter:
                 if isinstance(group, dict)
                 and same_name(group.get("name"), params["name"])
                 and (group.get("platform") or "").lower() == platform
-                and group.get("id") not in known_ids
             ]
             if len(new) > 1:
                 return False
@@ -705,7 +705,7 @@ def present(module, result, falcon, current):
     writer = GroupWriter(module, result, falcon, params["comment"] or DEFAULT_COMMENT)
     if current is None:
         # The search before the create found no group with the name and platform.
-        writer.create_group(params, known_ids=())
+        writer.create_group(params)
     else:
         writer.group = current
     writer.labels = labels

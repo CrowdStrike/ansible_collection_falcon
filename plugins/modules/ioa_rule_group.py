@@ -156,6 +156,7 @@ options:
               include:
                 description:
                   - The regular expression that the value must match.
+                  - An empty string is the same as C(.*).
                 type: str
                 required: true
               exclude:
