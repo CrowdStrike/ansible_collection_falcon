@@ -9,7 +9,7 @@
 #                             whose mailbox accepts +tag addresses; set it to run
 #                             these tests
 #
-# API scopes: User Management [READ, WRITE]
+# API scopes: User Management [READ, WRITE], Sensor download [READ]
 #
 # The test makes one user with the email
 # <name>+ansible-int-uassign-<timestamp>@<domain>, built from

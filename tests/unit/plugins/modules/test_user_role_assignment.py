@@ -18,6 +18,7 @@ QUERY = "query_users"
 GET = "retrieve_users"
 GRANTS = "get_user_roles_combined"
 ACTION = "user_roles_action"
+CCID = "get_sensor_installer_ccid"
 # The user of the recording, as the Sanitizer wrote it.
 EMAIL = "user1@example.com"
 UUID = "00000000-0000-0000-0000-000000000001"
@@ -59,7 +60,7 @@ def by_email():
 
 
 # The calls before the first grants read, for a user found by UUID.
-FIND = [(GET, {"ids": [UUID]})]
+FIND = [(GET, {"ids": [UUID]}), (CCID, {})]
 
 
 @pytest.fixture
@@ -68,6 +69,8 @@ def api(falcon_api, fixture):
 
     def make(**cases):
         cases.setdefault(GET, ["get_user"])
+        # The CID of the recorded credentials is the CID of the recorded user.
+        cases.setdefault(CCID, [fixture("sensor_download/ccid")])
         return falcon_api(
             module,
             {
@@ -127,6 +130,19 @@ def test_invalid_params_fail_before_writes(api, run_module, args, msg, check_mod
     assert service.calls == []
 
 
+@pytest.mark.parametrize("email", ["", "   "])
+def test_blank_email_fails_before_authenticate(run_module, monkeypatch, email):
+    """authenticate() logs in, so a blank email must fail before it."""
+    logins = []
+    monkeypatch.setattr(module, "authenticate", lambda *args, **kwargs: logins.append(args))
+
+    result = run_module(module, {"email": email, "role_ids": [READ_ONLY]})
+
+    assert result["failed"] is True
+    assert result["msg"] == "Parameter 'email' must not be empty"
+    assert logins == []
+
+
 # --- finding the user --------------------------------------------------------
 
 
@@ -153,7 +169,7 @@ def test_find_by_uuid_sends_the_uuid_in_lower_case(api, fixture, run_module):
     result = run_module(module, {"user_uuid": hex_uuid.upper(), "role_ids": [READ_ONLY]}, check_mode=True)
 
     assert result["user_uuid"] == hex_uuid
-    assert service.calls == [(GET, {"ids": [hex_uuid]}), grants_call(uuid=hex_uuid)]
+    assert service.calls == [(GET, {"ids": [hex_uuid]}), (CCID, {}), grants_call(uuid=hex_uuid)]
 
 
 def test_find_by_email(api, run_module):
@@ -163,7 +179,7 @@ def test_find_by_email(api, run_module):
 
     assert result["changed"] is False
     assert result["user_uuid"] == UUID
-    assert service.calls == [by_email(), (GET, {"ids": [UUID]}), grants_call()]
+    assert service.calls == [by_email(), (GET, {"ids": [UUID]}), (CCID, {}), grants_call()]
 
 
 def test_more_than_one_user_with_the_email_fails(api, fixture, run_module):
@@ -222,8 +238,11 @@ def test_cid_of_the_user_is_sent_in_lower_case(api, fixture, run_module, clock):
     after = copy.deepcopy(fixture("user_role_assignment/grants_one"))
     for row in after["body"]["resources"]:
         row["cid"] = hex_cid
+    ccid = copy.deepcopy(fixture("sensor_download/ccid"))
+    ccid["body"]["resources"] = ["%s-0F" % hex_cid.upper()]
     service = api(
-        retrieve_users=[found], get_user_roles_combined=["grants_empty", after], user_roles_action=["grant_one"]
+        retrieve_users=[found], get_sensor_installer_ccid=[ccid],
+        get_user_roles_combined=["grants_empty", after], user_roles_action=["grant_one"],
     )
 
     result = run_module(module, {"user_uuid": UUID, "role_ids": [READ_ONLY]})
@@ -255,6 +274,64 @@ def test_user_without_a_cid_fails(api, fixture, run_module, cid, check_mode):
     assert result["failed"] is True
     assert result["changed"] is False
     assert result["msg"] == "The API returned the user without a CID"
+    assert service.calls == [(GET, {"ids": [UUID]})]
+
+
+CHILD_CID_MSG = (
+    "The user is in another CID than the API credentials. "
+    "To manage the users of a child CID, set member_cid to that CID."
+)
+
+
+def child_user(fixture):
+    """A Flight Control parent finds the users of its children; this copy puts the user in another CID."""
+    found = copy.deepcopy(fixture("user_role_assignment/get_user"))
+    found["body"]["resources"][0]["cid"] = OTHER_CID
+    return found
+
+
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_user_of_another_cid_by_uuid_fails_before_any_grant_call(api, fixture, run_module, check_mode):
+    service = api(retrieve_users=[child_user(fixture)])
+
+    result = run_module(module, {"user_uuid": UUID, "role_ids": [READ_ONLY], "purge": True}, check_mode=check_mode)
+
+    assert result["failed"] is True
+    assert result["changed"] is False
+    assert result["msg"] == CHILD_CID_MSG
+    assert service.calls == FIND
+
+
+def test_user_of_another_cid_by_email_fails_before_any_grant_call(api, fixture, run_module):
+    service = api(query_users=["query_by_email"], retrieve_users=[child_user(fixture)])
+
+    result = run_module(module, {"email": EMAIL, "role_ids": [READ_ONLY]})
+
+    assert result["failed"] is True
+    assert result["changed"] is False
+    assert result["msg"] == CHILD_CID_MSG
+    assert service.calls == [by_email()] + FIND
+
+
+@pytest.mark.parametrize(
+    "ccid, msg",
+    [
+        ({"status_code": 403, "body": {"errors": [{"code": 403, "message": "access denied, authorization failed"}],
+                                       "resources": []}},
+         "access denied, authorization failed"),
+        ({"status_code": 200, "body": {"errors": [], "resources": []}},
+         "The API returned no CID for the API credentials"),
+    ],
+)
+def test_ccid_read_failure_fails_before_any_grant_call(api, run_module, ccid, msg):
+    """Without the Sensor download scope the CCID read gives 403; these responses are built, not recorded."""
+    service = api(get_sensor_installer_ccid=[dict(ccid, method=CCID)])
+
+    result = run_module(module, {"user_uuid": UUID, "role_ids": [READ_ONLY]})
+
+    assert result["failed"] is True
+    assert result["changed"] is False
+    assert result["msg"] == msg
     assert service.calls == FIND
 
 
@@ -473,7 +550,7 @@ def test_diff_of_a_real_run(api, run_module):
         "before": {"role_ids": [READ_ONLY, HELP_DESK]},
         "after": {"role_ids": [HELP_DESK]},
     }
-    assert [m for m, dummy in service.calls] == [GET, GRANTS, ACTION, GRANTS]
+    assert [m for m, dummy in service.calls] == [GET, CCID, GRANTS, ACTION, GRANTS]
 
 
 def test_no_diff_without_diff_mode(api, run_module):
