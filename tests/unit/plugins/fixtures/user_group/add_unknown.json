@@ -1,0 +1,13 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 500,
+        "message": "Internal Server Error: Please provide trace-id='00000000-0000-0000-0000-000000000005' to support"
+      }
+    ],
+    "meta": {}
+  },
+  "method": "add_user_group_members",
+  "status_code": 500
+}

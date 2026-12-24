@@ -1,0 +1,21 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.006705763,
+      "writes": {
+        "resources_affected": 1
+      }
+    },
+    "resources": [
+      {
+        "cid": "00000000000000000000000000000002",
+        "description": "Unit fixture group A2",
+        "name": "ansible-unit-fixture-ug-a2",
+        "user_group_id": "00000000000000000000000000000001"
+      }
+    ]
+  },
+  "method": "update_user_groups",
+  "status_code": 200
+}

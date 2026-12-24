@@ -1,0 +1,36 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.003022927
+    },
+    "resources": [
+      {
+        "cid": "00000000000000000000000000000002",
+        "description": "Unit fixture group A",
+        "name": "ansible-unit-fixture-ug-a",
+        "user_group_id": "00000000000000000000000000000001"
+      },
+      {
+        "cid": "00000000000000000000000000000002",
+        "description": "",
+        "name": "ansible-unit-fixture-ug-b",
+        "user_group_id": "00000000000000000000000000000003"
+      },
+      {
+        "cid": "00000000000000000000000000000002",
+        "description": "",
+        "name": "tenant-group-1",
+        "user_group_id": "00000000000000000000000000000004"
+      },
+      {
+        "cid": "00000000000000000000000000000002",
+        "description": "",
+        "name": "tenant-group-2",
+        "user_group_id": "00000000000000000000000000000005"
+      }
+    ]
+  },
+  "method": "get_user_groups_by_id",
+  "status_code": 200
+}

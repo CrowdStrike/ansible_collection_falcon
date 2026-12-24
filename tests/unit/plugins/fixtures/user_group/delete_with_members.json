@@ -1,0 +1,19 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "Rejected as user group with user_group_id=00000000000000000000000000000001 has users associated to it"
+      }
+    ],
+    "meta": {
+      "query_time": 0.001399208,
+      "writes": {
+        "resources_affected": 0
+      }
+    },
+    "resources": []
+  },
+  "method": "delete_user_groups",
+  "status_code": 207
+}

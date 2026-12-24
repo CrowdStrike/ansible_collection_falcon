@@ -1,0 +1,19 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "Rejected as asnother User Group with name=ansible-unit-fixture-ug-a2 already exists"
+      }
+    ],
+    "meta": {
+      "query_time": 0.001608074,
+      "writes": {
+        "resources_affected": 0
+      }
+    },
+    "resources": null
+  },
+  "method": "update_user_groups",
+  "status_code": 207
+}
