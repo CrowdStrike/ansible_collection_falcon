@@ -1,0 +1,590 @@
+---
+# Integration tests for the user_group and user_group_info modules
+#
+# Requirements:
+#   FALCON_CLIENT_ID            - API client ID of a Flight Control parent CID
+#   FALCON_CLIENT_SECRET        - API client secret
+#   FALCON_CLOUD                - Falcon cloud region (optional, defaults to us-1)
+#   FALCON_TEST_FLIGHT_CONTROL  - set to 1 to run these tests
+#   FALCON_TEST_USER_EMAIL      - an address on the email domain allowlist of the CID
+#                                 whose mailbox accepts +tag addresses; the test users
+#                                 get it with a +tag
+#   FALCON_MEMBER_CID           - must not be set (it scopes the token to a child)
+#
+# API scopes: Flight Control [READ, WRITE], User Management [READ, WRITE]
+#
+# The test makes two users with the emails
+# <name>+ansible-int-ug-<timestamp>-a@<domain> and -b@<domain>, built from
+# FALCON_TEST_USER_EMAIL, and makes, changes and deletes user groups named
+# ansible-int-ug-<timestamp>-<suffix> with these users as members. Falcon
+# emails each new user a link to set a password. The tasks that return a user,
+# an email or the groups of the whole tenant use no_log, and the asserts use
+# quiet, so the output does not show them.
+#
+# Cleanup: the API has no wildcard name search (the name search is exact and
+# case-sensitive), so the always section lists all user groups and keeps the
+# ones whose name starts with the prefix of this run. It deletes each of them
+# with state=absent, which removes the members first. Then it deletes the users
+# that the filter "uid:*'*+ansible-int-ug-<timestamp>*'" finds (the emails that
+# contain the prefix of this run).
+
+- name: Gather minimal facts for timestamp
+  ansible.builtin.setup:
+    gather_subset:
+      - date_time
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: "SKIP | Skip the user group tests"
+  ansible.builtin.debug:
+    msg: >-
+      Set FALCON_TEST_FLIGHT_CONTROL=1 (needs a parent CID) and FALCON_TEST_USER_EMAIL=<address>
+      (an address on the email domain allowlist of the CID whose mailbox accepts +tag addresses)
+      to run the user group tests
+  when: >-
+    lookup('env', 'FALCON_TEST_FLIGHT_CONTROL') != '1'
+    or lookup('env', 'FALCON_TEST_USER_EMAIL') | length == 0
+
+- name: Run the user group lifecycle
+  when:
+    - lookup('env', 'FALCON_TEST_FLIGHT_CONTROL') == '1'
+    - lookup('env', 'FALCON_TEST_USER_EMAIL') | length > 0
+  block:
+    - name: "SETUP | Check that the token is for the parent CID"
+      ansible.builtin.assert:
+        that:
+          - lookup('env', 'FALCON_MEMBER_CID') | length == 0
+        fail_msg: >-
+          Unset FALCON_MEMBER_CID for these tests. With it the token acts for
+          that child CID.
+
+    - name: "SETUP | Set the test prefix"
+      ansible.builtin.set_fact:
+        ug_prefix: "ansible-int-ug-{{ ansible_facts.date_time.iso8601_basic_short | lower }}"
+        ug_mail_local: "{{ lookup('env', 'FALCON_TEST_USER_EMAIL') | split('@') | first }}"
+        ug_mail_domain: "{{ lookup('env', 'FALCON_TEST_USER_EMAIL') | split('@') | last }}"
+      no_log: true
+
+    - name: "SETUP | Set the test names and emails"
+      ansible.builtin.set_fact:
+        ug_email_a: "{{ (ug_mail_local ~ '+' ~ ug_prefix ~ '-a@' ~ ug_mail_domain) | lower }}"
+        ug_email_b: "{{ (ug_mail_local ~ '+' ~ ug_prefix ~ '-b@' ~ ug_mail_domain) | lower }}"
+        ug_user_filter: "uid:*'*+{{ ug_prefix }}*'"
+        ug_main_name: "{{ ug_prefix }}-main"
+        ug_renamed_name: "{{ ug_prefix }}-renamed"
+        ug_other_name: "{{ ug_prefix }}-other"
+        ug_check_name: "{{ ug_prefix }}-check"
+        # A well-formed ID that no group has, different on each run.
+        ug_missing_id: "{{ ug_prefix | md5 }}"
+      no_log: true
+
+    - name: "SETUP | Create the first test user"
+      crowdstrike.falcon.user:
+        email: "{{ ug_email_a }}"
+        first_name: Ansible
+        last_name: GroupA
+      register: ug_user_a
+      no_log: true
+
+    - name: "SETUP | Create the second test user"
+      crowdstrike.falcon.user:
+        email: "{{ ug_email_b }}"
+        first_name: Ansible
+        last_name: GroupB
+      register: ug_user_b
+      no_log: true
+
+    - name: "SETUP | Set the user UUIDs"
+      ansible.builtin.set_fact:
+        ug_uuid_a: "{{ ug_user_a.user.uuid }}"
+        ug_uuid_b: "{{ ug_user_b.user.uuid }}"
+        ug_both_sorted: "{{ [ug_user_a.user.uuid, ug_user_b.user.uuid] | sort }}"
+
+    - name: "SETUP | Verify the test users"
+      ansible.builtin.assert:
+        that:
+          - ug_user_a is changed
+          - ug_user_b is changed
+          - ug_uuid_a | length > 0
+          - ug_uuid_b | length > 0
+          - ug_uuid_a != ug_uuid_b
+        fail_msg: "The test users were not created"
+        quiet: true
+
+    - name: "SETUP | Search for the test users with the cleanup filter"
+      crowdstrike.falcon.user_info:
+        filter: "{{ ug_user_filter }}"
+      register: ug_user_prefix_info
+      no_log: true
+
+    - name: "SETUP | Verify that the cleanup filter finds both test users"
+      ansible.builtin.assert:
+        that:
+          - ug_user_prefix_info.users | map(attribute='uuid') | sort == ug_both_sorted
+        fail_msg: "The cleanup filter did not find the test users of this run"
+        quiet: true
+
+    # =====================================================================
+    # Phase 1: create
+    # =====================================================================
+
+    - name: "CREATE | Create a group with a description and one member (diff mode)"
+      crowdstrike.falcon.user_group:
+        name: "{{ ug_main_name }}"
+        description: First description
+        user_uuids:
+          - "{{ ug_uuid_a }}"
+      diff: true
+      register: ug_create
+
+    - name: "CREATE | Verify the created group and the diff"
+      ansible.builtin.assert:
+        that:
+          - ug_create is changed
+          - ug_create.user_group.user_group_id is match('^[0-9a-f]{32}$')
+          - ug_create.user_group.cid | length == 32
+          - ug_create.user_group.name == ug_main_name
+          - ug_create.user_group.description == 'First description'
+          - ug_create.user_group.user_uuids == [ug_uuid_a]
+          - ug_create.diff.before == {}
+          - ug_create.diff.after.name == ug_main_name
+          - ug_create.diff.after.description == 'First description'
+          - ug_create.diff.after.user_uuids == [ug_uuid_a]
+        fail_msg: "The create returned unexpected data"
+        quiet: true
+
+    - name: "CREATE | List all groups to check the cleanup search"
+      crowdstrike.falcon.user_group_info:
+      register: ug_all_after_create
+      no_log: true
+
+    - name: "CREATE | Verify that the cleanup search finds the new group"
+      ansible.builtin.assert:
+        that:
+          - >-
+            ug_all_after_create.user_groups | selectattr('name', 'match', ug_prefix)
+            | map(attribute='user_group_id') | list == [ug_create.user_group.user_group_id]
+        fail_msg: "The cleanup search did not find the group of this run"
+        quiet: true
+
+    - name: "CREATE | Create the same group again"
+      crowdstrike.falcon.user_group:
+        name: "{{ ug_main_name }}"
+        description: First description
+        user_uuids:
+          - "{{ ug_uuid_a }}"
+      register: ug_create_again
+
+    - name: "CREATE | Verify idempotence"
+      ansible.builtin.assert:
+        that:
+          - ug_create_again is not changed
+          - ug_create_again.user_group.user_group_id == ug_create.user_group.user_group_id
+          - ug_create_again.user_group.user_uuids == [ug_uuid_a]
+        fail_msg: "The second create was not idempotent"
+        quiet: true
+
+    - name: "CREATE | Create a second group (check mode)"
+      crowdstrike.falcon.user_group:
+        name: "{{ ug_check_name }}"
+        description: Check mode group
+        user_uuids:
+          - "{{ ug_uuid_b }}"
+      check_mode: true
+      diff: true
+      register: ug_create_check
+
+    - name: "CREATE | Search for the second group after check mode"
+      crowdstrike.falcon.user_group_info:
+        name: "{{ ug_check_name }}"
+      register: ug_create_check_info
+
+    - name: "CREATE | Verify that check mode predicted a change and made no group"
+      ansible.builtin.assert:
+        that:
+          - ug_create_check is changed
+          - ug_create_check.user_group.user_group_id is none
+          - ug_create_check.user_group.name == ug_check_name
+          - ug_create_check.user_group.user_uuids == [ug_uuid_b]
+          - ug_create_check.diff.before == {}
+          - ug_create_check.diff.after.name == ug_check_name
+          - ug_create_check_info.user_groups | length == 0
+        fail_msg: "Check mode did not predict the create, or it made a group"
+        quiet: true
+
+    # =====================================================================
+    # Phase 2: update
+    # =====================================================================
+
+    - name: "UPDATE | Change the description (diff mode)"
+      crowdstrike.falcon.user_group:
+        name: "{{ ug_main_name }}"
+        description: Second description
+      diff: true
+      register: ug_update_desc
+
+    - name: "UPDATE | Read the group after the description change"
+      crowdstrike.falcon.user_group_info:
+        user_group_ids:
+          - "{{ ug_create.user_group.user_group_id }}"
+      register: ug_update_desc_info
+
+    - name: "UPDATE | Verify the description change and the diff"
+      ansible.builtin.assert:
+        that:
+          - ug_update_desc is changed
+          - ug_update_desc.user_group.description == 'Second description'
+          - ug_update_desc.diff.before.description == 'First description'
+          - ug_update_desc.diff.after.description == 'Second description'
+          - ug_update_desc.diff.after.user_uuids == [ug_uuid_a]
+          - ug_update_desc_info.user_groups | length == 1
+          - ug_update_desc_info.user_groups[0].description == 'Second description'
+          - ug_update_desc_info.user_groups[0].user_uuids == [ug_uuid_a]
+        fail_msg: "The description change returned unexpected data"
+        quiet: true
+
+    - name: "UPDATE | Add a member"
+      crowdstrike.falcon.user_group:
+        name: "{{ ug_main_name }}"
+        user_uuids:
+          - "{{ ug_uuid_b }}"
+      register: ug_add_member
+
+    - name: "UPDATE | Read the group after the member add"
+      crowdstrike.falcon.user_group_info:
+        user_group_ids:
+          - "{{ ug_create.user_group.user_group_id }}"
+      register: ug_add_member_info
+
+    - name: "UPDATE | Verify the member add"
+      ansible.builtin.assert:
+        that:
+          - ug_add_member is changed
+          - ug_add_member.user_group.user_uuids == ug_both_sorted
+          - ug_add_member_info.user_groups[0].user_uuids == ug_both_sorted
+          - ug_add_member_info.user_groups[0].description == 'Second description'
+        fail_msg: "The member add returned unexpected data"
+        quiet: true
+
+    - name: "UPDATE | Purge the members to the second user"
+      crowdstrike.falcon.user_group:
+        name: "{{ ug_main_name }}"
+        user_uuids:
+          - "{{ ug_uuid_b }}"
+        purge_user_uuids: true
+      diff: true
+      register: ug_purge
+
+    - name: "UPDATE | Read the group after the purge"
+      crowdstrike.falcon.user_group_info:
+        user_group_ids:
+          - "{{ ug_create.user_group.user_group_id }}"
+      register: ug_purge_info
+
+    - name: "UPDATE | Verify the purge"
+      ansible.builtin.assert:
+        that:
+          - ug_purge is changed
+          - ug_purge.diff.before.user_uuids == ug_both_sorted
+          - ug_purge.diff.after.user_uuids == [ug_uuid_b]
+          - ug_purge.user_group.user_uuids == [ug_uuid_b]
+          - ug_purge_info.user_groups[0].user_uuids == [ug_uuid_b]
+        fail_msg: "The purge returned unexpected data"
+        quiet: true
+
+    - name: "UPDATE | Set the same member with the UUID in upper case"
+      crowdstrike.falcon.user_group:
+        name: "{{ ug_main_name }}"
+        user_uuids:
+          - "{{ ug_uuid_b | upper }}"
+        purge_user_uuids: true
+      register: ug_upper
+
+    - name: "UPDATE | Read the group after the upper-case task"
+      crowdstrike.falcon.user_group_info:
+        user_group_ids:
+          - "{{ ug_create.user_group.user_group_id }}"
+      register: ug_upper_info
+
+    - name: "UPDATE | Verify that the upper-case UUID changes nothing"
+      ansible.builtin.assert:
+        that:
+          - ug_upper is not changed
+          - ug_upper_info.user_groups[0].user_uuids == [ug_uuid_b]
+        fail_msg: "The upper-case UUID caused a change or a second member"
+        quiet: true
+
+    - name: "UPDATE | Rename the group by ID, without a description"
+      crowdstrike.falcon.user_group:
+        user_group_id: "{{ ug_create.user_group.user_group_id }}"
+        name: "{{ ug_renamed_name }}"
+      diff: true
+      register: ug_rename
+
+    - name: "UPDATE | Read the group by ID after the rename"
+      crowdstrike.falcon.user_group_info:
+        user_group_ids:
+          - "{{ ug_create.user_group.user_group_id }}"
+      register: ug_rename_info
+
+    - name: "UPDATE | Search for the old name after the rename"
+      crowdstrike.falcon.user_group_info:
+        name: "{{ ug_main_name }}"
+      register: ug_rename_old_info
+
+    - name: "UPDATE | Verify the rename and that the description is kept"
+      ansible.builtin.assert:
+        that:
+          - ug_rename is changed
+          - ug_rename.diff.before.name == ug_main_name
+          - ug_rename.diff.after.name == ug_renamed_name
+          - ug_rename.user_group.name == ug_renamed_name
+          - ug_rename.user_group.description == 'Second description'
+          - ug_rename_info.user_groups[0].name == ug_renamed_name
+          - ug_rename_info.user_groups[0].description == 'Second description'
+          - ug_rename_info.user_groups[0].user_uuids == [ug_uuid_b]
+          - ug_rename_old_info.user_groups | length == 0
+        fail_msg: "The rename returned unexpected data, or it changed the description"
+        quiet: true
+
+    - name: "UPDATE | Create another group with no members"
+      crowdstrike.falcon.user_group:
+        name: "{{ ug_other_name }}"
+      register: ug_other
+
+    - name: "UPDATE | Rename the first group to the name of the other group"
+      crowdstrike.falcon.user_group:
+        user_group_id: "{{ ug_create.user_group.user_group_id }}"
+        name: "{{ ug_other_name }}"
+      register: ug_dup_rename
+      # failed_when and not ignore_errors: 2.22 prints the msg of an ignored failure
+      failed_when: false
+
+    - name: "UPDATE | Read the first group after the failed rename"
+      crowdstrike.falcon.user_group_info:
+        user_group_ids:
+          - "{{ ug_create.user_group.user_group_id }}"
+      register: ug_dup_rename_info
+
+    - name: "UPDATE | Verify that the duplicate name fails with no change"
+      ansible.builtin.assert:
+        that:
+          - ug_other is changed
+          - ug_other.user_group.description == ''
+          - ug_other.user_group.user_uuids == []
+          - ug_dup_rename.msg is defined
+          - ug_dup_rename is not changed
+          - "'already exists' in ug_dup_rename.msg"
+          - ug_dup_rename_info.user_groups[0].name == ug_renamed_name
+        fail_msg: "The rename to a duplicate name did not fail as expected, or it changed the group"
+        quiet: true
+
+    # =====================================================================
+    # Phase 3: user_group_info
+    # =====================================================================
+
+    - name: "INFO | Get the groups by ID, one in upper case"
+      crowdstrike.falcon.user_group_info:
+        user_group_ids:
+          - "{{ ug_other.user_group.user_group_id }}"
+          - "{{ ug_create.user_group.user_group_id | upper }}"
+      register: ug_info_ids
+
+    - name: "INFO | Get the group by its exact name"
+      crowdstrike.falcon.user_group_info:
+        name: "{{ ug_renamed_name }}"
+      register: ug_info_name
+
+    - name: "INFO | Search for the name in another case"
+      crowdstrike.falcon.user_group_info:
+        name: "{{ ug_renamed_name | upper }}"
+      register: ug_info_name_case
+
+    - name: "INFO | Verify the searches by ID and by name"
+      ansible.builtin.assert:
+        that:
+          - >-
+            ug_info_ids.user_groups | map(attribute='user_group_id') | list
+            == [ug_other.user_group.user_group_id, ug_create.user_group.user_group_id]
+          - ug_info_ids.user_groups[1].name == ug_renamed_name
+          - ug_info_ids.user_groups[1].cid == ug_create.user_group.cid
+          - ug_info_name.user_groups | length == 1
+          - ug_info_name.user_groups[0].user_group_id == ug_create.user_group.user_group_id
+          - ug_info_name.user_groups[0].description == 'Second description'
+          - ug_info_name.user_groups[0].user_uuids == [ug_uuid_b]
+          # The name search is exact and case-sensitive.
+          - ug_info_name_case.user_groups | length == 0
+        fail_msg: "The search by ID or by name returned unexpected data"
+        quiet: true
+
+    - name: "INFO | List all groups sorted by name"
+      crowdstrike.falcon.user_group_info:
+        sort: "{{ item }}"
+      loop:
+        - name.asc
+        - name.desc
+      loop_control:
+        label: "{{ item }}"
+      register: ug_info_sort
+      no_log: true
+
+    - name: "INFO | Verify the sort order of the groups of this run"
+      ansible.builtin.assert:
+        that:
+          - >-
+            ug_info_sort.results[0].user_groups | selectattr('name', 'match', ug_prefix)
+            | map(attribute='name') | list == [ug_other_name, ug_renamed_name]
+          - >-
+            ug_info_sort.results[1].user_groups | selectattr('name', 'match', ug_prefix)
+            | map(attribute='name') | list == [ug_renamed_name, ug_other_name]
+        fail_msg: "The sort did not return the groups of this run in the expected order"
+        quiet: true
+
+    - name: "INFO | Get a group ID that does not exist"
+      crowdstrike.falcon.user_group_info:
+        user_group_ids:
+          - "{{ ug_missing_id }}"
+      register: ug_info_missing
+      failed_when: false
+
+    - name: "INFO | Verify that the missing ID fails"
+      ansible.builtin.assert:
+        that:
+          - ug_info_missing.msg is defined
+          - ug_info_missing is not changed
+          - "'Invalid User Group ID' in ug_info_missing.msg"
+          - ug_info_missing.user_groups == []
+        fail_msg: "The missing ID did not fail as expected"
+        quiet: true
+
+    # =====================================================================
+    # Phase 4: delete
+    # =====================================================================
+
+    - name: "DELETE | Delete the group with a member (check mode)"
+      crowdstrike.falcon.user_group:
+        user_group_id: "{{ ug_create.user_group.user_group_id }}"
+        state: absent
+      check_mode: true
+      register: ug_delete_check
+
+    - name: "DELETE | Read the group after check mode"
+      crowdstrike.falcon.user_group_info:
+        user_group_ids:
+          - "{{ ug_create.user_group.user_group_id }}"
+      register: ug_delete_check_info
+
+    - name: "DELETE | Verify that check mode predicted a change and kept the group"
+      ansible.builtin.assert:
+        that:
+          - ug_delete_check is changed
+          - ug_delete_check_info.user_groups | length == 1
+          - ug_delete_check_info.user_groups[0].user_uuids == [ug_uuid_b]
+        fail_msg: "Check mode did not predict the delete, or it changed the group"
+        quiet: true
+
+    - name: "DELETE | Delete the group with a member (diff mode)"
+      crowdstrike.falcon.user_group:
+        name: "{{ ug_renamed_name }}"
+        state: absent
+      diff: true
+      register: ug_delete
+
+    - name: "DELETE | Search for the group after the delete"
+      crowdstrike.falcon.user_group_info:
+        name: "{{ ug_renamed_name }}"
+      register: ug_delete_info
+
+    - name: "DELETE | Delete the group again"
+      crowdstrike.falcon.user_group:
+        name: "{{ ug_renamed_name }}"
+        state: absent
+      register: ug_delete_again
+
+    - name: "DELETE | Delete the other group"
+      crowdstrike.falcon.user_group:
+        user_group_id: "{{ ug_other.user_group.user_group_id }}"
+        state: absent
+      register: ug_delete_other
+
+    - name: "DELETE | Verify the delete, the diff and idempotence"
+      ansible.builtin.assert:
+        that:
+          - ug_delete is changed
+          - ug_delete.user_group.user_group_id == ug_create.user_group.user_group_id
+          - ug_delete.diff.before.name == ug_renamed_name
+          - ug_delete.diff.before.user_uuids == [ug_uuid_b]
+          - ug_delete.diff.after == {}
+          - ug_delete_info.user_groups | length == 0
+          - ug_delete_again is not changed
+          - ug_delete_again.user_group == {}
+          - ug_delete_other is changed
+        fail_msg: "The delete returned unexpected data"
+        quiet: true
+
+  always:
+    - name: "CLEANUP | List all groups"
+      crowdstrike.falcon.user_group_info:
+      register: ug_cleanup_info
+      failed_when: false
+      when: ug_prefix is defined
+      no_log: true
+
+    - name: "CLEANUP | Delete the groups of this run and their members"
+      crowdstrike.falcon.user_group:
+        user_group_id: "{{ item.user_group_id }}"
+        state: absent
+      loop: "{{ ug_cleanup_info.user_groups | default([]) | selectattr('name', 'match', ug_prefix) | list }}"
+      loop_control:
+        label: "{{ ansible_loop.index }}"
+        extended: true
+      failed_when: false
+      when: ug_prefix is defined
+      no_log: true
+
+    - name: "CLEANUP | Search for the users of this run"
+      crowdstrike.falcon.user_info:
+        filter: "{{ ug_user_filter }}"
+      register: ug_cleanup_users
+      failed_when: false
+      when: ug_user_filter is defined
+      no_log: true
+
+    - name: "CLEANUP | Delete the users of this run"
+      crowdstrike.falcon.user:
+        email: "{{ item.uid }}"
+        state: absent
+      loop: "{{ ug_cleanup_users.users | default([]) }}"
+      loop_control:
+        label: "{{ ansible_loop.index }}"
+        extended: true
+      failed_when: false
+      when: ug_user_filter is defined
+      no_log: true
+
+    - name: "CLEANUP | List all groups again"
+      crowdstrike.falcon.user_group_info:
+      register: ug_cleanup_groups_left
+      when: ug_prefix is defined
+      no_log: true
+
+    - name: "CLEANUP | Search again for the users of this run"
+      crowdstrike.falcon.user_info:
+        filter: "{{ ug_user_filter }}"
+      register: ug_cleanup_users_left
+      when: ug_user_filter is defined
+      no_log: true
+
+    - name: "CLEANUP | Verify that no group and no user of this run is left"
+      ansible.builtin.assert:
+        that:
+          - ug_cleanup_groups_left.user_groups | selectattr('name', 'match', ug_prefix) | list | length == 0
+          - ug_cleanup_users_left.users | length == 0
+        fail_msg: "Groups or users of this run are left"
+        quiet: true
+      when: ug_user_filter is defined
