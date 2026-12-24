@@ -260,6 +260,8 @@ def test_check_mode_update_predicts_token(api, fixture, run_module):
 
     planned = without_value(token_of(fixture, "read_all", TENANT_ID))
     planned.update({"expires_timestamp": "2027-01-01T00:00:00Z", "status": "revoked"})
+    # Check mode cannot know the revoke time that the API sets.
+    del planned["revoked_timestamp"]
     assert result["changed"] is True
     assert result["install_token"] == planned
     assert result["diff"] == {
@@ -610,6 +612,44 @@ def test_update_unrevoke(api, fixture, run_module):
     assert service.calls == [read(TOKEN_ID), update_call(TOKEN_ID, {"revoked": False})]
 
 
+def test_check_mode_unrevoke_matches_real_update(api, fixture, run_module):
+    service = api(tokens_read=["crud_read_revoked"])
+
+    result = run_module(install_token, {"token_id": TOKEN_ID, "revoked": False}, check_mode=True)
+
+    # The API clears revoked_timestamp, so check mode returns null as the real run does.
+    assert result["changed"] is True
+    assert result["install_token"] == without_value(created(fixture, "crud_update_unrevoke"))
+    assert result["install_token"]["revoked_timestamp"] is None
+    assert service.calls == [read(TOKEN_ID)]
+
+
+def test_check_mode_revoke_leaves_out_revoke_time(api, fixture, run_module):
+    service = api(tokens_read=["crud_read_never"])
+
+    result = run_module(install_token, {"token_id": NEVER_ID, "revoked": True}, check_mode=True)
+
+    # The API sets a revoke time (crud_update_revoke) that check mode cannot know.
+    planned = without_value(created(fixture, "crud_read_never"))
+    planned["status"] = "revoked"
+    del planned["revoked_timestamp"]
+    assert result["changed"] is True
+    assert result["install_token"] == planned
+    assert service.calls == [read(NEVER_ID)]
+
+
+def test_check_mode_keeps_revoke_time_when_revoke_unchanged(api, fixture, run_module):
+    service = api(tokens_read=["crud_read_revoked"])
+
+    result = run_module(install_token, {"token_id": TOKEN_ID, "name": NAME}, check_mode=True)
+
+    planned = without_value(created(fixture, "crud_read_revoked"))
+    planned["label"] = NAME
+    assert result["changed"] is True
+    assert result["install_token"] == planned
+    assert service.calls == [read(TOKEN_ID)]
+
+
 def test_update_several_fields_in_one_call(api, fixture, run_module):
     service = api(tokens_read=["crud_read"], tokens_update=["crud_update_revoke"])
 
@@ -777,6 +817,17 @@ def test_delete_found_token(api, fixture, run_module):
     assert result["install_token"] == {}
     assert result["diff"] == {"before": view(created(fixture, "crud_read")), "after": {}}
     assert service.calls == [query(NAME), read(TOKEN_ID), (DELETE, {"ids": [TOKEN_ID]})]
+
+
+@pytest.mark.parametrize("value", ["2027-01-01", "tomorrow"])
+def test_delete_ignores_expires_timestamp(api, run_module, value):
+    service = api(tokens_read=["crud_read"], tokens_delete=["crud_delete"])
+
+    result = run_module(install_token, {"token_id": TOKEN_ID, "state": "absent", "expires_timestamp": value})
+
+    assert result["changed"] is True
+    assert "failed" not in result
+    assert service.calls == [read(TOKEN_ID), (DELETE, {"ids": [TOKEN_ID]})]
 
 
 def test_delete_already_deleted_is_unchanged(api, run_module):

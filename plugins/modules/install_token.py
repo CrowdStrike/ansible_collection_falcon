@@ -185,9 +185,11 @@ install_token:
       returned: success
       sample: "2027-01-01T00:00:00Z"
     revoked_timestamp:
-      description: The time when the installation token was revoked, or null.
+      description:
+        - The time when the installation token was revoked, or null.
+        - In check mode, null when the module makes a revoked installation token valid again.
       type: str
-      returned: success
+      returned: success, but not in check mode when the module creates or revokes the installation token
       sample: null
     last_used_timestamp:
       description: The time when the installation token was last used, or null.
@@ -308,7 +310,8 @@ def validate(module):
 
     if params["expires_timestamp"] is not None:
         params["expires_timestamp"] = params["expires_timestamp"].strip()
-    if params["expires_timestamp"]:
+    # state=absent ignores the time, so a bad value must not block the delete.
+    if params["expires_timestamp"] and params["state"] != "absent":
         valid = RFC3339_RE.fullmatch(params["expires_timestamp"]) is not None
         if valid:
             try:
@@ -373,6 +376,12 @@ def planned_token(current, changes):
     for key in ("label", "expires_timestamp"):
         if key in changes:
             planned[key] = changes[key]
+    if changes.get("revoked") is False:
+        # The API clears the revoke time when it makes the token valid again.
+        planned["revoked_timestamp"] = None
+    elif changes.get("revoked"):
+        # The API sets the revoke time, and check mode cannot know it.
+        planned.pop("revoked_timestamp", None)
     revoked = changes["revoked"] if "revoked" in changes else is_revoked(current)
     if revoked:
         planned["status"] = "revoked"
