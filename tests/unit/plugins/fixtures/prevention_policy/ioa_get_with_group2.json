@@ -2,13 +2,13 @@
   "body": {
     "errors": [],
     "meta": {
-      "query_time": 0.013591024
+      "query_time": 0.006547655
     },
     "resources": [
       {
         "cid": "00000000000000000000000000000002",
         "created_by": "api-client-id:fixture-client-3",
-        "created_timestamp": "2026-12-23T23:29:41.075769851Z",
+        "created_timestamp": "2026-12-24T18:17:09.24671195Z",
         "description": "Updated fixture policy",
         "enabled": false,
         "groups": [],
@@ -18,14 +18,14 @@
             "comment": "Fixture rule group",
             "committed_timestamp": "0001-01-01T00:00:00Z",
             "created_by": "00000000000000000000000000000003",
-            "created_timestamp": "2026-12-23T23:29:47.400764Z",
+            "created_timestamp": "2026-12-24T18:17:17.93221Z",
             "customer_id": "00000000000000000000000000000002",
             "deleted": false,
             "description": "Fixture group",
             "enabled": false,
             "id": "00000000000000000000000000000014",
             "modified_by": "00000000000000000000000000000003",
-            "modified_timestamp": "2026-12-23T23:29:47.400764Z",
+            "modified_timestamp": "2026-12-24T18:17:17.93221Z",
             "name": "ansible-unit-fixture-ppioa-lin2",
             "platform": "linux",
             "rule_ids": [],
@@ -33,7 +33,7 @@
           }
         ],
         "modified_by": "api-client-id:fixture-client-3",
-        "modified_timestamp": "2026-12-23T23:29:43.269813642Z",
+        "modified_timestamp": "2026-12-24T18:17:11.416766218Z",
         "name": "ansible-unit-fixture-settings",
         "platform_name": "Linux",
         "prevention_settings": [

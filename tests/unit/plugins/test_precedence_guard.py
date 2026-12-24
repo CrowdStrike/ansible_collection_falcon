@@ -96,3 +96,46 @@ def test_find_test_policies_only_own_new_case_sensitive_matches(guard):
     found = guard.find_test_policies(policies, {"2"}, PREFIX, CID)
 
     assert [p["id"] for p in found] == ["1", "6"]
+
+
+def default_policy(policy_id, settings, cid=CID, name="platform_default"):
+    """A default prevention policy with {setting ID: stored value} as its one settings category."""
+    return {
+        "id": policy_id,
+        "name": name,
+        "cid": cid,
+        "prevention_settings": [
+            {"name": "Category", "settings": [{"id": k, "type": "toggle", "value": v} for k, v in settings.items()]}
+        ],
+    }
+
+
+def test_default_settings_keeps_own_defaults_and_sent_keys(guard):
+    policies = [
+        default_policy("1", {"A": {"enabled": True, "configured": True}, "S": {"detection": "MODERATE", "prevention": "CAUTIOUS"}}),
+        default_policy("2", {"A": {"enabled": True}}, cid=OTHER_CID),
+        default_policy("3", {"A": {"enabled": True}}, name=PREFIX + "x"),
+    ]
+
+    assert guard.default_settings(policies, CID) == {
+        "1": {"A": {"enabled": True}, "S": {"detection": "MODERATE", "prevention": "CAUTIOUS"}},
+    }
+
+
+def test_settings_diff_sends_back_only_changed_settings(guard, capsys):
+    expected = {"1": {"A": {"enabled": True}, "B": {"enabled": False}}, "gone": {"A": {"enabled": True}}}
+    state = {
+        "prevention:Mac": (None, [default_policy("1", {"A": {"enabled": False}, "B": {"enabled": False}})]),
+        # Only prevention policies have prevention settings.
+        "sensor_update:Mac": (None, [default_policy("1", {"A": {"enabled": True}})]),
+    }
+
+    assert guard.settings_diff(expected, state, CID) == {"1": [{"id": "A", "value": {"enabled": True}}]}
+    assert "default prevention policy gone no longer exists" in capsys.readouterr().out
+
+
+def test_settings_diff_same_settings_is_empty(guard):
+    expected = {"1": {"A": {"enabled": True}}}
+    state = {"prevention:Mac": (None, [default_policy("1", {"A": {"enabled": True, "configured": True}})])}
+
+    assert guard.settings_diff(expected, state, CID) == {}

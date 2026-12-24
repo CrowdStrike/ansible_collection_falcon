@@ -7,20 +7,20 @@
         "offset": 1,
         "total": 1
       },
-      "query_time": 0.017659157
+      "query_time": 0.012481194
     },
     "resources": [
       {
         "cid": "00000000000000000000000000000002",
         "created_by": "api-client-id:fixture-client-3",
-        "created_timestamp": "2026-11-13T15:49:23.556999571Z",
+        "created_timestamp": "2026-12-24T18:16:41.986371572Z",
         "description": "Fixture policy",
         "enabled": false,
         "groups": [],
         "id": "00000000000000000000000000000004",
         "ioa_rule_groups": [],
         "modified_by": "api-client-id:fixture-client-3",
-        "modified_timestamp": "2026-11-13T15:49:23.556999571Z",
+        "modified_timestamp": "2026-12-24T18:16:41.986371572Z",
         "name": "ansible-unit-fixture-shared",
         "platform_name": "Windows",
         "prevention_settings": [
@@ -183,9 +183,9 @@
                 }
               },
               {
-                "description": "Provides visibility into WSL2 distributions by enabling a Falcon sensor plugin.",
+                "description": "Provides visibility into WSL distributions.",
                 "id": "WSL2Visibility",
-                "name": "WSL2 Visibility",
+                "name": "WSL Visibility",
                 "type": "toggle",
                 "value": {
                   "configured": false,

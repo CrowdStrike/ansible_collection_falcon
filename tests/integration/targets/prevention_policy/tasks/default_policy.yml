@@ -1,33 +1,53 @@
 ---
 # Opt-in (FALCON_TEST_DEFAULT_POLICY=1): changes one setting
 # (notify_end_users) of the Mac platform_default prevention policy and sets
-# it back in always. Run it only inside the snapshot and restore steps.
+# it back in always. The always block is the only restore here, so run it
+# only between the precedence_guard.py snapshot and restore steps
+# (tests/README.md): the snapshot saves the settings of the default policies,
+# and restore and verify do not use the collection.
 # It does not touch any other setting, the description, the IOA rule groups
 # or the host groups of the default policy.
 
 - name: "DEFAULT | Change one setting of the Mac default policy"
   block:
-    - name: "DEFAULT | Read the Mac default policy"
+    - name: "DEFAULT | Read the CID of the credentials"
+      crowdstrike.falcon.cid_info:
+      register: pp_def_cid
+
+    - name: "DEFAULT | Search for the Mac default policies"
       crowdstrike.falcon.prevention_policy_info:
         filter: "name:~'platform_default'+platform_name:'Mac'"
-      register: pp_def_read
+      register: pp_def_search
 
-    - name: "DEFAULT | Save the default policy and its notify_end_users value"
-      vars:
-        pp_def_matches: "{{ pp_def_read.prevention_policies | selectattr('name', 'equalto', 'platform_default') | list }}"
+    - name: "DEFAULT | Keep the default policy of the CID"
+      # In Flight Control the search also returns the default policies of other CIDs.
       ansible.builtin.set_fact:
-        pp_def_policy: "{{ pp_def_matches[0] }}"
-        pp_def_count: "{{ pp_def_matches | length }}"
-        pp_def_saved: >-
-          {{ (pp_def_matches[0].prevention_settings | map(attribute='settings') | flatten
-          | items2dict(key_name='id', value_name='value')).EndUserNotifications.enabled }}
+        pp_def_matches: >-
+          {{ pp_def_search.prevention_policies | selectattr('name', 'equalto', 'platform_default')
+          | selectattr('cid', 'match', '(?i)^' ~ (pp_def_cid.cid.split('-') | first) ~ '$') | list }}
 
-    - name: "DEFAULT | Verify that one default policy was found"
+    - name: "DEFAULT | Verify that one default policy of the CID was found"
       ansible.builtin.assert:
         that:
-          - pp_def_count | int == 1
-          - pp_def_saved | bool in [true, false]
-        fail_msg: "The Mac default policy or its EndUserNotifications setting was not found"
+          - pp_def_matches | length == 1
+        fail_msg: "The Mac default policy of the CID was not found, or more than one was found"
+
+    - name: "DEFAULT | Read the default policy"
+      ansible.builtin.include_tasks: read_policy.yml
+      vars:
+        pp_read_id: "{{ pp_def_matches[0].id }}"
+
+    - name: "DEFAULT | Verify that the default policy has the EndUserNotifications setting"
+      ansible.builtin.assert:
+        that:
+          - pp_values.EndUserNotifications.enabled | default('') | string | lower in ['true', 'false']
+        fail_msg: "The Mac default policy has no EndUserNotifications setting"
+
+    # Only after the checks above: the restore in always writes this value back.
+    - name: "DEFAULT | Save the default policy and its notify_end_users value"
+      ansible.builtin.set_fact:
+        pp_def_policy: "{{ pp_read }}"
+        pp_def_saved: "{{ pp_values.EndUserNotifications.enabled | bool }}"
 
     - name: "DEFAULT | Save the value to set"
       ansible.builtin.set_fact:
@@ -50,23 +70,23 @@
       register: pp_def_set_again
 
     - name: "DEFAULT | Read the default policy after the change"
-      crowdstrike.falcon.prevention_policy_info:
-        policy_ids:
-          - "{{ pp_def_policy.id }}"
-      register: pp_def_set_info
+      ansible.builtin.include_tasks: read_policy.yml
+      vars:
+        pp_read_id: "{{ pp_def_policy.id }}"
 
     - name: "DEFAULT | Verify the change and the second run"
-      vars:
-        pp_values: >-
-          {{ pp_def_set_info.prevention_policies[0].prevention_settings | map(attribute='settings') | flatten
-          | items2dict(key_name='id', value_name='value') }}
       ansible.builtin.assert:
         that:
           - pp_def_set is changed
+          - pp_def_set.prevention_policy.id == pp_def_policy.id
           - pp_def_set_again is not changed
           - pp_values.EndUserNotifications.enabled == (pp_def_wanted | bool)
-          - pp_def_set_info.prevention_policies[0].description == pp_def_policy.description
+          - pp_read.description == pp_def_policy.description
         fail_msg: "The default policy setting did not change, or the second run changed it"
+
+    - name: "DEFAULT | Save the time of the change"
+      ansible.builtin.set_fact:
+        pp_def_set_timestamp: "{{ pp_read.modified_timestamp }}"
 
     - name: "DEFAULT | Delete the default policy"
       crowdstrike.falcon.prevention_policy:
@@ -97,10 +117,9 @@
       ignore_errors: true
 
     - name: "DEFAULT | Read the default policy after the refusals"
-      crowdstrike.falcon.prevention_policy_info:
-        policy_ids:
-          - "{{ pp_def_policy.id }}"
-      register: pp_def_refuse_info
+      ansible.builtin.include_tasks: read_policy.yml
+      vars:
+        pp_read_id: "{{ pp_def_policy.id }}"
 
     - name: "DEFAULT | Verify that each refusal failed and changed nothing"
       ansible.builtin.assert:
@@ -114,40 +133,34 @@
           - pp_def_hg is failed
           - pp_def_hg is not changed
           - pp_def_hg.msg == 'The platform_default prevention policy cannot have host groups'
-          - pp_def_refuse_info.prevention_policies | length == 1
-          - pp_def_refuse_info.prevention_policies[0].enabled == pp_def_policy.enabled
+          - pp_read.id == pp_def_policy.id
+          - pp_read.enabled == pp_def_policy.enabled
           - >-
-            pp_def_refuse_info.prevention_policies[0].groups | default([], true) | map(attribute='id') | list
+            pp_read.groups | default([], true) | map(attribute='id') | list
             == pp_def_policy.groups | default([], true) | map(attribute='id') | list
-          - >-
-            pp_def_refuse_info.prevention_policies[0].modified_timestamp
-            == pp_def_set_info.prevention_policies[0].modified_timestamp
+          - pp_read.modified_timestamp == pp_def_set_timestamp
         fail_msg: "A refused change did not fail with the expected message, or the default policy changed"
 
   always:
+    # Only when the first set ran (also when it failed after its write). By
+    # policy_id: the saved value is that of this policy.
     - name: "DEFAULT | Set notify_end_users back to the saved value"
       crowdstrike.falcon.prevention_policy:
-        name: platform_default
-        platform_name: Mac
+        policy_id: "{{ pp_def_policy.id }}"
         prevention_settings:
           notify_end_users: "{{ pp_def_saved | bool }}"
-      when: pp_def_saved is defined
+      when: pp_def_set is defined
 
     - name: "DEFAULT | Read the default policy after the restore"
-      crowdstrike.falcon.prevention_policy_info:
-        filter: "name:~'platform_default'+platform_name:'Mac'"
-      register: pp_def_restore_info
-      when: pp_def_saved is defined
+      ansible.builtin.include_tasks: read_policy.yml
+      vars:
+        pp_read_id: "{{ pp_def_policy.id }}"
+      when: pp_def_set is defined
 
     - name: "DEFAULT | Verify that notify_end_users has the saved value"
-      vars:
-        pp_def_restored: "{{ pp_def_restore_info.prevention_policies | selectattr('name', 'equalto', 'platform_default') | list }}"
-        pp_values: >-
-          {{ pp_def_restored[0].prevention_settings | map(attribute='settings') | flatten
-          | items2dict(key_name='id', value_name='value') }}
       ansible.builtin.assert:
         that:
-          - pp_def_restored | length == 1
+          - pp_read.id == pp_def_policy.id
           - pp_values.EndUserNotifications.enabled == (pp_def_saved | bool)
         fail_msg: "notify_end_users of the Mac default policy does not have the saved value"
-      when: pp_def_saved is defined
+      when: pp_def_set is defined

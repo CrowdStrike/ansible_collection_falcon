@@ -49,24 +49,19 @@
   register: pp_set_cleanup_probe
 
 - name: "SETTINGS | Read the new policy"
-  crowdstrike.falcon.prevention_policy_info:
-    policy_ids:
-      - "{{ pp_set_id }}"
-  register: pp_set_create_info
+  ansible.builtin.include_tasks: read_policy.yml
+  vars:
+    pp_read_id: "{{ pp_set_id }}"
 
 - name: "SETTINGS | Verify the stored settings and that the cleanup filter finds the policy"
-  vars:
-    pp_values: >-
-      {{ pp_set_create_info.prevention_policies[0].prevention_settings | map(attribute='settings') | flatten
-      | items2dict(key_name='id', value_name='value') }}
   ansible.builtin.assert:
     that:
       - pp_set_create is changed
       - pp_set_id in (pp_set_cleanup_probe.prevention_policies | map(attribute='id') | list)
-      - pp_set_create_info.prevention_policies | length == 1
-      - pp_set_create_info.prevention_policies[0].platform_name == 'Linux'
-      - not pp_set_create_info.prevention_policies[0].enabled
-      - pp_set_create_info.prevention_policies[0].groups | default([], true) | length == 0
+      - pp_read.id == pp_set_id
+      - pp_read.platform_name == 'Linux'
+      - not pp_read.enabled
+      - pp_read.groups | default([], true) | length == 0
       - pp_values.SensorTamperingProtection.enabled is true
       - pp_values.CloudAntiMalware.detection == 'MODERATE'
       - pp_values.CloudAntiMalware.prevention == 'CAUTIOUS'
@@ -104,16 +99,11 @@
   register: pp_set_update_check
 
 - name: "SETTINGS | Read the policy after check mode"
-  crowdstrike.falcon.prevention_policy_info:
-    policy_ids:
-      - "{{ pp_set_id }}"
-  register: pp_set_update_check_info
+  ansible.builtin.include_tasks: read_policy.yml
+  vars:
+    pp_read_id: "{{ pp_set_id }}"
 
 - name: "SETTINGS | Verify that check mode predicted the update and changed nothing"
-  vars:
-    pp_values: >-
-      {{ pp_set_update_check_info.prevention_policies[0].prevention_settings | map(attribute='settings') | flatten
-      | items2dict(key_name='id', value_name='value') }}
   ansible.builtin.assert:
     that:
       - pp_set_update_check is changed
@@ -134,16 +124,11 @@
   register: pp_set_update
 
 - name: "SETTINGS | Read the policy after the update"
-  crowdstrike.falcon.prevention_policy_info:
-    policy_ids:
-      - "{{ pp_set_id }}"
-  register: pp_set_update_info
+  ansible.builtin.include_tasks: read_policy.yml
+  vars:
+    pp_read_id: "{{ pp_set_id }}"
 
 - name: "SETTINGS | Verify the update, the kept prevention level and the diff"
-  vars:
-    pp_values: >-
-      {{ pp_set_update_info.prevention_policies[0].prevention_settings | map(attribute='settings') | flatten
-      | items2dict(key_name='id', value_name='value') }}
   ansible.builtin.assert:
     that:
       - pp_set_update is changed
@@ -159,6 +144,10 @@
         pp_set_update.diff.after.prevention_settings.cloud_anti_malware
         == {'detection': 'AGGRESSIVE', 'prevention': 'CAUTIOUS'}
     fail_msg: "The update did not apply, did not keep the prevention level, or the diff is wrong"
+
+- name: "SETTINGS | Save the time of the update"
+  ansible.builtin.set_fact:
+    pp_set_update_timestamp: "{{ pp_read.modified_timestamp }}"
 
 - name: "SETTINGS | Run the update again"
   crowdstrike.falcon.prevention_policy:
@@ -210,16 +199,11 @@
   ignore_errors: true
 
 - name: "SETTINGS | Read the policy after the failed tasks"
-  crowdstrike.falcon.prevention_policy_info:
-    policy_ids:
-      - "{{ pp_set_id }}"
-  register: pp_set_failed_info
+  ansible.builtin.include_tasks: read_policy.yml
+  vars:
+    pp_read_id: "{{ pp_set_id }}"
 
 - name: "SETTINGS | Verify that each bad setting failed and the policy did not change"
-  vars:
-    pp_values: >-
-      {{ pp_set_failed_info.prevention_policies[0].prevention_settings | map(attribute='settings') | flatten
-      | items2dict(key_name='id', value_name='value') }}
   ansible.builtin.assert:
     that:
       - pp_set_unknown is failed
@@ -234,8 +218,7 @@
       - pp_set_bad_level is not changed
       - "pp_set_bad_level.msg == \"Prevention setting 'cloud_anti_malware' needs a dict with detection and prevention levels\""
       - >-
-        pp_set_failed_info.prevention_policies[0].modified_timestamp
-        == pp_set_update_info.prevention_policies[0].modified_timestamp
+        pp_read.modified_timestamp == pp_set_update_timestamp
       - pp_values.SensorTamperingProtection.enabled is false
       - pp_values.CloudAntiMalware.detection == 'AGGRESSIVE'
     fail_msg: "A bad setting did not fail with the expected message, or the policy changed"
@@ -253,16 +236,11 @@
   register: pp_set_example
 
 - name: "SETTINGS | Read the policy after the example"
-  crowdstrike.falcon.prevention_policy_info:
-    policy_ids:
-      - "{{ pp_set_id }}"
-  register: pp_set_example_info
+  ansible.builtin.include_tasks: read_policy.yml
+  vars:
+    pp_read_id: "{{ pp_set_id }}"
 
 - name: "SETTINGS | Verify the example result"
-  vars:
-    pp_values: >-
-      {{ pp_set_example_info.prevention_policies[0].prevention_settings | map(attribute='settings') | flatten
-      | items2dict(key_name='id', value_name='value') }}
   ansible.builtin.assert:
     that:
       - pp_set_example is changed

@@ -7,17 +7,17 @@
         "offset": 1,
         "total": 1
       },
-      "query_time": 0.071178328
+      "query_time": 0.048164924
     },
     "resources": [
       {
         "created_by": "api-client-id:fixture-client-3",
-        "created_timestamp": "2026-12-12T03:55:24.16762235Z",
+        "created_timestamp": "2026-12-24T18:16:56.035730514Z",
         "description": "",
         "group_type": "static",
         "id": "00000000000000000000000000000008",
         "modified_by": "api-client-id:fixture-client-3",
-        "modified_timestamp": "2026-12-12T03:55:24.16762235Z",
+        "modified_timestamp": "2026-12-24T18:16:56.035730514Z",
         "name": "ansible-unit-fixture-pp-a"
       }
     ]

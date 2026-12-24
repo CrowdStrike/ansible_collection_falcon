@@ -2,20 +2,20 @@
   "body": {
     "errors": [],
     "meta": {
-      "query_time": 0.006846919
+      "query_time": 0.002706174
     },
     "resources": [
       {
         "cid": "00000000000000000000000000000002",
         "created_by": "api-client-id:fixture-client-3",
-        "created_timestamp": "2026-12-23T23:29:41.075769851Z",
+        "created_timestamp": "2026-12-24T18:17:09.24671195Z",
         "description": "Updated fixture policy",
         "enabled": false,
         "groups": [],
         "id": "00000000000000000000000000000010",
         "ioa_rule_groups": [],
         "modified_by": "api-client-id:fixture-client-3",
-        "modified_timestamp": "2026-12-23T23:29:43.269813642Z",
+        "modified_timestamp": "2026-12-24T18:17:11.416766218Z",
         "name": "ansible-unit-fixture-settings",
         "platform_name": "Linux",
         "prevention_settings": [

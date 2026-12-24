@@ -2,31 +2,31 @@
   "body": {
     "errors": [],
     "meta": {
-      "query_time": 0.148206665
+      "query_time": 0.112879469
     },
     "resources": [
       {
         "cid": "00000000000000000000000000000002",
         "created_by": "api-client-id:fixture-client-3",
-        "created_timestamp": "2026-11-16T15:46:53.249141562Z",
+        "created_timestamp": "2026-12-24T18:16:48.667280523Z",
         "description": "Updated fixture policy",
         "enabled": false,
         "groups": [
           {
             "created_by": "api-client-id:fixture-client-3",
-            "created_timestamp": "2026-11-16T15:47:04.021761297Z",
+            "created_timestamp": "2026-12-24T18:17:00.609098327Z",
             "description": "",
             "group_type": "static",
             "id": "00000000000000000000000000000009",
             "modified_by": "api-client-id:fixture-client-3",
-            "modified_timestamp": "2026-11-16T15:47:04.021761297Z",
+            "modified_timestamp": "2026-12-24T18:17:00.609098327Z",
             "name": "ansible-unit-fixture-pp-b"
           }
         ],
         "id": "00000000000000000000000000000007",
         "ioa_rule_groups": [],
         "modified_by": "api-client-id:fixture-client-3",
-        "modified_timestamp": "2026-11-16T15:47:00.092182868Z",
+        "modified_timestamp": "2026-12-24T18:16:54.220325821Z",
         "name": "ansible-unit-fixture-crud",
         "platform_name": "Linux",
         "prevention_settings": [

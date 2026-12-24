@@ -7,7 +7,7 @@
       }
     ],
     "meta": {
-      "query_time": 0.000202463
+      "query_time": 0.000297963
     }
   },
   "method": "get_host_groups",

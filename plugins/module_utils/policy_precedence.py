@@ -143,6 +143,34 @@ def read_own_cid(get_ccid):
     return resources[0].rsplit("-", 1)[0].lower()
 
 
+def find_own_cid(search, get_ccid):
+    """Return the CID of the credentials in lower case, or raise PrecedenceError.
+
+    search is the policy search of the policy type; it is called with no
+    filter. Each CID has its own default policies, so this search always has
+    policies of the CID of the credentials. When all of them have one CID,
+    that is the CID of the credentials and no other scope is needed (a CID
+    without Flight Control, or a parent CID). Else (child CID credentials
+    also see the parent policies) the CID comes from read_own_cid().
+    """
+    response = search(limit=PAGE_LIMIT)
+    body = response.get("body") or {}
+    if response["status_code"] != 200:
+        errors = body.get("errors") or []
+        message = errors[0].get("message") if errors else None
+        raise PrecedenceError(
+            message or f"Unexpected status {response['status_code']} while reading the policies of the CID",
+            errors=errors or None,
+        )
+    policies = body.get("resources") or []
+    total = ((body.get("meta") or {}).get("pagination") or {}).get("total")
+    cids = {cid_of(policy) for policy in policies}
+    # Only a complete answer: another page can have another CID.
+    if len(cids) == 1 and "" not in cids and total == len(policies):
+        return cids.pop()
+    return read_own_cid(get_ccid)
+
+
 def order_of(policies, cid=None):
     """Return (IDs of the non-default policies in order, set of the default policy IDs), in lower case.
 
