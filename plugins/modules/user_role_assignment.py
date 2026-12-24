@@ -30,6 +30,10 @@ description:
   - The module never grants a role again that the user already holds, also
     when the user holds it as a temporary grant or as a C(dynauth_) grant.
   - The module finds the user by its UUID or by its email address.
+  - The module manages only the users of the CID of the API credentials. With
+    the credentials of a Flight Control parent CID, the API also finds the users
+    of the child CIDs, and the module fails for such a user. To manage the
+    users of a child CID, set I(member_cid) to that CID.
 
 options:
   user_uuid:
@@ -82,9 +86,13 @@ attributes:
   check_mode:
     support: full
     details:
-      - Check mode makes only read calls. The API checks the role IDs only when
-        it grants or revokes them, so an unknown role ID, or a role ID in the
-        wrong case, fails only in a real run.
+      - Check mode makes only read calls.
+      - With I(state=present), the API checks the role IDs only when it grants
+        them, so an unknown role ID, or a role ID in the wrong case, fails only
+        in a real run.
+      - With I(state=absent), the module ignores each role ID that the user does
+        not hold, also an unknown role ID or a role ID in the wrong case, so it
+        reports no change and no error for it, in check mode and in a real run.
 
 seealso:
   - module: crowdstrike.falcon.user
@@ -97,6 +105,7 @@ seealso:
 
 requirements:
   - User Management [B(READ), B(WRITE)] API scope
+  - Sensor download [B(READ)] API scope (to read the CID of the API credentials)
 
 author:
   - Gabe Alford (@redhatrises)
@@ -138,7 +147,9 @@ user_uuid:
   returned: success
   sample: "0123abcd-4567-89ef-0123-456789abcdef"
 cid:
-  description: The CID of the user and of the role grants, in lower case.
+  description:
+    - The CID of the user and of the role grants, in lower case.
+    - This is always the CID of the API credentials.
   type: str
   returned: success
   sample: "1234567890abcdef1234567890abcdef"
@@ -214,6 +225,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     authenticate,
     call_with_retries,
     check_falconpy_version,
+    check_status,
     fetch_all_pages,
     handle_return_errors,
 )
@@ -224,7 +236,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.user_utils impo
 
 FALCONPY_IMPORT_ERROR = None
 try:
-    from falconpy import UserManagement
+    from falconpy import SensorDownload, UserManagement
 
     HAS_FALCONPY = True
 except ImportError:
@@ -257,7 +269,8 @@ def argspec():
 def validate_params(module):
     """Validate and normalize the options before any API call.
 
-    Returns the user UUID (or None) and the role IDs.
+    authenticate() logs in, so a bad option must fail before it.
+    Returns the user UUID (or None), the email (or None) and the role IDs.
     """
     if module.params["purge"] and module.params["state"] == "absent":
         module.fail_json(msg="Parameter 'purge' cannot be true with state=absent")
@@ -268,12 +281,18 @@ def validate_params(module):
         if not user_uuid:
             module.fail_json(msg="Parameter 'user_uuid' must not be empty")
 
+    email = module.params["email"]
+    if email is not None:
+        email = email.strip().lower()
+        if not email:
+            module.fail_json(msg="Parameter 'email' must not be empty")
+
     # Role IDs are case-sensitive, so only spaces are removed.
     role_ids = list(dict.fromkeys(role_id.strip() for role_id in module.params["role_ids"]))
     if "" in role_ids:
         module.fail_json(msg="Parameter 'role_ids' must not have an empty role ID")
 
-    return user_uuid, role_ids
+    return user_uuid, email, role_ids
 
 
 def find_user(module, result, falcon, user_uuid, email):
@@ -291,6 +310,22 @@ def find_user(module, result, falcon, user_uuid, email):
     if not users:
         module.fail_json(msg="User not found", **result)
     return users[0]
+
+
+def read_own_cid(module, result):
+    """Return the CID of the API credentials, in lower case.
+
+    The token does not carry the CID, so it comes from the CCID of the sensor
+    download API, which is '<cid>-<checksum>'.
+    """
+    api_result = call_with_retries(authenticate(module, SensorDownload).get_sensor_installer_ccid)
+    check_status(module, result, api_result, "reading the CID of the API credentials", ok_statuses=(200,))
+    resources = (api_result.get("body") or {}).get("resources") or []
+    ccid = resources[0] if resources and isinstance(resources[0], str) else ""
+    cid = ccid.rsplit("-", 1)[0].strip().lower()
+    if not cid:
+        module.fail_json(msg="The API returned no CID for the API credentials", **result)
+    return cid
 
 
 def read_grants(module, result, falcon, user_uuid, cid):
@@ -374,7 +409,7 @@ def main():
     )
 
     check_falconpy_version(module, HAS_FALCONPY, FALCONPY_IMPORT_ERROR)
-    user_uuid, role_ids = validate_params(module)
+    user_uuid, email, role_ids = validate_params(module)
     state = module.params["state"]
     wanted = set(role_ids)
 
@@ -383,12 +418,20 @@ def main():
     falcon = authenticate(module, UserManagement)
 
     try:
-        user = find_user(module, result, falcon, user_uuid, module.params["email"])
+        user = find_user(module, result, falcon, user_uuid, email)
         user_uuid = (user.get("uuid") or "").strip().lower()
         # The grant API needs a CID in lower case; the module uses the CID of the user.
         cid = (user.get("cid") or "").strip().lower()
         if not cid:
             module.fail_json(msg="The API returned the user without a CID", **result)
+        # With Flight Control parent credentials, the user lookups also return
+        # the users of the child CIDs.
+        if cid != read_own_cid(module, result):
+            module.fail_json(
+                msg="The user is in another CID than the API credentials. "
+                    "To manage the users of a child CID, set member_cid to that CID.",
+                **result,
+            )
         result.update(user_uuid=user_uuid, cid=cid)
 
         grants = read_grants(module, result, falcon, user_uuid, cid)
