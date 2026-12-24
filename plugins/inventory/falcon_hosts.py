@@ -71,7 +71,7 @@ options:
 requirements:
   - Hosts [B(READ)] API scope
   - python >= 3.12
-  - crowdstrike-falconpy >= 1.6.5
+  - crowdstrike-falconpy >= 1.6.6
 notes:
   - By default, Ansible will deduplicate the C(inventory_hostname), so if multiple hosts have the same hostname, only
     the last one will be used. In this case, consider using the C(device_id) as the first preference in the C(hostnames).

@@ -7,7 +7,7 @@
 # /// script
 # requires-python = ">=3.12"
 # dependencies = [
-#     "crowdstrike-falconpy>=1.6.5",
+#     "crowdstrike-falconpy>=1.6.6",
 #     "python-dotenv",
 # ]
 # ///
