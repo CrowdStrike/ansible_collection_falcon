@@ -421,7 +421,7 @@ def test_replace_delete_refused_is_not_changed(api, run_module):
 
 
 def test_replace_delete_404_still_creates(api, run_module):
-    """current behavior: a 404 on the delete of a replace (a race) still creates the rule."""
+    """A 404 on the delete of a replace (a race) still creates the rule."""
     service = api(
         get_allowlist_rules=["get_fqdn_subdomains", "get_fqdn_replaced"],
         delete_allowlist_rules=["delete_missing"],
@@ -432,6 +432,44 @@ def test_replace_delete_404_still_creates(api, run_module):
 
     assert result["changed"] is True
     assert [call[0] for call in service.calls] == [GET, DELETE, CREATE, GET]
+
+
+def test_replace_delete_404_then_create_refused_is_not_changed(api, run_module):
+    """The 404 delete applied nothing, so a refused create leaves changed false."""
+    service = api(
+        get_allowlist_rules=["get_fqdn_subdomains"],
+        delete_allowlist_rules=["delete_missing"],
+        create_allowlist_rules=["create_duplicate"],
+    )
+
+    result = run_module(module, {"type": "fqdn", "rule": SUB, "label": PREFIX + "sub", "allow_subdomains": False})
+
+    assert result["failed"] is True
+    # The recorded 409 names the rule of its recording, not SUB.
+    assert result["msg"] == "Rule containment|192.0.2.0/24 already exists"
+    assert result["changed"] is False
+    assert service.calls == [
+        (GET, {"ids": [SUB_ID]}),
+        (DELETE, {"ids": [SUB_ID]}),
+        (CREATE, create_body("fqdn", SUB, PREFIX + "sub", False)),
+    ]
+
+
+# Type mismatch: ip_range and fqdn rules share the containment|<rule> ID
+
+
+@pytest.mark.parametrize("check_mode", [False, True])
+@pytest.mark.parametrize("extra", [{"label": "other"}, {"state": "absent"}], ids=["present", "absent"])
+def test_existing_rule_of_other_type_fails_before_any_write(api, run_module, extra, check_mode):
+    # get_fqdn is the fqdn rule NOSUB; the task asks for an ip_range rule of the same value.
+    service = api(get_allowlist_rules=["get_fqdn"])
+
+    result = run_module(module, dict({"type": "ip_range", "rule": NOSUB}, **extra), check_mode=check_mode)
+
+    assert result["failed"] is True
+    assert result["msg"] == f"Rule {NOSUB} already exists with type fqdn"
+    assert result["changed"] is False
+    assert service.calls == [(GET, {"ids": [NOSUB_ID]})]
 
 
 # Absent

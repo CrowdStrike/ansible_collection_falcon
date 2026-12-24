@@ -74,7 +74,6 @@
 - name: "READ | Verify that each type returns only and all the rules of that type"
   ansible.builtin.assert:
     that:
-      - item.item in ncali_types
       - >-
         item.network_containment_allowlist_rules | map(attribute='type') | unique | list
         in [[], [item.item]]

@@ -317,6 +317,43 @@
           - ncal_read_validation.network_containment_allowlist_rules[0].label == ncal_ipv4.label + '-dup'
         fail_msg: "A validation failure did not fail with the expected message, or it changed the rule"
 
+    # ip_range and fqdn rules share the containment|<rule> ID.
+    - name: "TYPE | Update the fqdn rule as an ip_range rule"
+      crowdstrike.falcon.network_containment_allowlist_rule:
+        type: ip_range
+        rule: "{{ ncal_fqdn.rule }}"
+        label: "{{ ncal_fqdn.label }}-wrong-type"
+      register: ncal_wrong_type_present
+      ignore_errors: true
+
+    - name: "TYPE | Delete the fqdn rule as an ip_range rule"
+      crowdstrike.falcon.network_containment_allowlist_rule:
+        type: ip_range
+        rule: "{{ ncal_fqdn.rule }}"
+        state: absent
+      register: ncal_wrong_type_absent
+      ignore_errors: true
+
+    - name: "TYPE | Read the fqdn rule after the type mismatch"
+      crowdstrike.falcon.network_containment_allowlist_rule_info:
+        ids:
+          - "{{ ncal_fqdn.id }}"
+      register: ncal_read_wrong_type
+
+    - name: "TYPE | Verify that a task of another type fails and keeps the fqdn rule"
+      ansible.builtin.assert:
+        that:
+          - ncal_wrong_type_present is failed
+          - ncal_wrong_type_present is not changed
+          - ncal_wrong_type_present.msg == 'Rule ' + ncal_fqdn.rule + ' already exists with type fqdn'
+          - ncal_wrong_type_absent is failed
+          - ncal_wrong_type_absent is not changed
+          - ncal_wrong_type_absent.msg == 'Rule ' + ncal_fqdn.rule + ' already exists with type fqdn'
+          - ncal_read_wrong_type.network_containment_allowlist_rules | length == 1
+          - ncal_read_wrong_type.network_containment_allowlist_rules[0].type == 'fqdn'
+          - ncal_read_wrong_type.network_containment_allowlist_rules[0].label == ncal_fqdn.label + '-upd'
+        fail_msg: "A task of another type changed or deleted the fqdn rule"
+
     - name: "DELETE | Delete the fqdn rule in check mode with diff"
       crowdstrike.falcon.network_containment_allowlist_rule:
         type: fqdn

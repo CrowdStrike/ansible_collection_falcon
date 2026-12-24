@@ -43,7 +43,10 @@ options:
       - C(ip_range) allows an IPv4 or IPv6 address or CIDR range.
       - C(ip_dns) allows a DNS server, by its IPv4 or IPv6 address (not a CIDR range).
       - C(fqdn) allows a domain name. It needs at least one C(ip_dns) rule.
-      - The type of a rule cannot change. A rule with the same value and another type is another rule.
+      - The type of a rule cannot change.
+      - C(ip_range) and C(fqdn) rules with the same value have the same ID, so they are one rule.
+        The module fails when the rule exists with the other of these two types, and does not change it.
+      - An C(ip_dns) rule has its own ID, so it can have the same value as an C(ip_range) rule.
     type: str
     required: true
     choices:
@@ -391,8 +394,8 @@ def present(module, result, falcon, current, object_id):
             create(module, result, falcon)
         elif replace:
             # The API cannot update the options, so the module deletes the rule and creates it again.
-            delete(module, result, falcon, object_id)
-            create(module, result, falcon, applied=True)
+            # A 404 on the delete applied nothing, so a refused create is not a change.
+            create(module, result, falcon, applied=delete(module, result, falcon, object_id))
         else:
             write(
                 module, result, falcon.update_allowlist_rules, (200,),
@@ -436,6 +439,12 @@ def main():
     try:
         rules = [rule for rule in get_rules(module, falcon, [object_id], result) if rule.get("id") == object_id]
         current = view(rules[0]) if rules else None
+        # ip_range and fqdn rules share the containment|<rule> ID, so the ID
+        # can match a rule of the other type.
+        if current is not None and current.get("type") != params["type"]:
+            module.fail_json(
+                msg=f"Rule {params['rule']} already exists with type {current.get('type')}", **result
+            )
         if module.check_mode:
             check_tenant_refusal(module, result, falcon, current, object_id)
         if params["state"] == "absent":
