@@ -1,0 +1,143 @@
+---
+# The lifecycle of one rule: check mode create, create, a second run, a label
+# update, a second run, and check mode with diff. main.yml includes this file
+# once for each rule in ncal_rules. The rule keeps the updated label, which
+# also starts with the prefix of the run.
+
+- name: "CREATE | Create the rule in check mode"
+  crowdstrike.falcon.network_containment_allowlist_rule:
+    type: "{{ ncal_item.type }}"
+    rule: "{{ ncal_item.rule }}"
+    label: "{{ ncal_item.label }}"
+    allow_subdomains: "{{ ncal_item.allow_subdomains | default(omit) }}"
+  check_mode: true
+  register: ncal_check_create
+
+- name: "CREATE | Read all rules after the check mode create"
+  crowdstrike.falcon.network_containment_allowlist_rule_info:
+  register: ncal_after_check
+  no_log: true
+
+- name: "CREATE | Verify that check mode predicts the create and makes nothing"
+  ansible.builtin.assert:
+    that:
+      - ncal_check_create is changed
+      - ncal_check_create.network_containment_allowlist_rule.id == ncal_item.id
+      - ncal_check_create.network_containment_allowlist_rule.label == ncal_item.label
+      - >-
+        ncal_check_create.network_containment_allowlist_rule.allow_subdomains
+        == (ncal_item.allow_subdomains | default(false))
+      - ncal_item.id not in (ncal_after_check.network_containment_allowlist_rules | map(attribute='id') | list)
+    fail_msg: "Check mode did not predict the create, or it made the rule"
+    quiet: true
+
+# The create task of each rule is the matching module example with the values of this test.
+- name: "CREATE | Create the rule"
+  crowdstrike.falcon.network_containment_allowlist_rule:
+    type: "{{ ncal_item.type }}"
+    rule: "{{ ncal_item.rule }}"
+    label: "{{ ncal_item.label }}"
+    allow_subdomains: "{{ ncal_item.allow_subdomains | default(omit) }}"
+  register: ncal_create
+
+- name: "CREATE | Read the rule by its ID"
+  crowdstrike.falcon.network_containment_allowlist_rule_info:
+    ids:
+      - "{{ ncal_item.id }}"
+  register: ncal_read_create
+
+- name: "CREATE | Verify the created rule"
+  ansible.builtin.assert:
+    that:
+      - ncal_create is changed
+      - ncal_create.network_containment_allowlist_rule.id == ncal_item.id
+      - ncal_create.network_containment_allowlist_rule.type == ncal_item.type
+      - ncal_create.network_containment_allowlist_rule.rule == ncal_item.rule
+      - ncal_create.network_containment_allowlist_rule.label == ncal_item.label
+      - ncal_create.network_containment_allowlist_rule.context == 'containment'
+      - >-
+        ncal_create.network_containment_allowlist_rule.allow_subdomains
+        == (ncal_item.allow_subdomains | default(false))
+      - ncal_read_create.network_containment_allowlist_rules | length == 1
+      - ncal_read_create.network_containment_allowlist_rules[0].label == ncal_item.label
+      - ncal_read_create.network_containment_allowlist_rules[0].rule == ncal_item.rule
+    fail_msg: "The rule was not created with the given values"
+
+- name: "CREATE | Create the rule again"
+  crowdstrike.falcon.network_containment_allowlist_rule:
+    type: "{{ ncal_item.type }}"
+    rule: "{{ ncal_item.rule }}"
+    label: "{{ ncal_item.label }}"
+    allow_subdomains: "{{ ncal_item.allow_subdomains | default(omit) }}"
+  register: ncal_create_again
+
+- name: "CREATE | Verify that a second create changes nothing"
+  ansible.builtin.assert:
+    that:
+      - ncal_create_again is not changed
+      - ncal_create_again.network_containment_allowlist_rule.id == ncal_item.id
+    fail_msg: "A second create with the same values reported a change"
+
+- name: "UPDATE | Update the label of the rule"
+  crowdstrike.falcon.network_containment_allowlist_rule:
+    type: "{{ ncal_item.type }}"
+    rule: "{{ ncal_item.rule }}"
+    label: "{{ ncal_item.label }}-upd"
+  register: ncal_update
+
+- name: "UPDATE | Read the rule after the label update"
+  crowdstrike.falcon.network_containment_allowlist_rule_info:
+    ids:
+      - "{{ ncal_item.id }}"
+  register: ncal_read_update
+
+- name: "UPDATE | Verify the label update"
+  ansible.builtin.assert:
+    that:
+      - ncal_update is changed
+      - ncal_update.network_containment_allowlist_rule.label == ncal_item.label + '-upd'
+      - ncal_read_update.network_containment_allowlist_rules[0].label == ncal_item.label + '-upd'
+      - ncal_read_update.network_containment_allowlist_rules[0].rule == ncal_item.rule
+      - >-
+        ncal_read_update.network_containment_allowlist_rules[0].allow_subdomains
+        == (ncal_item.allow_subdomains | default(false))
+    fail_msg: "The label update was not applied, or it changed another value"
+
+- name: "UPDATE | Update the label of the rule again"
+  crowdstrike.falcon.network_containment_allowlist_rule:
+    type: "{{ ncal_item.type }}"
+    rule: "{{ ncal_item.rule }}"
+    label: "{{ ncal_item.label }}-upd"
+  register: ncal_update_again
+
+- name: "UPDATE | Verify that a second label update changes nothing"
+  ansible.builtin.assert:
+    that:
+      - ncal_update_again is not changed
+    fail_msg: "A second label update with the same label reported a change"
+
+- name: "UPDATE | Set the old label in check mode with diff"
+  crowdstrike.falcon.network_containment_allowlist_rule:
+    type: "{{ ncal_item.type }}"
+    rule: "{{ ncal_item.rule }}"
+    label: "{{ ncal_item.label }}"
+  check_mode: true
+  diff: true
+  register: ncal_check_update
+
+- name: "UPDATE | Read the rule after the check mode update"
+  crowdstrike.falcon.network_containment_allowlist_rule_info:
+    ids:
+      - "{{ ncal_item.id }}"
+  register: ncal_read_check_update
+
+- name: "UPDATE | Verify the check mode update and its diff"
+  ansible.builtin.assert:
+    that:
+      - ncal_check_update is changed
+      - ncal_check_update.diff.before.label == ncal_item.label + '-upd'
+      - ncal_check_update.diff.after.label == ncal_item.label
+      - ncal_check_update.diff.before.id == ncal_item.id
+      - ncal_check_update.diff.after.rule == ncal_item.rule
+      - ncal_read_check_update.network_containment_allowlist_rules[0].label == ncal_item.label + '-upd'
+    fail_msg: "Check mode did not predict the label update with a diff, or it changed the rule"

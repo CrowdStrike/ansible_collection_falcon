@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "By deleting the last DNS rule type, all FQDN containment rules would be disabled. Be sure to add a new DNS rule before deleting this or delete the remaining FQDN rules."
+      }
+    ],
+    "meta": {
+      "query_time": 0.007510882
+    },
+    "resources": []
+  },
+  "method": "delete_allowlist_rules",
+  "status_code": 400
+}

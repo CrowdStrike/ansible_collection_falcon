@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "invalid IP / CIDR address provided: 192.0.2.256"
+      }
+    ],
+    "meta": {
+      "query_time": 0.001239757
+    },
+    "resources": null
+  },
+  "method": "create_allowlist_rules",
+  "status_code": 400
+}

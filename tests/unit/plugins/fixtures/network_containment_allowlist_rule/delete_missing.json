@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 404,
+        "message": "Rule containment|2001:db8::/32 does not exist"
+      }
+    ],
+    "meta": {
+      "query_time": 0.002830409
+    },
+    "resources": []
+  },
+  "method": "delete_allowlist_rules",
+  "status_code": 404
+}

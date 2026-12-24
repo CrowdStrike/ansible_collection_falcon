@@ -1,0 +1,22 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.00343799
+    },
+    "resources": [
+      {
+        "cid": "00000000000000000000000000000001",
+        "context": "containment",
+        "created_by": "",
+        "created_on": "2026-12-23T23:35:53.629Z",
+        "id": "containment|192.0.2.0/24",
+        "label": "ansible-unit-fixture-ncal-range-new",
+        "rule": "192.0.2.0/24",
+        "type": "ip_range"
+      }
+    ]
+  },
+  "method": "get_allowlist_rules",
+  "status_code": 200
+}

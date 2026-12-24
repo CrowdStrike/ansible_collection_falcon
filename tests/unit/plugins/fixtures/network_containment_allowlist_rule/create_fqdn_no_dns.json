@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "Adding FQDN containment rules without a DNS rule will create an incomplete containment policy. Be sure to add DNS rules before adding FQDN rules."
+      }
+    ],
+    "meta": {
+      "query_time": 0.002861253
+    },
+    "resources": null
+  },
+  "method": "create_allowlist_rules",
+  "status_code": 400
+}

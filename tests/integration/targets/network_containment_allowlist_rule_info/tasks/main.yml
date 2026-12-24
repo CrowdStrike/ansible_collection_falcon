@@ -1,0 +1,178 @@
+---
+# Integration tests for the network_containment_allowlist_rule_info module
+#
+# Requirements:
+#   FALCON_CLIENT_ID     - API client ID
+#   FALCON_CLIENT_SECRET - API client secret
+#   FALCON_CLOUD         - Falcon cloud region (optional, defaults to us-1)
+#
+# API scopes: Network Containment Allowlist [READ]
+#
+# The test only reads. It changes nothing in the tenant and makes no rules,
+# so it has no cleanup. It reads all rules once and derives every expected
+# list from that read, so it works on a tenant with any number of rules and
+# names no tenant rule. Rule data is tenant data, so the tasks that return it
+# use no_log and the asserts use quiet. The missing ID uses an address of the
+# documentation range 203.0.113.0/24.
+
+- name: Gather minimal facts for timestamp
+  ansible.builtin.setup:
+    gather_subset:
+      - date_time
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: Set the test values
+  ansible.builtin.set_fact:
+    ncali_missing_id: "containment|203.0.113.250"
+    ncali_bad_id: "203.0.113.250"
+    ncali_types:
+      - ip_range
+      - ip_dns
+      - fqdn
+
+# Example: Get all network containment allowlist rules
+- name: "READ | Get all network containment allowlist rules"
+  crowdstrike.falcon.network_containment_allowlist_rule_info:
+  register: ncali_all
+  no_log: true
+
+- name: "READ | Verify the list of all rules"
+  ansible.builtin.assert:
+    that:
+      - ncali_all is not changed
+      - ncali_all.network_containment_allowlist_rules is sequence
+      - ncali_all.network_containment_allowlist_rules is not string
+      - >-
+        ncali_all.network_containment_allowlist_rules | map(attribute='id') | list
+        == ncali_all.network_containment_allowlist_rules | map(attribute='id') | sort
+      - >-
+        ncali_all.network_containment_allowlist_rules
+        | rejectattr('allow_subdomains', 'defined') | list | length == 0
+    fail_msg: "The list of all rules is not a list sorted by ID, or a rule has no allow_subdomains"
+    quiet: true
+
+- name: "READ | Show the number of rules"
+  ansible.builtin.debug:
+    msg: "The tenant has {{ ncali_all.network_containment_allowlist_rules | length }} rules"
+
+# Example: Get all fqdn rules (and the other types)
+- name: "READ | Get the rules of each type"
+  crowdstrike.falcon.network_containment_allowlist_rule_info:
+    type: "{{ item }}"
+  loop: "{{ ncali_types }}"
+  loop_control:
+    label: "{{ item }}"
+  register: ncali_by_type
+  no_log: true
+
+- name: "READ | Verify that each type returns only and all the rules of that type"
+  ansible.builtin.assert:
+    that:
+      - item.item in ncali_types
+      - >-
+        item.network_containment_allowlist_rules | map(attribute='type') | unique | list
+        in [[], [item.item]]
+      - >-
+        item.network_containment_allowlist_rules | map(attribute='id') | list
+        == ncali_all.network_containment_allowlist_rules
+        | selectattr('type', 'equalto', item.item) | map(attribute='id') | list
+    fail_msg: "The type option returned rules of another type, or not all rules of the type"
+    quiet: true
+  loop: "{{ ncali_by_type.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: "READ | Verify that the types together give all rules"
+  ansible.builtin.assert:
+    that:
+      - ncali_by_type.results | length == 3
+      - >-
+        ncali_by_type.results | map(attribute='network_containment_allowlist_rules')
+        | map('length') | sum == ncali_all.network_containment_allowlist_rules | length
+    fail_msg: "The rules of the three types do not add up to all rules"
+    quiet: true
+
+- name: "READ | Get rules with an empty list of IDs"
+  crowdstrike.falcon.network_containment_allowlist_rule_info:
+    ids: []
+  register: ncali_empty
+
+- name: "READ | Verify that an empty list of IDs returns no rules"
+  ansible.builtin.assert:
+    that:
+      - ncali_empty is not changed
+      - ncali_empty.network_containment_allowlist_rules == []
+    fail_msg: "An empty list of IDs did not return an empty list"
+
+- name: "READ | Get the IDs of existing rules"
+  when: ncali_all.network_containment_allowlist_rules | length > 0
+  block:
+    - name: "READ | Get the first existing rule by its ID"
+      crowdstrike.falcon.network_containment_allowlist_rule_info:
+        ids:
+          - "{{ ncali_all.network_containment_allowlist_rules[0].id }}"
+      register: ncali_first
+      no_log: true
+
+    - name: "READ | Verify the rule read by its ID"
+      ansible.builtin.assert:
+        that:
+          - ncali_first.network_containment_allowlist_rules | length == 1
+          - ncali_first.network_containment_allowlist_rules[0] == ncali_all.network_containment_allowlist_rules[0]
+        fail_msg: "The rule read by its ID is not the rule of the list"
+        quiet: true
+
+- name: "READ | Skip the read by ID of an existing rule"
+  ansible.builtin.debug:
+    msg: "The tenant has no allowlist rules, so the read by the ID of an existing rule is skipped"
+  when: ncali_all.network_containment_allowlist_rules | length == 0
+
+- name: "READ | Get a missing rule by an ID of the right form"
+  crowdstrike.falcon.network_containment_allowlist_rule_info:
+    ids:
+      - "{{ ncali_missing_id }}"
+  register: ncali_missing
+  ignore_errors: true
+
+- name: "READ | Verify that a missing ID fails"
+  ansible.builtin.assert:
+    that:
+      - ncali_missing is failed
+      - "'not found' in ncali_missing.msg"
+      - ncali_missing_id in ncali_missing.msg
+      - ncali_missing.network_containment_allowlist_rules == []
+    fail_msg: "A missing ID did not fail with 'not found'"
+
+- name: "READ | Get a rule by an ID without the context prefix"
+  crowdstrike.falcon.network_containment_allowlist_rule_info:
+    ids:
+      - "{{ ncali_bad_id }}"
+  register: ncali_bad
+  ignore_errors: true
+
+- name: "READ | Verify that an ID without the context prefix fails before the API call"
+  ansible.builtin.assert:
+    that:
+      - ncali_bad is failed
+      - "\"must start with 'containment|'\" in ncali_bad.msg"
+      - ncali_bad.network_containment_allowlist_rules is not defined
+    fail_msg: "An ID without the 'containment|' prefix did not fail with the validation message"
+
+- name: "READ | Get rules with an invalid type"
+  crowdstrike.falcon.network_containment_allowlist_rule_info:  # noqa args[module]
+    type: not_a_type
+  register: ncali_bad_type
+  ignore_errors: true
+
+- name: "READ | Verify that an invalid type fails"
+  ansible.builtin.assert:
+    that:
+      - ncali_bad_type is failed
+      - "'value of type must be one of' in ncali_bad_type.msg"
+    fail_msg: "An invalid type did not fail with the choices message"
