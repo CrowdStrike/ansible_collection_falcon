@@ -1,6 +1,6 @@
 ---
 minor_changes:
-  - The collection now needs FalconPy ``1.6.5`` or later. All modules, lookup plugins, inventory plugins and the ``rtr`` connection plugin check this one minimum, and the modules no longer have their own minimum versions. ``requirements.txt`` now asks for ``crowdstrike-falconpy>=1.6.5`` instead of pinning ``1.6.4``.
+  - The collection now needs FalconPy ``1.6.6`` or later. All modules, lookup plugins, inventory plugins and the ``rtr`` connection plugin check this one minimum, and the modules no longer have their own minimum versions. FalconPy ``1.6.6`` adds the ``NetworkContainment`` service class. ``requirements.txt`` now asks for ``crowdstrike-falconpy>=1.6.6`` instead of pinning ``1.6.4``.
 bugfixes:
   - modules, lookup and inventory plugins, rtr connection - send the full API URL of the ``cloud`` value to FalconPy. Before this fix, FalconPy ``1.6.4`` and older sent ``us-3`` to ``https://us-3``, and FalconPy ``1.5.0`` did the same for ``us-gov-2``, so every API call to those clouds failed.
   - modules - a FalconPy that is older than the minimum now gets the message to upgrade. Before this fix, a module whose FalconPy class was missing in the installed version (for example ``case_info`` with FalconPy ``1.5.0``) said that FalconPy was not installed. When FalconPy is not installed at all, the modules now give the standard Ansible message for a missing Python library.
