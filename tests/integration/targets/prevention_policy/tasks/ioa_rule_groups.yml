@@ -1,0 +1,209 @@
+---
+# IOA rule groups of the disabled Linux settings policy. The groups are
+# disabled and empty (no rules). Included from main.yml inside its block.
+
+- name: "IOA | Create a disabled empty Linux IOA rule group"
+  crowdstrike.falcon.ioa_rule_group:
+    name: "{{ pp_ioa_lin_name }}"
+    platform: Linux
+    description: "Ansible integration test"
+    enabled: false
+  register: pp_ioa_lin
+
+- name: "IOA | Create a disabled empty Windows IOA rule group"
+  crowdstrike.falcon.ioa_rule_group:
+    name: "{{ pp_ioa_win_name }}"
+    platform: Windows
+    description: "Ansible integration test"
+    enabled: false
+  register: pp_ioa_win
+
+- name: "IOA | Save the IOA rule group IDs"
+  ansible.builtin.set_fact:
+    pp_ioa_lin_id: "{{ pp_ioa_lin.ioa_rule_group.id }}"
+    pp_ioa_win_id: "{{ pp_ioa_win.ioa_rule_group.id }}"
+
+# The search can lag right after a create, so it retries.
+- name: "IOA | Find the IOA rule groups with the cleanup filter"
+  crowdstrike.falcon.ioa_rule_group_info:
+    filter: "name:*'{{ pp_prefix }}*'"
+  register: pp_ioa_cleanup_probe
+  until: >-
+    [pp_ioa_lin_id, pp_ioa_win_id] | difference(pp_ioa_cleanup_probe.ioa_rule_groups | default([]) | map(attribute='id') | list)
+    | length == 0
+  retries: 6
+  delay: 5
+
+- name: "IOA | Verify that the cleanup filter finds both groups"
+  ansible.builtin.assert:
+    that:
+      - pp_ioa_lin_id in (pp_ioa_cleanup_probe.ioa_rule_groups | map(attribute='id') | list)
+      - pp_ioa_win_id in (pp_ioa_cleanup_probe.ioa_rule_groups | map(attribute='id') | list)
+    fail_msg: "The cleanup filter did not find the IOA rule groups of this run"
+
+- name: "IOA | Attach the Linux group by name in check mode"
+  crowdstrike.falcon.prevention_policy:
+    name: "{{ pp_set_name }}"
+    platform_name: Linux
+    ioa_rule_groups:
+      - "{{ pp_ioa_lin_name }}"
+  check_mode: true
+  diff: true
+  register: pp_ioa_add_check
+
+- name: "IOA | Read the policy after check mode"
+  crowdstrike.falcon.prevention_policy_info:
+    policy_ids:
+      - "{{ pp_set_id }}"
+  register: pp_ioa_add_check_info
+
+- name: "IOA | Verify that check mode predicted the add and added nothing"
+  ansible.builtin.assert:
+    that:
+      - pp_ioa_add_check is changed
+      - pp_ioa_add_check.diff.before.ioa_rule_groups == []
+      - pp_ioa_add_check.diff.after.ioa_rule_groups == [pp_ioa_lin_id]
+      - pp_ioa_add_check_info.prevention_policies[0].ioa_rule_groups | default([], true) | length == 0
+    fail_msg: "Check mode did not predict the add or added the group"
+
+- name: "IOA | Attach the Linux group by name"
+  crowdstrike.falcon.prevention_policy:
+    name: "{{ pp_set_name }}"
+    platform_name: Linux
+    ioa_rule_groups:
+      - "{{ pp_ioa_lin_name }}"
+  register: pp_ioa_add
+
+- name: "IOA | Read the policy after the add"
+  crowdstrike.falcon.prevention_policy_info:
+    policy_ids:
+      - "{{ pp_set_id }}"
+  register: pp_ioa_add_info
+
+- name: "IOA | Attach the Linux group by name again"
+  crowdstrike.falcon.prevention_policy:
+    name: "{{ pp_set_name }}"
+    platform_name: Linux
+    ioa_rule_groups:
+      - "{{ pp_ioa_lin_name }}"
+  register: pp_ioa_add_again
+
+- name: "IOA | Attach the Linux group by its upper-case ID"
+  crowdstrike.falcon.prevention_policy:
+    name: "{{ pp_set_name }}"
+    platform_name: Linux
+    ioa_rule_groups:
+      - "{{ pp_ioa_lin_id | upper }}"
+  register: pp_ioa_add_upper
+
+- name: "IOA | Verify the attached group and that the later runs changed nothing"
+  ansible.builtin.assert:
+    that:
+      - pp_ioa_add is changed
+      - pp_ioa_add_info.prevention_policies[0].ioa_rule_groups | map(attribute='id') | list == [pp_ioa_lin_id]
+      - pp_ioa_add_again is not changed
+      - pp_ioa_add_upper is not changed
+    fail_msg: "The Linux group was not attached, or a later run changed the policy"
+
+- name: "IOA | Attach the Windows group to the Linux policy"
+  crowdstrike.falcon.prevention_policy:
+    name: "{{ pp_set_name }}"
+    platform_name: Linux
+    ioa_rule_groups:
+      - "{{ pp_ioa_win_id }}"
+  register: pp_ioa_other
+  ignore_errors: true
+
+- name: "IOA | Attach a group ID that does not exist"
+  crowdstrike.falcon.prevention_policy:
+    name: "{{ pp_set_name }}"
+    platform_name: Linux
+    ioa_rule_groups:
+      - "ffffffffffffffffffffffffffffffff"
+  register: pp_ioa_missing
+  ignore_errors: true
+
+- name: "IOA | Read the policy after the failed tasks"
+  crowdstrike.falcon.prevention_policy_info:
+    policy_ids:
+      - "{{ pp_set_id }}"
+  register: pp_ioa_failed_info
+
+- name: "IOA | Verify that the other platform and the missing ID failed and changed nothing"
+  ansible.builtin.assert:
+    that:
+      - pp_ioa_other is failed
+      - pp_ioa_other is not changed
+      - "pp_ioa_other.msg == 'IOA rule groups of another platform: ' ~ pp_ioa_win_id"
+      - pp_ioa_missing is failed
+      - pp_ioa_missing is not changed
+      - "pp_ioa_missing.msg == 'IOA rule groups not found: ffffffffffffffffffffffffffffffff'"
+      - pp_ioa_failed_info.prevention_policies[0].ioa_rule_groups | map(attribute='id') | list == [pp_ioa_lin_id]
+    fail_msg: "A bad IOA rule group did not fail with the expected message, or the policy changed"
+
+- name: "IOA | Remove all IOA rule groups with purge"
+  crowdstrike.falcon.prevention_policy:
+    name: "{{ pp_set_name }}"
+    platform_name: Linux
+    ioa_rule_groups: []
+    purge_ioa_rule_groups: true
+  register: pp_ioa_purge
+
+- name: "IOA | Read the policy after the purge"
+  crowdstrike.falcon.prevention_policy_info:
+    policy_ids:
+      - "{{ pp_set_id }}"
+  register: pp_ioa_purge_info
+
+- name: "IOA | Remove all IOA rule groups again"
+  crowdstrike.falcon.prevention_policy:
+    name: "{{ pp_set_name }}"
+    platform_name: Linux
+    ioa_rule_groups: []
+    purge_ioa_rule_groups: true
+  register: pp_ioa_purge_again
+
+- name: "IOA | Verify that the purge removed the group and the second run changed nothing"
+  ansible.builtin.assert:
+    that:
+      - pp_ioa_purge is changed
+      - pp_ioa_purge_info.prevention_policies[0].ioa_rule_groups | default([], true) | length == 0
+      - pp_ioa_purge_again is not changed
+    fail_msg: "The purge did not remove the group, or the second run changed the policy"
+
+# ---- Module example, on the test policy and the test group ----
+- name: "EXAMPLE | Assign an IOA rule group by name and remove the other IOA rule groups"
+  crowdstrike.falcon.prevention_policy:
+    name: "{{ pp_set_name }}"
+    platform_name: Linux
+    ioa_rule_groups:
+      - "{{ pp_ioa_lin_name }}"
+    purge_ioa_rule_groups: true
+  register: pp_ioa_example
+
+- name: "IOA | Read the policy after the example"
+  crowdstrike.falcon.prevention_policy_info:
+    policy_ids:
+      - "{{ pp_set_id }}"
+  register: pp_ioa_example_info
+
+- name: "IOA | Verify the example"
+  ansible.builtin.assert:
+    that:
+      - pp_ioa_example is changed
+      - pp_ioa_example_info.prevention_policies[0].ioa_rule_groups | map(attribute='id') | list == [pp_ioa_lin_id]
+    fail_msg: "The example did not attach the group"
+
+- name: "IOA | Detach the group before the cleanup"
+  crowdstrike.falcon.prevention_policy:
+    name: "{{ pp_set_name }}"
+    platform_name: Linux
+    ioa_rule_groups: []
+    purge_ioa_rule_groups: true
+  register: pp_ioa_detach
+
+- name: "IOA | Verify the detach"
+  ansible.builtin.assert:
+    that:
+      - pp_ioa_detach is changed
+    fail_msg: "The group was not detached"

@@ -1,0 +1,73 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "pagination": {
+        "limit": 5000,
+        "offset": 1,
+        "total": 1
+      },
+      "query_time": 0.011016071
+    },
+    "resources": [
+      {
+        "cid": "00000000000000000000000000000002",
+        "created_by": "api-client-id:fixture-client-3",
+        "created_timestamp": "2026-12-23T23:37:46.212412745Z",
+        "description": "Fixture policy",
+        "enabled": false,
+        "groups": [],
+        "id": "00000000000000000000000000000012",
+        "ioa_rule_groups": [],
+        "modified_by": "api-client-id:fixture-client-3",
+        "modified_timestamp": "2026-12-23T23:37:46.212412745Z",
+        "name": "ansible-unit-fixture-settings-wl",
+        "platform_name": "Windows_Legacy",
+        "prevention_settings": [
+          {
+            "name": "Detect malicious processes",
+            "settings": [
+              {
+                "description": "Detect when malicious files are executed.",
+                "id": "DetectionEnabled",
+                "name": "Detection Enabled",
+                "type": "toggle",
+                "value": {
+                  "configured": false,
+                  "enabled": false
+                }
+              },
+              {
+                "description": "Kill processes created from malicious file executions.",
+                "id": "PreventionEnabled",
+                "name": "Prevention Enabled",
+                "type": "toggle",
+                "value": {
+                  "configured": false,
+                  "enabled": false
+                }
+              }
+            ]
+          },
+          {
+            "name": "Sensor configuration",
+            "settings": [
+              {
+                "description": "Disable most sensor activity to help with troubleshooting.",
+                "id": "DisableSensor",
+                "name": "Disable Sensor",
+                "type": "toggle",
+                "value": {
+                  "configured": false,
+                  "enabled": false
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "method": "query_combined_policies",
+  "status_code": 200
+}
