@@ -1,0 +1,12 @@
+{
+  "body": {
+    "meta": {
+      "query_time": 2.099352582,
+      "writes": {
+        "resources_affected": 1
+      }
+    }
+  },
+  "method": "delete_user_mssp",
+  "status_code": 200
+}

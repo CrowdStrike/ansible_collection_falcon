@@ -1,0 +1,21 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.006850851,
+      "writes": {
+        "resources_affected": 1
+      }
+    },
+    "resources": [
+      {
+        "cid": "00000000000000000000000000000002",
+        "description": "",
+        "name": "ansible-unit-fixture-ug-b",
+        "user_group_id": "00000000000000000000000000000003"
+      }
+    ]
+  },
+  "method": "create_user_groups",
+  "status_code": 200
+}

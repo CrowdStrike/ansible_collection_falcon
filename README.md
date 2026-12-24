@@ -92,6 +92,10 @@ Name | Description
 [crowdstrike.falcon.sensor_update_policy_precedence](https://crowdstrike.github.io/ansible_collection_falcon/sensor_update_policy_precedence_module.html)|Set the precedence of Falcon sensor update policies
 [crowdstrike.falcon.sensor_visibility_exclusion](https://crowdstrike.github.io/ansible_collection_falcon/sensor_visibility_exclusion_module.html)|Manage Falcon sensor visibility exclusions
 [crowdstrike.falcon.sensor_visibility_exclusion_info](https://crowdstrike.github.io/ansible_collection_falcon/sensor_visibility_exclusion_info_module.html)|Get information about Falcon sensor visibility exclusions
+[crowdstrike.falcon.user](https://crowdstrike.github.io/ansible_collection_falcon/user_module.html)|Manage Falcon users
+[crowdstrike.falcon.user_group](https://crowdstrike.github.io/ansible_collection_falcon/user_group_module.html)|Manage Flight Control user groups
+[crowdstrike.falcon.user_group_info](https://crowdstrike.github.io/ansible_collection_falcon/user_group_info_module.html)|Get information about Flight Control user groups
+[crowdstrike.falcon.user_info](https://crowdstrike.github.io/ansible_collection_falcon/user_info_module.html)|Get information about Falcon users
 [crowdstrike.falcon.user_role_info](https://crowdstrike.github.io/ansible_collection_falcon/user_role_info_module.html)|Get information about Falcon user roles
 
 ### Connection plugins

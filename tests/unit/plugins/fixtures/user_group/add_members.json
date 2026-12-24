@@ -1,0 +1,22 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.020187577,
+      "writes": {
+        "resources_affected": 1
+      }
+    },
+    "resources": [
+      {
+        "user_group_id": "00000000000000000000000000000001",
+        "user_uuids": [
+          "00000000-0000-0000-0000-000000000003",
+          "00000000-0000-0000-0000-000000000004"
+        ]
+      }
+    ]
+  },
+  "method": "add_user_group_members",
+  "status_code": 200
+}

@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.010412782,
+      "writes": {
+        "resources_affected": 1
+      }
+    },
+    "resources": [
+      "00000000000000000000000000000001"
+    ]
+  },
+  "method": "delete_user_groups",
+  "status_code": 200
+}

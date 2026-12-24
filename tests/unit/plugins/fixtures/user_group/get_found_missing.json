@@ -1,0 +1,15 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "Invalid User Group ID=00000000000000000000000000000006"
+      }
+    ],
+    "meta": {
+      "query_time": 0.000198313
+    }
+  },
+  "method": "get_user_groups_by_id",
+  "status_code": 400
+}

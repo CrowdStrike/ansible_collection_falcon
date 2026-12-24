@@ -1,0 +1,408 @@
+---
+# Integration tests for the user module
+#
+# Requirements:
+#   FALCON_CLIENT_ID        - API client ID
+#   FALCON_CLIENT_SECRET    - API client secret
+#   FALCON_CLOUD            - Falcon cloud region (optional, defaults to us-1)
+#   FALCON_TEST_USER_EMAIL  - an address on the email domain allowlist of the CID
+#                             whose mailbox accepts +tag addresses; set it to run
+#                             these tests
+#
+# API scopes: User Management [READ, WRITE]
+#
+# The test makes, changes and deletes users in the tenant. Each user has the
+# email <name>+ansible-int-user-<timestamp>-<tag>@<domain>, built from
+# FALCON_TEST_USER_EMAIL. A user made without a password gets an email from
+# Falcon with a link to set a password, so the mailbox gets these emails.
+# The tasks that return a user or an email use no_log, and the asserts use quiet,
+# so the output does not show the address.
+#
+# Cleanup: the always section searches with filter
+# "uid:*'*+ansible-int-user-<timestamp>*'", which matches the emails that
+# contain the prefix of this run, and deletes each user that it finds.
+
+- name: Gather minimal facts for timestamp
+  ansible.builtin.setup:
+    gather_subset:
+      - date_time
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: "SKIP | Skip the user tests"
+  ansible.builtin.debug:
+    msg: >-
+      Set FALCON_TEST_USER_EMAIL=<address> to an address on the email domain allowlist
+      of the CID whose mailbox accepts +tag addresses to run the user tests
+  when: lookup('env', 'FALCON_TEST_USER_EMAIL') | length == 0
+
+- name: Run the user lifecycle
+  when: lookup('env', 'FALCON_TEST_USER_EMAIL') | length > 0
+  block:
+    - name: "SETUP | Set the test prefix"
+      ansible.builtin.set_fact:
+        user_ts: "{{ ansible_facts.date_time.iso8601_basic_short | lower }}"
+        user_prefix: "ansible-int-user-{{ ansible_facts.date_time.iso8601_basic_short | lower }}"
+        user_mail_local: "{{ lookup('env', 'FALCON_TEST_USER_EMAIL') | split('@') | first }}"
+        user_mail_domain: "{{ lookup('env', 'FALCON_TEST_USER_EMAIL') | split('@') | last }}"
+      no_log: true
+
+    - name: "SETUP | Set the test emails"
+      ansible.builtin.set_fact:
+        user_main_email: "{{ (user_mail_local ~ '+' ~ user_prefix ~ '-main@' ~ user_mail_domain) | lower }}"
+        user_nonames_email: "{{ (user_mail_local ~ '+' ~ user_prefix ~ '-nonames@' ~ user_mail_domain) | lower }}"
+        user_ex_email: "{{ (user_mail_local ~ '+' ~ user_prefix ~ '-ex@' ~ user_mail_domain) | lower }}"
+        user_ex2_email: "{{ (user_mail_local ~ '+' ~ user_prefix ~ '-ex2@' ~ user_mail_domain) | lower }}"
+        user_cleanup_filter: "uid:*'*+{{ user_prefix }}*'"
+        user_password: "Ans1ble-Int-{{ user_ts }}!xQ"
+      no_log: true
+
+    # =====================================================================
+    # Phase 1: create
+    # =====================================================================
+
+    - name: "CREATE | Create a user (check mode)"
+      crowdstrike.falcon.user:
+        email: "{{ user_main_email }}"
+        first_name: Ansible
+        last_name: Int
+      check_mode: true
+      register: user_create_check
+      no_log: true
+
+    - name: "CREATE | Search for the user after check mode"
+      crowdstrike.falcon.user_info:
+        email: "{{ user_main_email }}"
+      register: user_create_check_info
+      no_log: true
+
+    - name: "CREATE | Verify that check mode predicted a change and made no user"
+      ansible.builtin.assert:
+        that:
+          - user_create_check is changed
+          - user_create_check.user == {}
+          - user_create_check_info.users | length == 0
+        fail_msg: "Check mode did not predict the create, or it made a user"
+        quiet: true
+
+    - name: "CREATE | Create a user (diff mode)"
+      crowdstrike.falcon.user:
+        email: "{{ user_main_email }}"
+        first_name: Ansible
+        last_name: Int
+      diff: true
+      register: user_create
+      no_log: true
+
+    - name: "CREATE | Verify the created user and the diff"
+      ansible.builtin.assert:
+        that:
+          - user_create is changed
+          - user_create.user.uuid | length > 0
+          - user_create.user.uid == user_main_email
+          - user_create.user.uid == user_create.user.uid | lower
+          - user_create.user.first_name == 'Ansible'
+          - user_create.user.last_name == 'Int'
+          - user_create.user.cid | length == 32
+          - user_create.diff.before == {}
+          - user_create.diff.after.email == user_main_email
+          - user_create.diff.after.first_name == 'Ansible'
+          - user_create.diff.after.last_name == 'Int'
+          - "'password' not in user_create.diff.after"
+        fail_msg: "The create returned unexpected data"
+        quiet: true
+
+    - name: "CREATE | Search for the users of this run with the cleanup filter"
+      crowdstrike.falcon.user_info:
+        filter: "{{ user_cleanup_filter }}"
+      register: user_prefix_info
+      no_log: true
+
+    - name: "CREATE | Verify that the cleanup filter finds the new user"
+      ansible.builtin.assert:
+        that:
+          - user_prefix_info.users | map(attribute='uuid') | list == [user_create.user.uuid]
+        fail_msg: "The cleanup filter did not find the user of this run"
+        quiet: true
+
+    - name: "CREATE | Create the same user again"
+      crowdstrike.falcon.user:
+        email: "{{ user_main_email }}"
+        first_name: Ansible
+        last_name: Int
+      register: user_create_again
+      no_log: true
+
+    - name: "CREATE | Verify idempotence"
+      ansible.builtin.assert:
+        that:
+          - user_create_again is not changed
+          - user_create_again.user.uuid == user_create.user.uuid
+        fail_msg: "The second create was not idempotent"
+        quiet: true
+
+    - name: "CREATE | Create a user without names"
+      crowdstrike.falcon.user:
+        email: "{{ user_nonames_email }}"
+      register: user_nonames
+      # failed_when and not ignore_errors: 2.22 prints the msg of an ignored failure, also with no_log
+      failed_when: false
+      no_log: true
+
+    - name: "CREATE | Search for the user without names"
+      crowdstrike.falcon.user_info:
+        email: "{{ user_nonames_email }}"
+      register: user_nonames_info
+      no_log: true
+
+    - name: "CREATE | Verify that the create without names failed before any write"
+      ansible.builtin.assert:
+        that:
+          - user_nonames.msg is defined
+          - user_nonames is not changed
+          - "'first_name and last_name are required' in user_nonames.msg"
+          - user_nonames_info.users | length == 0
+        fail_msg: "The create without names did not fail as expected, or it made a user"
+        quiet: true
+
+    # =====================================================================
+    # Phase 2: update
+    # =====================================================================
+
+    - name: "UPDATE | Change the last name (diff mode)"
+      crowdstrike.falcon.user:
+        email: "{{ user_main_email }}"
+        last_name: Test
+      diff: true
+      register: user_update
+      no_log: true
+
+    - name: "UPDATE | Read the user after the update"
+      crowdstrike.falcon.user_info:
+        email: "{{ user_main_email }}"
+      register: user_update_info
+      no_log: true
+
+    - name: "UPDATE | Verify the update and the diff"
+      ansible.builtin.assert:
+        that:
+          - user_update is changed
+          - user_update.user.last_name == 'Test'
+          - user_update.user.first_name == 'Ansible'
+          - user_update.diff.before.last_name == 'Int'
+          - user_update.diff.after.last_name == 'Test'
+          - user_update.diff.after.first_name == 'Ansible'
+          - "'password' not in user_update.diff.before"
+          - "'password' not in user_update.diff.after"
+          - user_update_info.users | length == 1
+          - user_update_info.users[0].first_name == 'Ansible'
+          - user_update_info.users[0].last_name == 'Test'
+        fail_msg: "The update returned unexpected data"
+        quiet: true
+
+    - name: "UPDATE | Update with spaces around the names"
+      crowdstrike.falcon.user:
+        email: "{{ user_main_email }}"
+        first_name: "  Ansible  "
+        last_name: " Test "
+      register: user_update_spaces
+      no_log: true
+
+    - name: "UPDATE | Update with the email in mixed case"
+      crowdstrike.falcon.user:
+        email: "{{ user_main_email | upper }}"
+        first_name: Ansible
+        last_name: Test
+      register: user_update_case
+      no_log: true
+
+    - name: "UPDATE | Verify that the spaces and the case of the email change nothing"
+      ansible.builtin.assert:
+        that:
+          - user_update_spaces is not changed
+          - user_update_case is not changed
+          - user_update_case.user.uuid == user_create.user.uuid
+        fail_msg: "Spaces or the email case caused a change"
+        quiet: true
+
+    # =====================================================================
+    # Phase 3: module examples and the user_info to user flow
+    # =====================================================================
+
+    - name: "EXAMPLE | Create a user"
+      crowdstrike.falcon.user:
+        email: "{{ user_ex_email }}"
+        first_name: Example
+        last_name: User
+      register: user_ex_create
+      no_log: true
+
+    - name: "EXAMPLE | Change the last name of the user"
+      crowdstrike.falcon.user:
+        email: "{{ user_ex_email }}"
+        last_name: Person
+      register: user_ex_update
+      no_log: true
+
+    - name: "EXAMPLE | Create a user with a password"
+      crowdstrike.falcon.user:
+        email: "{{ user_ex2_email }}"
+        first_name: Second
+        last_name: User
+        password: "{{ user_password }}"
+      diff: true
+      register: user_ex2_create
+      no_log: true
+
+    - name: "EXAMPLE | Verify the example results"
+      ansible.builtin.assert:
+        that:
+          - user_ex_create is changed
+          - user_ex_update is changed
+          - user_ex_update.user.first_name == 'Example'
+          - user_ex_update.user.last_name == 'Person'
+          - user_ex2_create is changed
+          - user_ex2_create.user.uid == user_ex2_email
+          - "'password' not in user_ex2_create.diff.after"
+          - "'password' not in user_ex2_create.user"
+        fail_msg: "A module example returned unexpected data"
+        quiet: true
+
+    - name: "SEEALSO | Get the user by email with user_info"
+      crowdstrike.falcon.user_info:
+        email: "{{ user_ex_email }}"
+      register: user_ex_info
+      no_log: true
+
+    - name: "SEEALSO | Change the first name of the user that user_info found"
+      crowdstrike.falcon.user:
+        email: "{{ user_ex_info.users[0].uid }}"
+        first_name: Renamed
+      register: user_ex_rename
+      no_log: true
+
+    - name: "SEEALSO | Verify the change"
+      ansible.builtin.assert:
+        that:
+          - user_ex_rename is changed
+          - user_ex_rename.user.uuid == user_ex_info.users[0].uuid
+          - user_ex_rename.user.first_name == 'Renamed'
+          - user_ex_rename.user.last_name == 'Person'
+        fail_msg: "The user_info to user flow returned unexpected data"
+        quiet: true
+
+    - name: "EXAMPLE | Remove the user"
+      crowdstrike.falcon.user:
+        email: "{{ user_ex_email }}"
+        state: absent
+      register: user_ex_delete
+      no_log: true
+
+    - name: "EXAMPLE | Verify the remove"
+      ansible.builtin.assert:
+        that:
+          - user_ex_delete is changed
+        fail_msg: "The remove example did not delete the user"
+        quiet: true
+
+    # =====================================================================
+    # Phase 4: delete
+    # =====================================================================
+
+    - name: "DELETE | Delete the user (check mode)"
+      crowdstrike.falcon.user:
+        email: "{{ user_main_email }}"
+        state: absent
+      check_mode: true
+      register: user_delete_check
+      no_log: true
+
+    - name: "DELETE | Read the user after check mode"
+      crowdstrike.falcon.user_info:
+        email: "{{ user_main_email }}"
+      register: user_delete_check_info
+      no_log: true
+
+    - name: "DELETE | Verify that check mode predicted a change and kept the user"
+      ansible.builtin.assert:
+        that:
+          - user_delete_check is changed
+          - user_delete_check_info.users | length == 1
+        fail_msg: "Check mode did not predict the delete, or it deleted the user"
+        quiet: true
+
+    - name: "DELETE | Delete the user (diff mode)"
+      crowdstrike.falcon.user:
+        email: "{{ user_main_email }}"
+        state: absent
+      diff: true
+      register: user_delete
+      no_log: true
+
+    - name: "DELETE | Read the user after the delete"
+      crowdstrike.falcon.user_info:
+        email: "{{ user_main_email }}"
+      register: user_delete_info
+      no_log: true
+
+    - name: "DELETE | Delete the user again"
+      crowdstrike.falcon.user:
+        email: "{{ user_main_email }}"
+        state: absent
+      register: user_delete_again
+      no_log: true
+
+    - name: "DELETE | Verify the delete, the diff and idempotence"
+      ansible.builtin.assert:
+        that:
+          - user_delete is changed
+          - user_delete.user.uuid == user_create.user.uuid
+          - user_delete.diff.before.email == user_main_email
+          - user_delete.diff.before.last_name == 'Test'
+          - "'password' not in user_delete.diff.before"
+          - user_delete.diff.after == {}
+          - user_delete_info.users | length == 0
+          - user_delete_again is not changed
+          - user_delete_again.user == {}
+        fail_msg: "The delete returned unexpected data"
+        quiet: true
+
+  always:
+    - name: "CLEANUP | Search for the users of this run"
+      crowdstrike.falcon.user_info:
+        filter: "{{ user_cleanup_filter }}"
+      register: user_cleanup_info
+      when: user_cleanup_filter is defined
+      no_log: true
+
+    - name: "CLEANUP | Delete the users of this run"
+      crowdstrike.falcon.user:
+        email: "{{ item.uid }}"
+        state: absent
+      loop: "{{ user_cleanup_info.users | default([]) }}"
+      loop_control:
+        label: "{{ ansible_loop.index }}"
+        extended: true
+      failed_when: false
+      when: user_cleanup_filter is defined
+      no_log: true
+
+    - name: "CLEANUP | Search again for the users of this run"
+      crowdstrike.falcon.user_info:
+        filter: "{{ user_cleanup_filter }}"
+      register: user_cleanup_left
+      when: user_cleanup_filter is defined
+      no_log: true
+
+    - name: "CLEANUP | Verify that no user of this run is left"
+      ansible.builtin.assert:
+        that:
+          - user_cleanup_left.users | length == 0
+        fail_msg: "{{ user_cleanup_left.users | length }} users of this run are left"
+        quiet: true
+      when: user_cleanup_filter is defined

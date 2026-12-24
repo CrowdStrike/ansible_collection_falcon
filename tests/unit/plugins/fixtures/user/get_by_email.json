@@ -1,0 +1,22 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.009043152
+    },
+    "resources": [
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2026-08-27T18:24:58.580443Z",
+        "first_name": "First1",
+        "last_name": "Last1",
+        "status": "active",
+        "uid": "user1@example.com",
+        "updated_at": "2026-08-27T18:24:58.557368Z",
+        "uuid": "00000000-0000-0000-0000-000000000030"
+      }
+    ]
+  },
+  "method": "retrieve_users",
+  "status_code": 200
+}
