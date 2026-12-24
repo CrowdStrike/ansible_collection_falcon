@@ -196,6 +196,11 @@ def by_name(**args):
             "or a file_type or connection_type value (the API refuses a rule without one)",
         ),
         (
+            by_id(rules=[rule("proc", command_line={"include": ""})]),
+            "Rule 'proc': set an include regex other than '.*' on at least one field, "
+            "or a file_type or connection_type value (the API refuses a rule without one)",
+        ),
+        (
             by_id(rules=[rule("net", rtype="Network Connection", connection_type=[])]),
             "Rule 'net': set an include regex other than '.*' on at least one field, "
             "or a file_type or connection_type value (the API refuses a rule without one)",
@@ -726,14 +731,16 @@ def test_field_change_updates_the_rule(api, run_module, fields):
     assert body["rule_updates"][0]["field_values"] == ioa_rule_group_utils.field_values(wanted, {})
 
 
-def test_explicit_default_include_is_ignored(api, run_module):
+@pytest.mark.parametrize("include", [".*", ""])
+def test_explicit_default_include_is_ignored(api, run_module, include):
     service = api(get_rule_groups=["crud_get_after_updates"])
-    wanted = rule("proc", "low", image_filename={"include": REGEX}, command_line={"include": ".*"})
+    wanted = rule("proc", "low", image_filename={"include": REGEX}, command_line={"include": include})
 
     result = run_module(ioa_rule_group, by_id(rules=[wanted, net_rule(), rule("on", enabled=True)]))
 
     assert result["changed"] is False
     assert service.calls == [get()]
+    assert [field["name"] for field in ioa_rule_group_utils.field_values(wanted, {})] == ["ImageFilename"]
 
 
 def test_rules_unset_are_not_managed(api, run_module):
