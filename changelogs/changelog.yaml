@@ -1321,6 +1321,52 @@ releases:
         name: sensor_visibility_exclusion_info
         namespace: ''
     release_date: '2026-12-14'
+  4.17.0:
+    changes:
+      bugfixes:
+        - modules - a FalconPy that is older than the minimum now gets the message
+          to upgrade. Before this fix, a module whose FalconPy class was missing in
+          the installed version (for example ``case_info`` with FalconPy ``1.5.0``)
+          said that FalconPy was not installed. When FalconPy is not installed at
+          all, the modules now give the standard Ansible message for a missing Python
+          library.
+        - modules, lookup and inventory plugins, rtr connection - send the full API
+          URL of the ``cloud`` value to FalconPy. Before this fix, FalconPy ``1.6.4``
+          and older sent ``us-3`` to ``https://us-3``, and FalconPy ``1.5.0`` did
+          the same for ``us-gov-2``, so every API call to those clouds failed.
+      minor_changes:
+        - The collection now needs FalconPy ``1.6.5`` or later. All modules, lookup
+          plugins, inventory plugins and the ``rtr`` connection plugin check this
+          one minimum, and the modules no longer have their own minimum versions.
+          ``requirements.txt`` now asks for ``crowdstrike-falconpy>=1.6.5`` instead
+          of pinning ``1.6.4``.
+      release_summary: '| Release Date: 2026-12-24
+
+        | `Release Notes: <https://github.com/CrowdStrike/ansible_collection_falcon/releases/tag/4.17.0>`__
+
+        '
+    fragments:
+      - 4.17.0.yml
+      - certificate-exclusion-followup.yml
+      - exclusion-utils-page-size-global-flag.yml
+      - falconpy-minimum-1-6-5.yml
+    modules:
+      - description: Manage Falcon certificate based exclusions
+        name: certificate_exclusion
+        namespace: ''
+      - description: Get information about Falcon certificate based exclusions
+        name: certificate_exclusion_info
+        namespace: ''
+      - description: Manage Falcon custom IOCs
+        name: custom_ioc
+        namespace: ''
+      - description: Get information about Falcon custom IOCs
+        name: custom_ioc_info
+        namespace: ''
+      - description: Get information about Falcon user roles
+        name: user_role_info
+        namespace: ''
+    release_date: '2026-12-24'
   4.2.0:
     changes:
       minor_changes:

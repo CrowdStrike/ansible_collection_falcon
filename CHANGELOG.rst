@@ -4,6 +4,35 @@ Ansible CrowdStrike Falcon Collection Release Notes
 
 .. contents:: Topics
 
+v4.17.0
+=======
+
+Release Summary
+---------------
+
+| Release Date: 2026-12-24
+| `Release Notes: <https://github.com/CrowdStrike/ansible_collection_falcon/releases/tag/4.17.0>`__
+
+Minor Changes
+-------------
+
+- The collection now needs FalconPy ``1.6.5`` or later. All modules, lookup plugins, inventory plugins and the ``rtr`` connection plugin check this one minimum, and the modules no longer have their own minimum versions. ``requirements.txt`` now asks for ``crowdstrike-falconpy>=1.6.5`` instead of pinning ``1.6.4``.
+
+Bugfixes
+--------
+
+- modules - a FalconPy that is older than the minimum now gets the message to upgrade. Before this fix, a module whose FalconPy class was missing in the installed version (for example ``case_info`` with FalconPy ``1.5.0``) said that FalconPy was not installed. When FalconPy is not installed at all, the modules now give the standard Ansible message for a missing Python library.
+- modules, lookup and inventory plugins, rtr connection - send the full API URL of the ``cloud`` value to FalconPy. Before this fix, FalconPy ``1.6.4`` and older sent ``us-3`` to ``https://us-3``, and FalconPy ``1.5.0`` did the same for ``us-gov-2``, so every API call to those clouds failed.
+
+New Modules
+-----------
+
+- crowdstrike.falcon.certificate_exclusion - Manage Falcon certificate based exclusions
+- crowdstrike.falcon.certificate_exclusion_info - Get information about Falcon certificate based exclusions
+- crowdstrike.falcon.custom_ioc - Manage Falcon custom IOCs
+- crowdstrike.falcon.custom_ioc_info - Get information about Falcon custom IOCs
+- crowdstrike.falcon.user_role_info - Get information about Falcon user roles
+
 v4.16.0
 =======
 
