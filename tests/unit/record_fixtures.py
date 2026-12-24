@@ -101,6 +101,10 @@ HEX32_RE = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{32}(?![0-9a-fA-F])")
 # other services return public 64-hex values (sensor installer sha256 hashes).
 HEX64_RE = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{64}(?![0-9a-fA-F])")
 HEX64_ID_SERVICES = {"custom_ioc"}
+# Installation tokens: the "value" key is the secret that installs a sensor,
+# and the "label" is a tenant name. Other services use "value" for public data
+# (custom IOC values), so only these services redact it.
+TOKEN_VALUE_SERVICES = {"install_token"}
 UUID_RE = re.compile(
     r"(?<![0-9a-fA-F-])[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
     r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?![0-9a-fA-F])"
@@ -144,7 +148,7 @@ DROP_KEYS = {"trace_id", "powered_by"}
 # The values that the Sanitizer makes. --only compares them across runs.
 FAKE_VALUE_RE = re.compile(
     r"0{24}\d{8}|00000000-0000-0000-0000-\d{12}|user\d+@example\.com|192\.0\.2\.\d+|2001:db8::[0-9a-f]+"
-    r"|00-00-5e-00-53-[0-9a-f]{2}|opaque-token-\d+|\b(?:host|tag|asset)\d+\b"
+    r"|00-00-5e-00-53-[0-9a-f]{2}|opaque-token-\d+|\b(?:host|tag|asset|token)\d+\b"
 )
 
 
@@ -166,13 +170,16 @@ class Sanitizer:
     example) stay correct.
     """
 
-    def __init__(self, hex64_ids=False):
+    def __init__(self, hex64_ids=False, token_values=False):
         # hex64_ids: fake the 64-hex values of "id" keys, and the same values
         # anywhere else. Other 64-hex values (IOC sha256 values) stay.
         self.hex64_ids = hex64_ids
+        # token_values: redact "value" keys and fake the "label" keys that do
+        # not start with "ansible-" (installation tokens).
+        self.token_values = token_values
         self.maps = {
             "hex": {}, "uuid": {}, "email": {}, "host": {}, "ip": {}, "mac": {}, "tag": {},
-            "asset": {}, "opaque": {}, "hex64": {},
+            "asset": {}, "opaque": {}, "hex64": {}, "label": {}, "secret": {},
         }
 
     def _fake(self, kind, value, make):
@@ -231,6 +238,11 @@ class Sanitizer:
             return self._fake("hex64", value, lambda n: "%064d" % n)
         if key in TOKEN_KEYS:
             return "REDACTED" if value else value
+        if self.token_values and key == "value":
+            # Keep the original only for leaks(), which checks that it is not in a file.
+            return self._fake("secret", value, lambda n: "REDACTED") if value else value
+        if self.token_values and key == "label" and value and not value.startswith("ansible-"):
+            return self._fake("label", value, lambda n: "token%d" % n)
         if key in OPAQUE_KEYS and value:
             return self._fake("opaque", value, lambda n: "opaque-token-%d" % n)
         if key in URL_KEYS and value:
@@ -3457,6 +3469,170 @@ def record_precedence(rec, creds):
         cleanup()
 
 
+ITOK_PREFIX = "%s-itok-" % PREFIX
+
+
+def install_token_cleanup(rec, falcon, made):
+    """Delete the fixture tokens: the prefix search (all pages) and the IDs in made.
+
+    Raise SystemExit when one is left. Only tokens whose label has the
+    fixture prefix, or that this run made, are deleted.
+    """
+    if rec.dry_run:
+        return
+
+    def fixture_ids():
+        found, offset = [], 0
+        while True:
+            page = resources(falcon.tokens_query(filter="label:*'%s*'" % ITOK_PREFIX, limit=1000, offset=offset))
+            found += [i for i in page if isinstance(i, str)]
+            if len(page) < 1000:
+                return found
+            offset += len(page)
+
+    found = fixture_ids()
+    tokens = resources(falcon.tokens_read(ids=found)) if found else []
+    own = {t["id"] for t in tokens if isinstance(t, dict) and (t.get("label") or "").startswith(ITOK_PREFIX)}
+    # A token that this run made is deleted also when its label changed.
+    own = sorted(own | set(made))
+    if own:
+        falcon.tokens_delete(ids=own)
+    left = resources(falcon.tokens_read(ids=own)) if own else []
+    if left or fixture_ids():
+        raise SystemExit("error: installation token fixture(s) were not deleted")
+
+
+def record_install_token(rec, creds):
+    """Record the InstallationTokens reads of install_token_info. Read-only.
+
+    The tenant tokens are only read. The Sanitizer redacts each token value
+    and fakes each label (TOKEN_VALUE_SERVICES). Every search uses the kwargs
+    of the module: limit 1000 and offset 0 for a full read.
+    """
+    from falconpy import InstallationTokens
+
+    falcon = InstallationTokens(**creds)
+    missing_id = "f" * 32
+    # Delete the fixture tokens of a stopped run before the reads, so that no read records them.
+    install_token_cleanup(rec, falcon, [])
+    if rec.cleanup_only:
+        return
+
+    everything = rec.call(
+        "query_all", "tokens_query", falcon.tokens_query, limit=1000, offset=0,
+    )
+    ids = [i for i in resources(everything) if isinstance(i, str)] or ["0" * 32]
+    rec.call("query_page1", "tokens_query", falcon.tokens_query, limit=2, offset=0)
+    rec.call("query_page2", "tokens_query", falcon.tokens_query, limit=2, offset=2)
+    tokens = rec.call("read_all", "tokens_read", falcon.tokens_read, ids=ids)
+    label = (resources(tokens) or [{"label": PREFIX}])[0].get("label") or PREFIX
+    rec.call(
+        "query_by_name", "tokens_query", falcon.tokens_query,
+        filter="label:'%s'" % label, limit=1000, offset=0,
+    )
+    rec.call(
+        "query_by_name_missing", "tokens_query", falcon.tokens_query,
+        filter="label:'%s-missing'" % PREFIX, limit=1000, offset=0,
+    )
+    rec.call("read_found_missing", "tokens_read", falcon.tokens_read, ids=[ids[0], missing_id])
+    rec.call("read_missing", "tokens_read", falcon.tokens_read, ids=[missing_id])
+    rec.call("read_bad_id", "tokens_read", falcon.tokens_read, ids=["not-an-id"])
+    rec.call(
+        "query_bad_filter", "tokens_query", falcon.tokens_query,
+        filter="badfield:'x'", limit=1000, offset=0,
+    )
+    rec.call(
+        "query_bad_sort", "tokens_query", falcon.tokens_query,
+        sort="last_used_timestamp.desc", limit=1000, offset=0,
+    )
+    # After the reads, so that the fake IDs of the tenant tokens stay the same.
+    record_install_token_crud(rec, falcon, missing_id)
+
+
+def record_install_token_crud(rec, falcon, missing_id):
+    """Record the calls of install_token: create, find, update, revoke and delete.
+
+    Only throwaway tokens with the fixture prefix are created, updated and
+    deleted; the other tokens of the tenant are never written. The bodies are
+    the bodies that the module sends. Each token expires in one day, except
+    the token that never expires.
+    """
+    import datetime
+
+    prefix = ITOK_PREFIX
+    bad_id = "not-an-id"
+    made = []
+
+    def in_days(days):
+        moment = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=days)
+        return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def check_label(body):
+        label = body.get("label")
+        if label is not None and not label.startswith(prefix):
+            raise SystemExit("error: refusing to write an installation token named %r" % label)
+
+    def check_ids(ids):
+        foreign = [i for i in ids if i not in made and i not in (missing_id, bad_id)]
+        if foreign:
+            raise SystemExit("error: refusing to write installation tokens that this run did not create")
+
+    def create(case, label, expires):
+        body = {"label": label, "expires_timestamp": expires, "type": "customer_managed"}
+        check_label(body)
+        response = rec.call(case, "tokens_create", falcon.tokens_create, body=body)
+        found = [t["id"] for t in resources(response) if isinstance(t, dict) and t.get("id")]
+        if rec.dry_run:
+            found = ["%032d" % (90 + len(rec.cases))]
+        made.extend(found)
+        return found[0] if found else missing_id
+
+    def update(case, token_id, body):
+        check_label(body)
+        check_ids([token_id])
+        return rec.call(case, "tokens_update", falcon.tokens_update, ids=[token_id], body=body)
+
+    def delete(case, token_id):
+        check_ids([token_id])
+        return rec.call(case, "tokens_delete", falcon.tokens_delete, ids=[token_id])
+
+    def query(case, label):
+        return rec.call(
+            case, "tokens_query", falcon.tokens_query, filter="label:'%s'" % label, limit=1000, offset=0,
+        )
+
+    label = prefix + "a"
+    try:
+        token_id = create("crud_create", label, in_days(1))
+        never_id = create("crud_create_never", prefix + "never", None)
+        query("crud_find_one", label)
+        rec.call("crud_read", "tokens_read", falcon.tokens_read, ids=[token_id])
+        rec.call("crud_read_never", "tokens_read", falcon.tokens_read, ids=[never_id])
+        dup_id = create("crud_create_dup", label, in_days(1))
+        query("crud_find_two", label)
+        rec.call("crud_read_two", "tokens_read", falcon.tokens_read, ids=[token_id, dup_id])
+
+        update("crud_update_label", token_id, {"label": prefix + "b"})
+        update("crud_update_expiry", token_id, {"expires_timestamp": in_days(2)})
+        update("crud_update_clear", token_id, {"expires_timestamp": None})
+        update("crud_update_revoke", token_id, {"revoked": True})
+        rec.call("crud_read_revoked", "tokens_read", falcon.tokens_read, ids=[token_id])
+        update("crud_update_unrevoke", token_id, {"revoked": False})
+
+        revoke_id = create("crud_create_for_revoke", prefix + "revoke", in_days(1))
+        update("crud_revoke_new", revoke_id, {"revoked": True})
+
+        update("crud_update_missing", missing_id, {"label": prefix + "missing"})
+        update("crud_update_bad_label", dup_id, {"label": prefix + "bad.label"})
+        create("crud_create_past", prefix + "past", in_days(-1))
+
+        delete("crud_delete", token_id)
+        delete("crud_delete_again", token_id)
+        rec.call("crud_delete_bad", "tokens_delete", falcon.tokens_delete, ids=[bad_id])
+    finally:
+        install_token_cleanup(rec, falcon, made)
+
+
 def record_custom_ioc(rec, creds):
     """Record the IOC calls of custom_ioc_info.
 
@@ -3745,6 +3921,7 @@ SCENARIOS = {
     "certificate_exclusion": record_certificate_exclusion,
     "custom_ioc": record_custom_ioc,
     "user_role": record_user_role,
+    "install_token": record_install_token,
 }
 
 
@@ -3783,7 +3960,7 @@ def parse_only(names, services):
     if unselected:
         raise ValueError("--only names no case of: %s" % ", ".join(unselected))
     for service, cases in sorted(selected.items()):
-        rec = Recorder(service, Sanitizer(hex64_ids=service in HEX64_ID_SERVICES), dry_run=True)
+        rec = Recorder(service, Sanitizer(hex64_ids=service in HEX64_ID_SERVICES, token_values=service in TOKEN_VALUE_SERVICES), dry_run=True)
         with contextlib.redirect_stdout(io.StringIO()):
             SCENARIOS[service](rec, {})
         unknown = sorted(cases - set(rec.cases))
@@ -3920,7 +4097,7 @@ def main():
         # Each service gets its own Sanitizer, so its fake IDs do not depend
         # on the other services that are recorded in the same run.
         rec = Recorder(
-            service, Sanitizer(hex64_ids=service in HEX64_ID_SERVICES), args.dry_run, args.wait, args.cleanup
+            service, Sanitizer(hex64_ids=service in HEX64_ID_SERVICES, token_values=service in TOKEN_VALUE_SERVICES), args.dry_run, args.wait, args.cleanup
         )
         rec.rtr_device_id = args.rtr_device_id
         SCENARIOS[service](rec, creds)

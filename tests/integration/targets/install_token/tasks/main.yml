@@ -1,0 +1,472 @@
+---
+# Integration tests for the install_token module
+#
+# Requirements:
+#   FALCON_CLIENT_ID     - API client ID
+#   FALCON_CLIENT_SECRET - API client secret
+#   FALCON_CLOUD         - Falcon cloud region (optional, defaults to us-1)
+#
+# API scopes: Installation Tokens [READ, WRITE]
+#
+# The test creates installation tokens named <prefix>-<suffix>. Each token
+# expires one day after the run, except the tokens that test a token that
+# never expires. It creates, updates, revokes, renames and deletes them, runs
+# the module examples, check mode, diff mode and a second run of each change,
+# and reads each change back with install_token_info. It does not change any
+# other installation token.
+#
+# A token value is a secret. Each task that returns a value has no_log, and
+# every other task leaves include_value at its default (false).
+#
+# Cleanup: the always section searches with filter
+# "label:*'<prefix>-*'", which matches the labels of this run, deletes each
+# token whose label starts with <prefix>- by ID, and then checks that no token
+# of this run is left. Tokens of another run are not touched.
+
+- name: Gather minimal facts for timestamp
+  ansible.builtin.setup:
+    gather_subset:
+      - date_time
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: Set the test prefix and times
+  ansible.builtin.set_fact:
+    itok_prefix: "ansible-int-itok-{{ ansible_facts.date_time.iso8601_basic_short | lower }}"
+    itok_missing_id: "{{ 'f' * 32 }}"
+    # One day and two days from now, in UTC, in the form that the API stores.
+    itok_exp1: "{{ '%Y-%m-%dT%H:%M:%SZ' | strftime(ansible_facts.date_time.epoch | int + 86400, utc=true) }}"
+    itok_exp2: "{{ '%Y-%m-%dT%H:%M:%SZ' | strftime(ansible_facts.date_time.epoch | int + 172800, utc=true) }}"
+    # The same instant as itok_exp1, written in the +02:00 zone.
+    itok_exp1_tz: "{{ '%Y-%m-%dT%H:%M:%S+02:00' | strftime(ansible_facts.date_time.epoch | int + 86400 + 7200, utc=true) }}"
+
+- name: Set the test names
+  ansible.builtin.set_fact:
+    itok_cleanup_filter: "label:*'{{ itok_prefix }}-*'"
+    itok_a_name: "{{ itok_prefix }}-a"
+    itok_a_new_name: "{{ itok_prefix }}-a-new"
+    itok_rev_name: "{{ itok_prefix }}-rev"
+    itok_val_name: "{{ itok_prefix }}-val"
+    itok_b_name: "{{ itok_prefix }}-b"
+    itok_badexp_name: "{{ itok_prefix }}-badexp"
+
+- name: Run the install_token lifecycle
+  block:
+    # ---- Create ----
+    - name: "CREATE | Create the token in check mode"
+      crowdstrike.falcon.install_token:
+        name: "{{ itok_a_name }}"
+        expires_timestamp: "{{ itok_exp1 }}"
+      check_mode: true
+      register: itok_a_check
+
+    - name: "CREATE | Search for the token after check mode"
+      crowdstrike.falcon.install_token_info:
+        name: "{{ itok_a_name }}"
+      register: itok_a_check_info
+
+    - name: "CREATE | Verify that check mode made no token"
+      ansible.builtin.assert:
+        that:
+          - itok_a_check is changed
+          - itok_a_check.install_token.id is not defined
+          - itok_a_check.install_token.label == itok_a_name
+          - itok_a_check_info.install_tokens | length == 0
+        fail_msg: "Check mode did not predict the create, or made a token"
+
+    # The example values are replaced with the values of this run.
+    - name: "EXAMPLE | Create an installation token that expires"
+      crowdstrike.falcon.install_token:
+        name: "{{ itok_a_name }}"
+        expires_timestamp: "{{ itok_exp1 }}"
+      register: itok_a
+
+    - name: "CREATE | Search with the cleanup filter"
+      crowdstrike.falcon.install_token_info:
+        filter: "{{ itok_cleanup_filter }}"
+      register: itok_cleanup_probe
+
+    - name: "CREATE | Verify the create and the cleanup filter"
+      ansible.builtin.assert:
+        that:
+          - itok_a is changed
+          - itok_a.install_token.id | length == 32
+          - itok_a.install_token.label == itok_a_name
+          - itok_a.install_token.status == 'valid'
+          - itok_a.install_token.expires_timestamp == itok_exp1
+          - "'value' not in itok_a.install_token"
+          - itok_a.install_token.id in (itok_cleanup_probe.install_tokens | map(attribute='id') | list)
+        fail_msg: "The create returned unexpected data, or the cleanup filter did not find the token"
+
+    - name: "CREATE | Create the token again"
+      crowdstrike.falcon.install_token:
+        name: "{{ itok_a_name }}"
+        expires_timestamp: "{{ itok_exp1 }}"
+      register: itok_a_again
+
+    - name: "CREATE | Create the token again with the time in another zone"
+      crowdstrike.falcon.install_token:
+        name: "{{ itok_a_name }}"
+        expires_timestamp: "{{ itok_exp1_tz }}"
+      register: itok_a_tz
+
+    - name: "CREATE | Verify idempotence"
+      ansible.builtin.assert:
+        that:
+          - itok_a_again is not changed
+          - itok_a_again.install_token.id == itok_a.install_token.id
+          - itok_a_tz is not changed
+          - itok_a_tz.install_token.expires_timestamp == itok_exp1
+        fail_msg: "A second create, or the same time in another zone, changed the token"
+
+    # ---- Update ----
+    - name: "UPDATE | Change the expiry in diff mode"
+      crowdstrike.falcon.install_token:
+        name: "{{ itok_a_name }}"
+        expires_timestamp: "{{ itok_exp2 }}"
+      diff: true
+      register: itok_a_upd
+
+    - name: "UPDATE | Read the token"
+      crowdstrike.falcon.install_token_info:
+        token_ids:
+          - "{{ itok_a.install_token.id }}"
+      register: itok_a_upd_info
+
+    - name: "UPDATE | Verify the update and the diff"
+      ansible.builtin.assert:
+        that:
+          - itok_a_upd is changed
+          - "itok_a_upd.diff.before == {'name': itok_a_name, 'expires_timestamp': itok_exp1, 'revoked': false}"
+          - "itok_a_upd.diff.after == {'name': itok_a_name, 'expires_timestamp': itok_exp2, 'revoked': false}"
+          - (itok_a_upd | to_json) is not search('"value"')
+          - itok_a_upd_info.install_tokens[0].expires_timestamp == itok_exp2
+        fail_msg: "The expiry update or its diff is wrong"
+
+    - name: "EXAMPLE | Make the installation token never expire"
+      crowdstrike.falcon.install_token:
+        name: "{{ itok_a_name }}"
+        expires_timestamp: ""
+      register: itok_a_clear
+
+    - name: "UPDATE | Make the token never expire again"
+      crowdstrike.falcon.install_token:
+        name: "{{ itok_a_name }}"
+        expires_timestamp: ""
+      register: itok_a_clear_again
+
+    - name: "UPDATE | Read the token after the clear"
+      crowdstrike.falcon.install_token_info:
+        token_ids:
+          - "{{ itok_a.install_token.id }}"
+      register: itok_a_clear_info
+
+    - name: "UPDATE | Verify the expiry clear"
+      ansible.builtin.assert:
+        that:
+          - itok_a_clear is changed
+          - itok_a_clear.install_token.expires_timestamp is none
+          - itok_a_clear_again is not changed
+          - itok_a_clear_info.install_tokens[0].expires_timestamp is none
+        fail_msg: "The expiry clear did not apply or was not idempotent"
+
+    # ---- Revoke ----
+    - name: "REVOKE | Revoke the token in check mode"
+      crowdstrike.falcon.install_token:
+        token_id: "{{ itok_a.install_token.id }}"
+        revoked: true
+      check_mode: true
+      register: itok_a_rev_check
+
+    - name: "EXAMPLE | Revoke an installation token by ID"
+      crowdstrike.falcon.install_token:
+        token_id: "{{ itok_a.install_token.id }}"
+        revoked: true
+      register: itok_a_rev
+
+    - name: "REVOKE | Revoke the token again"
+      crowdstrike.falcon.install_token:
+        token_id: "{{ itok_a.install_token.id }}"
+        revoked: true
+      register: itok_a_rev_again
+
+    - name: "REVOKE | Read the revoked token"
+      crowdstrike.falcon.install_token_info:
+        token_ids:
+          - "{{ itok_a.install_token.id }}"
+      register: itok_a_rev_info
+
+    - name: "REVOKE | Make the token valid again in check mode"
+      crowdstrike.falcon.install_token:
+        token_id: "{{ itok_a.install_token.id }}"
+        revoked: false
+      check_mode: true
+      register: itok_a_unrev_check
+
+    - name: "REVOKE | Make the token valid again"
+      crowdstrike.falcon.install_token:
+        token_id: "{{ itok_a.install_token.id }}"
+        revoked: false
+      register: itok_a_unrev
+
+    - name: "REVOKE | Read the token after the un-revoke"
+      crowdstrike.falcon.install_token_info:
+        token_ids:
+          - "{{ itok_a.install_token.id }}"
+      register: itok_a_unrev_info
+
+    - name: "REVOKE | Verify the revoke and the un-revoke"
+      ansible.builtin.assert:
+        that:
+          - itok_a_rev_check is changed
+          - itok_a_rev_check.install_token.status == 'revoked'
+          # Check mode cannot know the revoke time that the API sets.
+          - "'revoked_timestamp' not in itok_a_rev_check.install_token"
+          - itok_a_rev is changed
+          - itok_a_rev.install_token.status == 'revoked'
+          - itok_a_rev.install_token.revoked_timestamp is not none
+          - itok_a_rev_again is not changed
+          - itok_a_rev_info.install_tokens[0].status == 'revoked'
+          - itok_a_unrev_check is changed
+          - itok_a_unrev_check.install_token.status == 'valid'
+          - itok_a_unrev_check.install_token.revoked_timestamp is none
+          - itok_a_unrev is changed
+          - itok_a_unrev.install_token.revoked_timestamp is none
+          - itok_a_unrev_info.install_tokens[0].status == 'valid'
+        fail_msg: "The revoke or the un-revoke did not apply, was not idempotent, or check mode did not match"
+
+    # ---- Rename ----
+    - name: "EXAMPLE | Rename an installation token"
+      crowdstrike.falcon.install_token:
+        token_id: "{{ itok_a.install_token.id }}"
+        name: "{{ itok_a_new_name }}"
+      register: itok_a_ren
+
+    - name: "RENAME | Find the token by its new name"
+      crowdstrike.falcon.install_token_info:
+        name: "{{ itok_a_new_name }}"
+      register: itok_a_ren_info
+
+    - name: "RENAME | Verify the rename"
+      ansible.builtin.assert:
+        that:
+          - itok_a_ren is changed
+          - itok_a_ren.install_token.label == itok_a_new_name
+          - itok_a_ren_info.install_tokens | length == 1
+          - itok_a_ren_info.install_tokens[0].id == itok_a.install_token.id
+        fail_msg: "The rename did not apply"
+
+    # ---- Create revoked ----
+    - name: "CREATE REVOKED | Create a revoked token"
+      crowdstrike.falcon.install_token:
+        name: "{{ itok_rev_name }}"
+        expires_timestamp: "{{ itok_exp1 }}"
+        revoked: true
+      register: itok_rev
+
+    - name: "CREATE REVOKED | Read the revoked token"
+      crowdstrike.falcon.install_token_info:
+        token_ids:
+          - "{{ itok_rev.install_token.id }}"
+      register: itok_rev_info
+
+    - name: "CREATE REVOKED | Verify the revoked token"
+      ansible.builtin.assert:
+        that:
+          - itok_rev is changed
+          - itok_rev.install_token.status == 'revoked'
+          - itok_rev_info.install_tokens[0].status == 'revoked'
+        fail_msg: "The token was not created revoked"
+
+    # ---- Value ----
+    # The example sets no expiry, so this token never expires.
+    - name: "EXAMPLE | Create an installation token and get its value"
+      crowdstrike.falcon.install_token:
+        name: "{{ itok_val_name }}"
+        include_value: true
+      no_log: true
+      register: token
+
+    # The falcon_configure example needs a host with a sensor, so the target
+    # only checks the value that the role would get.
+    - name: "VALUE | Verify the value that the falcon_configure example uses"
+      ansible.builtin.assert:
+        that:
+          - token is changed
+          - token.install_token.value | length > 0
+          - token.install_token.expires_timestamp is none
+        quiet: true
+      no_log: true
+
+    - name: "VALUE | Run the token task without include_value"
+      crowdstrike.falcon.install_token:
+        name: "{{ itok_val_name }}"
+      register: itok_val_novalue
+
+    - name: "VALUE | Verify that the value is not returned"
+      ansible.builtin.assert:
+        that:
+          - itok_val_novalue is not changed
+          - "'value' not in itok_val_novalue.install_token"
+        fail_msg: "The value was returned without include_value"
+
+    # ---- Duplicate name ----
+    - name: "DUPLICATE | Create a second token"
+      crowdstrike.falcon.install_token:
+        name: "{{ itok_b_name }}"
+        expires_timestamp: "{{ itok_exp1 }}"
+      register: itok_b
+
+    - name: "DUPLICATE | Give the second token the name of the first token"
+      crowdstrike.falcon.install_token:
+        token_id: "{{ itok_b.install_token.id }}"
+        name: "{{ itok_a_new_name }}"
+      register: itok_b_dup
+
+    - name: "DUPLICATE | Find a token by the name that two tokens have"
+      crowdstrike.falcon.install_token:
+        name: "{{ itok_a_new_name }}"
+      register: itok_dup_name
+      ignore_errors: true
+
+    - name: "DUPLICATE | Delete the second token by ID"
+      crowdstrike.falcon.install_token:
+        token_id: "{{ itok_b.install_token.id }}"
+        state: absent
+      register: itok_b_del
+
+    - name: "DUPLICATE | Find the tokens with the shared name"
+      crowdstrike.falcon.install_token_info:
+        name: "{{ itok_a_new_name }}"
+      register: itok_dup_info
+
+    - name: "DUPLICATE | Verify the duplicate name check"
+      ansible.builtin.assert:
+        that:
+          - itok_b_dup is changed
+          - itok_dup_name is failed
+          - itok_dup_name is not changed
+          - "'More than one installation token is named' in itok_dup_name.msg"
+          - itok_b_del is changed
+          - itok_dup_info.install_tokens | length == 1
+          - itok_dup_info.install_tokens[0].id == itok_a.install_token.id
+        fail_msg: "Two tokens with the same name did not fail, or the fix did not apply"
+
+    # ---- Missing token ----
+    - name: "MISSING | Update a token ID that does not exist"
+      crowdstrike.falcon.install_token:
+        token_id: "{{ itok_missing_id }}"
+        revoked: true
+      register: itok_missing
+      ignore_errors: true
+
+    - name: "MISSING | Delete a token ID that does not exist"
+      crowdstrike.falcon.install_token:
+        token_id: "{{ itok_missing_id }}"
+        state: absent
+      register: itok_missing_absent
+
+    - name: "MISSING | Verify the missing token"
+      ansible.builtin.assert:
+        that:
+          - itok_missing is failed
+          - itok_missing is not changed
+          - "'Installation token not found' in itok_missing.msg"
+          - itok_missing_absent is not changed
+        fail_msg: "A missing token ID did not fail with state present, or changed with state absent"
+
+    # ---- Bad expiry ----
+    - name: "BAD EXPIRY | Create a token with a date and no time"
+      crowdstrike.falcon.install_token:
+        name: "{{ itok_badexp_name }}"
+        expires_timestamp: "2027-01-01"
+      register: itok_badexp
+      ignore_errors: true
+
+    - name: "BAD EXPIRY | Search for the token"
+      crowdstrike.falcon.install_token_info:
+        name: "{{ itok_badexp_name }}"
+      register: itok_badexp_info
+
+    - name: "BAD EXPIRY | Verify that the module failed before any write"
+      ansible.builtin.assert:
+        that:
+          - itok_badexp is failed
+          - itok_badexp is not changed
+          - "'must be an RFC 3339 time' in itok_badexp.msg"
+          - itok_badexp_info.install_tokens | length == 0
+        fail_msg: "A bad expiry did not fail, or made a token"
+
+    # ---- Delete ----
+    - name: "DELETE | Delete the token in check mode"
+      crowdstrike.falcon.install_token:
+        name: "{{ itok_val_name }}"
+        state: absent
+      check_mode: true
+      register: itok_val_del_check
+
+    - name: "DELETE | Read the token after check mode"
+      crowdstrike.falcon.install_token_info:
+        name: "{{ itok_val_name }}"
+      register: itok_val_del_check_info
+
+    - name: "EXAMPLE | Delete an installation token"
+      crowdstrike.falcon.install_token:
+        name: "{{ itok_val_name }}"
+        state: absent
+      register: itok_val_del
+
+    - name: "DELETE | Delete the token again, with a time that state absent ignores"
+      crowdstrike.falcon.install_token:
+        name: "{{ itok_val_name }}"
+        state: absent
+        expires_timestamp: "2027-01-01"
+      register: itok_val_del_again
+
+    - name: "DELETE | Search for the deleted token"
+      crowdstrike.falcon.install_token_info:
+        name: "{{ itok_val_name }}"
+      register: itok_val_del_info
+
+    - name: "DELETE | Verify the delete"
+      ansible.builtin.assert:
+        that:
+          - itok_val_del_check is changed
+          - itok_val_del_check_info.install_tokens | length == 1
+          - itok_val_del is changed
+          - itok_val_del.install_token == {}
+          - itok_val_del_again is not changed
+          - itok_val_del_info.install_tokens | length == 0
+        fail_msg: "The delete, its check mode or its second run is wrong"
+
+  always:
+    - name: "CLEANUP | Find the test tokens"
+      crowdstrike.falcon.install_token_info:
+        filter: "{{ itok_cleanup_filter }}"
+      register: itok_cleanup
+      failed_when: false
+
+    - name: "CLEANUP | Delete each test token by ID"
+      crowdstrike.falcon.install_token:
+        token_id: "{{ item.id }}"
+        state: absent
+      loop: "{{ itok_cleanup.install_tokens | default([]) | selectattr('label', 'match', '^' ~ (itok_prefix | regex_escape) ~ '-') | list }}"
+      loop_control:
+        label: "{{ item.id }}"
+      failed_when: false
+
+    - name: "CLEANUP | Search for test tokens that are left"
+      crowdstrike.falcon.install_token_info:
+        filter: "{{ itok_cleanup_filter }}"
+      register: itok_left
+
+    - name: "CLEANUP | Verify that no test token is left"
+      ansible.builtin.assert:
+        that:
+          - itok_left.install_tokens | length == 0
+        fail_msg: "Test tokens are left after the cleanup"

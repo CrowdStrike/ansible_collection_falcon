@@ -103,3 +103,30 @@ def test_custom_ioc_ids_are_fake(path):
     real = [v for v in object_ids(data) if SHA256_RE.fullmatch(v) and not v.isdigit()]
 
     assert real == []
+
+
+def key_values(data, name):
+    if isinstance(data, dict):
+        for key, value in data.items():
+            if key == name:
+                yield value
+            yield from key_values(value, name)
+    elif isinstance(data, list):
+        for value in data:
+            yield from key_values(value, name)
+
+
+FAKE_LABEL_RE = re.compile(r"token\d+|ansible-.*")
+
+
+@pytest.mark.parametrize("path", [p for p in fixture_files() if p.startswith("install_token" + os.sep)])
+def test_install_token_values_redacted_and_labels_fake(path):
+    # A token value lets anyone install a sensor, and a label is a tenant name.
+    with open(os.path.join(FIXTURES_DIR, path)) as f:
+        data = json.load(f)
+
+    values = [v for v in key_values(data, "value") if v not in ("", None, "REDACTED")]
+    labels = [v for v in key_values(data, "label") if not (isinstance(v, str) and FAKE_LABEL_RE.fullmatch(v))]
+
+    assert values == []
+    assert labels == []
