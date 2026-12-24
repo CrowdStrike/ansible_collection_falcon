@@ -180,7 +180,6 @@ def update_settings(falcon, module, result, body):
     handle_return_errors(
         module, result, update_result, "updating the installation token settings"
     )
-    result["changed"] = True
 
 
 def main():

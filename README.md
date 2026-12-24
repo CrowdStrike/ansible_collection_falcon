@@ -65,10 +65,10 @@ Name | Description
 [crowdstrike.falcon.host_group](https://crowdstrike.github.io/ansible_collection_falcon/host_group_module.html)|Manage Falcon host groups
 [crowdstrike.falcon.host_group_info](https://crowdstrike.github.io/ansible_collection_falcon/host_group_info_module.html)|Get information about Falcon host groups
 [crowdstrike.falcon.hunting_rule_download](https://crowdstrike.github.io/ansible_collection_falcon/hunting_rule_download_module.html)|Download CrowdStrike Falcon Hunting rule archives
-[crowdstrike.falcon.intel_rule_download](https://crowdstrike.github.io/ansible_collection_falcon/intel_rule_download_module.html)|Download CrowdStrike Falcon Intel rule files
-[crowdstrike.falcon.intel_rule_info](https://crowdstrike.github.io/ansible_collection_falcon/intel_rule_info_module.html)|Get information about CrowdStrike Falcon Intel rules
 [crowdstrike.falcon.install_token_settings](https://crowdstrike.github.io/ansible_collection_falcon/install_token_settings_module.html)|Manage the installation token settings
 [crowdstrike.falcon.install_token_settings_info](https://crowdstrike.github.io/ansible_collection_falcon/install_token_settings_info_module.html)|Get the installation token settings
+[crowdstrike.falcon.intel_rule_download](https://crowdstrike.github.io/ansible_collection_falcon/intel_rule_download_module.html)|Download CrowdStrike Falcon Intel rule files
+[crowdstrike.falcon.intel_rule_info](https://crowdstrike.github.io/ansible_collection_falcon/intel_rule_info_module.html)|Get information about CrowdStrike Falcon Intel rules
 [crowdstrike.falcon.ioa_exclusion](https://crowdstrike.github.io/ansible_collection_falcon/ioa_exclusion_module.html)|Manage Falcon IOA exclusions
 [crowdstrike.falcon.ioa_exclusion_info](https://crowdstrike.github.io/ansible_collection_falcon/ioa_exclusion_info_module.html)|Get information about Falcon IOA exclusions
 [crowdstrike.falcon.kernel_support_info](https://crowdstrike.github.io/ansible_collection_falcon/kernel_support_info_module.html)|Get information about kernels supported by the Falcon Sensor for Linux
