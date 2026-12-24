@@ -58,8 +58,9 @@ has. They skip their tests unless you opt in:
     CID's email domain allowlist whose mailbox accepts +tag addresses; the
     target makes and deletes users at <name>+ansible-int-user-<ts>-<tag>@<domain>)
   * ``FALCON_TEST_DEFAULT_POLICY=1``: the sensor_update_policy target also
-    changes the Mac platform_default sensor update policy and restores it
-    (run it between a snapshot and a verify of the default policies)
+    changes the Mac platform_default sensor update policy, restores it and
+    checks it against the copy it saved first (test tenant only, one run at
+    a time; see tests/README.md)
 
 'uv run' reads the script metadata at the top of this file and installs
 ansible-core, FalconPy and python-dotenv in a temporary environment. The

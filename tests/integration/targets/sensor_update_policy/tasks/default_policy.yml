@@ -6,6 +6,17 @@
 # These tasks never send build, build_arm64, uninstall_protection or
 # description to the default policy: they change only its scheduler.
 - name: Run the platform_default tests
+  vars:
+    # The values of sup_default_policy that the module can write, for the snapshot compare.
+    sup_default_writable:
+      name: "{{ sup_default_policy.name }}"
+      description: "{{ sup_default_policy.description | default('') }}"
+      enabled: "{{ sup_default_policy.enabled }}"
+      groups: "{{ sup_default_policy.groups | default([]) }}"
+      build: "{{ sup_default_policy.settings.build | default('') }}"
+      uninstall_protection: "{{ sup_default_policy.settings.uninstall_protection | default('') }}"
+      scheduler: "{{ sup_default_policy.settings.scheduler | default({}) }}"
+      variants: "{{ sup_default_policy.settings.variants | default([]) }}"
   block:
     - name: "DEFAULT | Read the Mac platform_default policy"
       crowdstrike.falcon.sensor_update_policy_info:
@@ -25,10 +36,15 @@
           The Mac platform_default policy was not found, or its scheduler has no timezone.
           The block stops here, before any write, because the restore needs a timezone
 
-    - name: "DEFAULT | Save the policy ID and the scheduler to restore"
+    # The snapshot: the always section restores the scheduler and compares the values that the
+    # module can write. The API fills in others (sensor_version, stage) that a sensor release can change.
+    - name: "DEFAULT | Save the policy ID, the scheduler to restore and the policy to compare"
       ansible.builtin.set_fact:
         sup_default_id: "{{ sup_default_info.policies[0].id }}"
         sup_default_scheduler: "{{ sup_default_info.policies[0].settings.scheduler }}"
+        sup_default_saved: "{{ sup_default_writable }}"
+      vars:
+        sup_default_policy: "{{ sup_default_info.policies[0] }}"
 
     # A timezone that differs from the saved one, so that the update is a change.
     - name: "DEFAULT | Set the scheduler of the test"
@@ -218,9 +234,15 @@
       when: sup_default_restore is not skipped
       register: sup_default_restored
 
-    - name: "DEFAULT | Verify the scheduler was restored"
+    - name: "DEFAULT | Verify the Mac default policy matches the snapshot"
       ansible.builtin.assert:
         that:
           - sup_default_restored.policies[0].settings.scheduler == sup_default_scheduler
-        fail_msg: "The scheduler of the Mac default policy was not restored"
+          - sup_default_now == sup_default_saved
+        fail_msg: >-
+          The Mac default policy does not match the snapshot of the start of the run. Set it back by hand.
+          Snapshot: {{ sup_default_saved | to_json }}
+      vars:
+        sup_default_policy: "{{ sup_default_restored.policies[0] }}"
+        sup_default_now: "{{ sup_default_writable }}"
       when: sup_default_restore is not skipped

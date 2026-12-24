@@ -20,9 +20,11 @@
 # With FALCON_TEST_DEFAULT_POLICY=1, the target also changes the update
 # schedule of the Mac platform_default sensor update policy, and restores it
 # at the end. This policy applies to every Mac host with no other sensor
-# update policy, so run it only on a test tenant, between a snapshot and a
-# verify of the default policies. It also checks that the module refuses to
-# delete, rename or disable the default policy or to assign host groups to it.
+# update policy, so run it only on a test tenant. It saves the policy first,
+# restores the scheduler in always, and fails when the policy then differs
+# from what it saved. Two runs must not overlap on one tenant. It also checks
+# that the module refuses to delete, rename or disable the default policy or
+# to assign host groups to it.
 
 - name: Gather minimal facts for timestamp
   ansible.builtin.setup:
@@ -595,7 +597,7 @@
       ansible.builtin.debug:
         msg: >-
           Set FALCON_TEST_DEFAULT_POLICY=1 to run the platform_default tests (they change the
-          Mac default policy and restore it; run them between a snapshot and a verify)
+          Mac default policy and restore it; test tenant only, see tests/README.md)
       when: lookup('env', 'FALCON_TEST_DEFAULT_POLICY') != '1'
 
     - name: Run the platform_default tests
