@@ -639,9 +639,13 @@ def record_prevention_policy(rec, creds):
 
     if rec.cleanup_only:
         cleanup()
+        cleanup_prevention_policy_ioa_groups(rec, creds)
         return
 
     cleanup()
+    # A stopped run can leave IOA rule groups, and a second group with the
+    # same name would put a duplicate in ioa_search_lin.
+    cleanup_prevention_policy_ioa_groups(rec, creds)
     try:
         ids = []
         for name, platform in created_names:
@@ -753,8 +757,195 @@ def record_prevention_policy(rec, creds):
             ids=[missing_id], action_parameters=[{"name": "group_id", "value": group_ids[0]}],
         )
         rec.call("delete", "delete_policies", falcon.delete_policies, ids=[crud_id])
+
+        # After every case above, so that their fake IDs do not move.
+        record_prevention_policy_settings(rec, creds, falcon, missing_id)
+
+        # prevention_policy: the search with no filter that gives the CID of
+        # the credentials. It returns every policy of the tenant, so keep only
+        # the id and the cid of each one: the names are tenant data.
+        def own_cid_search(**kwargs):
+            response = falcon.query_combined_policies(**kwargs)
+            body = response.get("body") or {}
+            body["resources"] = [{"id": p.get("id"), "cid": p.get("cid")} for p in resources(response)]
+            return response
+
+        rec.call("query_own_cid", "query_combined_policies", own_cid_search, limit=5000)
     finally:
         cleanup()
+        cleanup_prevention_policy_ioa_groups(rec, creds)
+
+
+# The IOA rule groups of the prevention_policy ioa_rule_groups cases.
+PP_IOA_PREFIX = "%s-ppioa-" % PREFIX
+
+
+def cleanup_prevention_policy_ioa_groups(rec, creds):
+    """Delete the IOA rule groups that record_prevention_policy_settings() made.
+
+    The search can lag a few seconds after a create, so the count of the
+    groups that are left is read again after a wait.
+    """
+    if rec.dry_run:
+        return
+    from falconpy import CustomIOA
+
+    ioa = CustomIOA(**creds)
+    cleanup_filter = "name:*'%s*'" % PP_IOA_PREFIX
+
+    def fixture_ids():
+        found = resources(ioa.query_rule_groups_full(filter=cleanup_filter, limit=500))
+        return [g["id"] for g in found if (g.get("name") or "").startswith(PP_IOA_PREFIX)]
+
+    for _attempt in range(3):
+        ids = fixture_ids()
+        if ids:
+            ioa.delete_rule_groups(ids=ids, comment="Fixture cleanup")
+        time.sleep(5)
+    left = fixture_ids()
+    print("prevention_policy cleanup: %d IOA rule group fixture(s) left" % len(left))
+    if left:
+        sys.stderr.write("warning: %d IOA rule group fixture(s) were not deleted\n" % len(left))
+
+
+def record_prevention_policy_settings(rec, creds, falcon, missing_id):
+    """Record the prevention_settings, ioa_rule_groups and platform_default cases of prevention_policy.
+
+    The writes go only to disabled test policies with no host groups, and to
+    disabled IOA rule groups with no rules. The Mac platform_default policy
+    is only read: its tests use the update responses of a Mac test policy,
+    which have the same shape.
+    """
+    from falconpy import CustomIOA
+
+    ioa = CustomIOA(**creds)
+    update = drop_long_setting_ids(falcon.update_policies)
+    action = drop_long_setting_ids(falcon.perform_policies_action)
+    get_policies = drop_long_setting_ids(falcon.get_policies)
+
+    def search(case, name, platform):
+        return rec.call(
+            case, "query_combined_policies", drop_long_setting_ids(falcon.query_combined_policies),
+            filter="name:~'%s'+platform_name:'%s'" % (name, platform), limit=5000,
+        )
+
+    def create(name, platform, **extra):
+        body = {"resources": [dict({"name": name, "platform_name": platform, "description": "Fixture policy"}, **extra)]}
+        return body
+
+    # prevention_settings: a Linux policy made with settings, then updated.
+    linux = "%s-settings" % PREFIX
+    created = rec.call(
+        "set_create", "create_policies", drop_long_setting_ids(falcon.create_policies),
+        body=create(linux, "Linux", settings=[
+            {"id": "SensorTamperingProtection", "value": {"enabled": True}},
+            {"id": "CloudAntiMalware", "value": {"detection": "MODERATE", "prevention": "CAUTIOUS"}},
+        ]),
+    )
+    linux_id = "0" * 32 if rec.dry_run else resources(created)[0]["id"]
+    search("set_query_by_name", linux, "Linux")
+    rec.call("set_get", "get_policies", get_policies, ids=[linux_id])
+    rec.call(
+        "set_update", "update_policies", update,
+        body={"resources": [{
+            "id": linux_id,
+            "description": "Updated fixture policy",
+            "settings": [
+                {"id": "CloudAntiMalware", "value": {"detection": "AGGRESSIVE"}},
+                {"id": "SensorTamperingProtection", "value": {"enabled": False}},
+            ],
+        }]},
+    )
+    rec.call("set_get_after_update", "get_policies", get_policies, ids=[linux_id])
+
+    # A Windows policy and a Windows_Legacy policy, read by name. A name of 40
+    # or more characters looks like an opaque token to test_fixtures_clean.py.
+    for case, platform, suffix in (("win_query_by_name", "Windows", "windows"), ("wl_query_by_name", "Windows_Legacy", "wl")):
+        name = "%s-settings-%s" % (PREFIX, suffix)
+        if not rec.dry_run:
+            falcon.create_policies(body=create(name, platform))
+        search(case, name, platform)
+
+    # ioa_rule_groups: disabled empty groups. dup is the name of two groups.
+    specs = [("lin", "linux"), ("lin2", "linux"), ("win", "windows"), ("del", "linux"), ("dup", "linux"),
+             ("dup", "linux")]
+    groups = {}
+    for suffix, platform in specs:
+        if rec.dry_run:
+            groups.setdefault(suffix, "%032d" % (len(groups) + 1))
+            continue
+        response = ioa.create_rule_group(
+            name=PP_IOA_PREFIX + suffix, platform=platform,
+            description="Fixture group", comment="Fixture rule group",
+        )
+        groups.setdefault(suffix, resources(response)[0]["id"])
+    if not rec.dry_run:
+        ioa.delete_rule_groups(ids=[groups["del"]], comment="Fixture deleted case")
+        # The name search can lag a few seconds after a create.
+        time.sleep(10)
+
+    def ioa_search(case, suffix):
+        return rec.call(
+            case, "query_rule_groups_full", ioa.query_rule_groups_full,
+            filter="name:'%s%s'+platform:'linux'" % (PP_IOA_PREFIX, suffix), limit=500, offset=0,
+        )
+
+    rec.call("ioa_get_lin", "get_rule_groups", ioa.get_rule_groups, ids=[groups["lin"]])
+    rec.call("ioa_get_lin2", "get_rule_groups", ioa.get_rule_groups, ids=[groups["lin2"]])
+    rec.call("ioa_get_missing", "get_rule_groups", ioa.get_rule_groups, ids=[groups["lin"], missing_id])
+    rec.call("ioa_get_win", "get_rule_groups", ioa.get_rule_groups, ids=[groups["win"]])
+    rec.call("ioa_get_deleted", "get_rule_groups", ioa.get_rule_groups, ids=[groups["del"]])
+    ioa_search("ioa_search_lin", "lin")
+    ioa_search("ioa_search_dup", "dup")
+    ioa_search("ioa_search_missing", "missing")
+
+    def rule_group_action(case, name, group_id):
+        return rec.call(
+            case, "perform_policies_action", action, action_name=name, ids=[linux_id],
+            action_parameters=[{"name": "rule_group_id", "value": group_id}],
+        )
+
+    rule_group_action("ioa_add", "add-rule-group", groups["lin"])
+    rec.call("ioa_get_with_group", "get_policies", get_policies, ids=[linux_id])
+    rule_group_action("ioa_remove", "remove-rule-group", groups["lin"])
+    rec.call("ioa_get_after_remove", "get_policies", get_policies, ids=[linux_id])
+    rule_group_action("ioa_add2", "add-rule-group", groups["lin2"])
+    rec.call("ioa_get_with_group2", "get_policies", get_policies, ids=[linux_id])
+
+    # platform_default: a read of the Mac default only. A Mac test policy gets
+    # the other value of one toggle of the default, for the update responses.
+    # A default policy can name a tenant user in created_by or modified_by.
+    default_search = drop_long_setting_ids(falcon.query_combined_policies)
+
+    def default_read(**kwargs):
+        response = default_search(**kwargs)
+        for policy in resources(response):
+            for key in ("created_by", "modified_by"):
+                if not str(policy.get(key) or "").startswith("api-client-id:"):
+                    policy[key] = "user@example.com"
+        return response
+
+    default = rec.call(
+        "default_query_mac", "query_combined_policies", default_read,
+        filter="name:~'platform_default'+platform_name:'Mac'", limit=5000,
+    )
+    stored = True
+    for category in (resources(default) or [{}])[0].get("prevention_settings") or []:
+        for setting in category.get("settings") or []:
+            if setting.get("id") == "SensorTamperingProtection":
+                stored = bool((setting.get("value") or {}).get("enabled"))
+    mac = "%s-settings-mac" % PREFIX
+    created = rec.call(
+        "mac_create", "create_policies", drop_long_setting_ids(falcon.create_policies), body=create(mac, "Mac"),
+    )
+    mac_id = "0" * 32 if rec.dry_run else resources(created)[0]["id"]
+    rec.call(
+        "mac_update", "update_policies", update,
+        body={"resources": [{"id": mac_id, "settings": [
+            {"id": "SensorTamperingProtection", "value": {"enabled": not stored}},
+        ]}]},
+    )
+    rec.call("mac_get_after_update", "get_policies", get_policies, ids=[mac_id])
 
 
 def record_correlation_rule(rec, creds):
@@ -3718,6 +3909,306 @@ def record_custom_ioc_crud(rec, clients, group_id, combined):
     )
 
 
+def record_ioa_rule_group(rec, creds):
+    """Record the calls of ioa_rule_group_info.
+
+    The fixture rule groups are Linux groups with no rules. They stay
+    disabled and are never assigned to a policy. Every search uses the
+    kwargs of the module: filter and sort only when set, and limit and
+    offset. The responses keep only the fixture groups, so no other rule
+    group of the tenant is written.
+    """
+    from falconpy import CustomIOA
+
+    falcon = CustomIOA(**creds)
+    prefix = "%s-iorg-" % PREFIX
+    # The info searches keep the word match of their fixtures. name:~ also finds
+    # look-alike names, so the cleanup uses the case-sensitive prefix match.
+    info_filter = "name:~'%s'" % prefix.rstrip("-")
+    cleanup_filter = "name:*'%s*'" % prefix
+    comment = "Fixture rule group"
+    missing_id = "f" * 32
+
+    def mine(group):
+        return not isinstance(group, dict) or (group.get("name") or "").startswith(prefix)
+
+    def own(response):
+        # A search without a name filter also returns the other groups of the tenant.
+        body = response.get("body") or {}
+        if isinstance(body.get("resources"), list):
+            kept = [g for g in body["resources"] if mine(g)]
+            pagination = (body.get("meta") or {}).get("pagination")
+            if len(kept) != len(body["resources"]) and isinstance(pagination, dict):
+                # Keep no count of the other groups in the fixture.
+                for key in ("total", "offset"):
+                    if key in pagination:
+                        pagination[key] = len(kept)
+            body["resources"] = kept
+        return response
+
+    def search(case, **kwargs):
+        if rec.dry_run:
+            return rec.call(case, "query_rule_groups_full", falcon.query_rule_groups_full, **kwargs)
+        return rec.call(
+            case, "query_rule_groups_full", lambda **kw: own(falcon.query_rule_groups_full(**kw)), **kwargs
+        )
+
+    def get(case, ids):
+        if rec.dry_run:
+            return rec.call(case, "get_rule_groups", falcon.get_rule_groups, ids=ids)
+        return rec.call(case, "get_rule_groups", lambda **kw: own(falcon.get_rule_groups(**kw)), ids=ids)
+
+    def fixture_ids():
+        found = resources(falcon.query_rule_groups_full(filter=cleanup_filter, limit=500))
+        return [g["id"] for g in found if mine(g)]
+
+    def cleanup():
+        if rec.dry_run:
+            return
+        ids = fixture_ids()
+        if ids:
+            falcon.delete_rule_groups(ids=ids, comment="Fixture cleanup")
+        left = fixture_ids()
+        print("ioa_rule_group cleanup: %d fixture group(s) left" % len(left))
+        if left:
+            sys.stderr.write("warning: %d IOA rule group fixture(s) were not deleted\n" % len(left))
+
+    if rec.cleanup_only:
+        cleanup()
+        return
+
+    # a and a2 have the same name; A differs from it only in case.
+    specs = [("a", "a"), ("a2", "a"), ("A", "A"), ("del", "del")]
+    cleanup()
+    try:
+        ids = {}
+        for key, suffix in specs:
+            if rec.dry_run:
+                ids[key] = "%032d" % (len(ids) + 1)
+                continue
+            created = falcon.create_rule_group(
+                name=prefix + suffix, platform="linux",
+                description="%s fixture group" % prefix, comment=comment,
+            )
+            ids[key] = resources(created)[0]["id"]
+
+        get("ids_one", [ids["a"]])
+        get("ids_two", [ids["A"], ids["a"]])
+        get("ids_mixed", [ids["a"], missing_id])
+        get("ids_missing", [missing_id])
+
+        # A deleted group: get returns it with deleted: true, the search hides it.
+        if not rec.dry_run:
+            falcon.delete_rule_groups(ids=[ids["del"]], comment="Fixture deleted case")
+        get("ids_deleted", [ids["del"]])
+
+        search("all", limit=500, offset=0)
+        search("platform", filter="platform:'linux'", limit=500, offset=0)
+        search("name", filter="name:'%sa'" % prefix, limit=500, offset=0)
+        search(
+            "name_platform_filter",
+            filter="name:'%sa'+platform:'linux'+(enabled:false)" % prefix, limit=500, offset=0,
+        )
+        search("prefix", filter=info_filter, limit=500, offset=0)
+        search("platform_filter", filter="platform:'linux'+(%s)" % info_filter, limit=500, offset=0)
+        search("sort", filter=info_filter, sort="name.asc", limit=500, offset=0)
+        search("one_page", filter=info_filter, sort="name.asc", limit=1, offset=1)
+        # Small pages: the test patches MAX_LIMIT to 2.
+        search("page1", filter=info_filter, sort="name.asc", limit=2, offset=0)
+        search("page2", filter=info_filter, sort="name.asc", limit=2, offset=2)
+        search("empty", filter="name:'%snone'" % prefix, limit=500, offset=0)
+        search("bad_filter", filter="x:'y'", limit=500, offset=0)
+        # No get_rule_groups call returns an error (bad, empty or 2000 IDs all give 200), so the
+        # tests copy the error status of this other get of the service.
+        rec.call("rules_error", "get_rules", falcon.get_rules, ids=["not-an-id"])
+    finally:
+        cleanup()
+
+
+def record_ioa_rule_group_crud(rec, creds):
+    """Record the write calls of ioa_rule_group, with the bodies that the module sends.
+
+    The groups are Linux groups that stay disabled and are never assigned to
+    a policy. The rules use Monitor, severity informational or low, and
+    regexes on the fixture prefix or on 192.0.2.0/24. One rule is enabled,
+    inside the disabled group. The responses keep only the fixture groups.
+    """
+    from falconpy import CustomIOA
+
+    falcon = CustomIOA(**creds)
+    prefix = "%s-iorg-crud-" % PREFIX
+    cleanup_filter = "name:*'%s*'" % prefix
+    comment = "Managed by the crowdstrike.falcon.ioa_rule_group module"
+    regex = ".*%s.*" % prefix.rstrip("-")
+    name = prefix + "g"
+    dup_name = prefix + "dup"
+    set_name = prefix + "set"
+
+    def mine(group):
+        return not isinstance(group, dict) or (group.get("name") or "").startswith(prefix)
+
+    def own(response):
+        body = response.get("body") or {}
+        if isinstance(body.get("resources"), list):
+            body["resources"] = [g for g in body["resources"] if mine(g)]
+        return response
+
+    def call(case, method, **kwargs):
+        func = getattr(falcon, method)
+        if rec.dry_run or method in ("create_rule", "delete_rules", "delete_rule_groups", "get_rule_types"):
+            # These return a rule of a fixture group, no group, or rule types.
+            return rec.call(case, method, func, **kwargs)
+        return rec.call(case, method, lambda **kw: own(func(**kw)), **kwargs)
+
+    def first(response, key, fallback):
+        found = resources(response)
+        return found[0][key] if found and isinstance(found[0], dict) and key in found[0] else fallback
+
+    def get(case, group_id):
+        return call(case, "get_rule_groups", ids=[group_id])
+
+    def version(group_id):
+        return 1 if rec.dry_run else resources(falcon.get_rule_groups(ids=[group_id]))[0]["version"]
+
+    def image(include=regex):
+        return {"name": "ImageFilename", "label": "Image Filename", "type": "excludable",
+                "values": [{"label": "include", "value": include}]}
+
+    def rule_body(group_id, rule_name, ruletype_id, field_values, severity="informational"):
+        return {
+            "rulegroup_id": group_id, "ruletype_id": ruletype_id, "disposition_id": 10, "name": rule_name,
+            "description": "", "pattern_severity": severity, "field_values": field_values, "comment": comment,
+        }
+
+    def rule_update(instance_id, ver, rule_name, field_values, severity="informational", enabled=False):
+        return {
+            "instance_id": instance_id, "rulegroup_version": ver, "name": rule_name, "description": "",
+            "disposition_id": 10, "pattern_severity": severity, "enabled": enabled, "field_values": field_values,
+        }
+
+    def rules_body(group_id, ver, updates):
+        return {"rulegroup_id": group_id, "rulegroup_version": ver, "comment": comment, "rule_updates": updates}
+
+    def fixture_ids(flt):
+        found = resources(falcon.query_rule_groups_full(filter=flt, limit=500))
+        return [g["id"] for g in found if (g.get("name") or "").startswith("%s-iorg-" % PREFIX)]
+
+    def cleanup():
+        if rec.dry_run:
+            return
+        ids = fixture_ids(cleanup_filter)
+        if ids:
+            falcon.delete_rule_groups(ids=ids, comment="Fixture cleanup")
+        left = fixture_ids("name:*'%s-iorg-*'" % PREFIX)
+        print("ioa_rule_group_crud cleanup: %d fixture group(s) left" % len(left))
+        if left:
+            sys.stderr.write("warning: %d IOA rule group fixture(s) were not deleted\n" % len(left))
+
+    if rec.cleanup_only:
+        cleanup()
+        return
+
+    network_fields = [
+        {"name": "ConnectionType", "label": "Connection Type", "type": "set",
+         "values": [{"label": "TCP", "value": "TCP"}]},
+        image(),
+        {"name": "RemoteIPAddress", "label": "Remote IP Address", "type": "excludable",
+         "values": [{"label": "include", "value": r"192\.0\.2\.10"}]},
+    ]
+    cleanup()
+    try:
+        name_filter = "name:'%s'+platform:'linux'" % name
+        call("crud_find_missing", "query_rule_groups_full", filter=name_filter, limit=500, offset=0)
+        created = call(
+            "crud_create_group", "create_rule_group",
+            body={"name": name, "platform": "linux", "description": "Fixture CRUD group", "comment": comment},
+        )
+        gid = first(created, "id", "%032d" % 1)
+        proc = call("crud_create_rule_process", "create_rule", body=rule_body(gid, "proc", "12", [image()]))
+        proc_id = first(proc, "instance_id", "1")
+        net = call("crud_create_rule_network", "create_rule", body=rule_body(gid, "net", "17", network_fields))
+        net_id = first(net, "instance_id", "2")
+        get("crud_get_after_creates", gid)
+        call(
+            "crud_update_group", "update_rule_group",
+            body={"id": gid, "name": name, "description": "Fixture CRUD group changed", "enabled": False,
+                  "comment": comment, "rulegroup_version": version(gid)},
+        )
+        ver = version(gid)
+        call("crud_update_rules", "update_rules_v2",
+             body=rules_body(gid, ver, [rule_update(proc_id, ver, "proc", [image()], severity="low")]))
+        enabled = call("crud_create_rule_enabled", "create_rule", body=rule_body(gid, "on", "12", [image()]))
+        on_id = first(enabled, "instance_id", "3")
+        ver = version(gid)
+        call("crud_update_rules_enable", "update_rules_v2",
+             body=rules_body(gid, ver, [rule_update(on_id, ver, "on", [image()], enabled=True)]))
+        get("crud_get_after_updates", gid)
+        call("crud_find_found", "query_rule_groups_full", filter=name_filter, limit=500, offset=0)
+
+        # Errors: a stale version, a missing rule, a wrong platform type, a rule with only defaults.
+        call(
+            "crud_update_group_stale", "update_rule_group",
+            body={"id": gid, "name": name, "description": "Fixture CRUD group changed", "enabled": False,
+                  "comment": comment, "rulegroup_version": 1},
+        )
+        call("crud_update_rules_stale", "update_rules_v2",
+             body=rules_body(gid, 1, [rule_update(proc_id, 1, "proc", [image()])]))
+        ver = version(gid)
+        call("crud_update_rules_missing", "update_rules_v2",
+             body=rules_body(gid, ver, [rule_update("999999", ver, "proc", [image()])]))
+        call("crud_create_rule_wrong_type", "create_rule", body=rule_body(gid, "win", "1", [image()]))
+        call("crud_create_rule_defaults", "create_rule", body=rule_body(gid, "dflt", "12", [image(".*")]))
+
+        call("crud_delete_rules", "delete_rules", rule_group_id=gid, ids=[net_id], comment=comment)
+        get("crud_get_after_delete_rules", gid)
+
+        # Two live rules with the same name.
+        created = call(
+            "crud_create_group_dup", "create_rule_group",
+            body={"name": dup_name, "platform": "linux", "description": "", "comment": comment},
+        )
+        dup_id = first(created, "id", "%032d" % 2)
+        call("crud_create_rule_dup1", "create_rule", body=rule_body(dup_id, "same", "12", [image()]))
+        call("crud_create_rule_dup2", "create_rule", body=rule_body(dup_id, "same", "12", [image()]))
+        get("crud_get_dup", dup_id)
+
+        # Set fields: the rule types give the API label of each value; an unset set field is values: [].
+        types = call("crud_rule_types", "get_rule_types", ids=["13", "17"])
+        labels = {}
+        for rule_type in resources(types):
+            for field in rule_type.get("fields") or []:
+                if field.get("type") == "set":
+                    labels[field["name"]] = {o["value"]: o["label"] for o in field.get("options") or []}
+
+        def set_field(api_name, label, values):
+            return {"name": api_name, "label": label, "type": "set",
+                    "values": [{"label": labels.get(api_name, {}).get(v, v), "value": v} for v in values]}
+
+        def excl(api_name, label, include):
+            return {"name": api_name, "label": label, "type": "excludable",
+                    "values": [{"label": "include", "value": include}]}
+
+        created = call(
+            "crud_create_group_set", "create_rule_group",
+            body={"name": set_name, "platform": "linux", "description": "", "comment": comment},
+        )
+        set_id = first(created, "id", "%032d" % 3)
+        file_path = excl("FilePath", "File Path", ".*/%s-file" % prefix.rstrip("-"))
+        ip = excl("RemoteIPAddress", "Remote IP Address", r"192\.0\.2\.11")
+        call("crud_create_rule_file_types", "create_rule",
+             body=rule_body(set_id, "ftype", "13", [set_field("FileType", "File Type", ["ELF", "PE"]), file_path]))
+        call("crud_create_rule_file_noset", "create_rule", body=rule_body(set_id, "fnoset", "13", [file_path]))
+        call("crud_create_rule_icmp", "create_rule",
+             body=rule_body(set_id, "icmp", "17", [set_field("ConnectionType", "Connection Type", ["ICMP"]), ip]))
+        call("crud_create_rule_net_noset", "create_rule", body=rule_body(set_id, "nnoset", "17", [ip]))
+        get("crud_get_set_rules", set_id)
+
+        call("crud_delete_group", "delete_rule_groups", ids=[gid], comment=comment)
+        get("crud_get_deleted", gid)
+    finally:
+        cleanup()
+
+
 SCENARIOS = {
     "alert_write": record_alert_write,
     "alerts": record_alerts,
@@ -3745,6 +4236,8 @@ SCENARIOS = {
     "certificate_exclusion": record_certificate_exclusion,
     "custom_ioc": record_custom_ioc,
     "user_role": record_user_role,
+    "ioa_rule_group": record_ioa_rule_group,
+    "ioa_rule_group_crud": record_ioa_rule_group_crud,
 }
 
 

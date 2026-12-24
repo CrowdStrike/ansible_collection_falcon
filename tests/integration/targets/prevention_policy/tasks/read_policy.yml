@@ -1,0 +1,17 @@
+---
+# Read one prevention policy by ID (pp_read_id) and set:
+#   pp_read: the policy, or {} when the ID is not found
+#   pp_values: its prevention settings as {setting ID: value}
+
+- name: "READ | Read the policy by ID"
+  crowdstrike.falcon.prevention_policy_info:
+    policy_ids:
+      - "{{ pp_read_id }}"
+  register: pp_read_info
+
+- name: "READ | Save the policy and its settings"
+  ansible.builtin.set_fact:
+    pp_read: "{{ pp_read_info.prevention_policies | first | default({}) }}"
+    pp_values: >-
+      {{ (pp_read_info.prevention_policies | first | default({})).prevention_settings | default([])
+      | map(attribute='settings') | flatten | items2dict(key_name='id', value_name='value') }}

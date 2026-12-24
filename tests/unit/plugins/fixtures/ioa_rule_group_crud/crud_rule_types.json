@@ -1,0 +1,479 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.000350146
+    },
+    "resources": [
+      {
+        "channel": 514,
+        "disposition_map": [
+          {
+            "id": 10,
+            "label": "Monitor"
+          },
+          {
+            "id": 20,
+            "label": "Detect"
+          },
+          {
+            "id": 30,
+            "label": "Kill Process"
+          }
+        ],
+        "fields": [
+          {
+            "label": "Grandparent Image Filename",
+            "name": "GrandparentImageFilename",
+            "options": [
+              {
+                "label": "include",
+                "value": ""
+              },
+              {
+                "label": "exclude",
+                "value": ""
+              }
+            ],
+            "type": "excludable"
+          },
+          {
+            "label": "Grandparent Command Line",
+            "name": "GrandparentCommandLine",
+            "options": [
+              {
+                "label": "include",
+                "value": ""
+              },
+              {
+                "label": "exclude",
+                "value": ""
+              }
+            ],
+            "type": "excludable"
+          },
+          {
+            "label": "Parent Image Filename",
+            "name": "ParentImageFilename",
+            "options": [
+              {
+                "label": "include",
+                "value": ""
+              },
+              {
+                "label": "exclude",
+                "value": ""
+              }
+            ],
+            "type": "excludable"
+          },
+          {
+            "label": "Parent Command Line",
+            "name": "ParentCommandLine",
+            "options": [
+              {
+                "label": "include",
+                "value": ""
+              },
+              {
+                "label": "exclude",
+                "value": ""
+              }
+            ],
+            "type": "excludable"
+          },
+          {
+            "label": "Image Filename",
+            "name": "ImageFilename",
+            "options": [
+              {
+                "label": "include",
+                "value": ""
+              },
+              {
+                "label": "exclude",
+                "value": ""
+              }
+            ],
+            "type": "excludable"
+          },
+          {
+            "label": "Command Line",
+            "name": "CommandLine",
+            "options": [
+              {
+                "label": "include",
+                "value": ""
+              },
+              {
+                "label": "exclude",
+                "value": ""
+              }
+            ],
+            "type": "excludable"
+          },
+          {
+            "label": "File Path",
+            "name": "FilePath",
+            "options": [
+              {
+                "label": "include",
+                "value": ""
+              },
+              {
+                "label": "exclude",
+                "value": ""
+              }
+            ],
+            "type": "excludable"
+          },
+          {
+            "label": "File Type",
+            "name": "FileType",
+            "options": [
+              {
+                "label": "PE",
+                "value": "PE"
+              },
+              {
+                "label": "Pdf",
+                "value": "PDF"
+              },
+              {
+                "label": "Object Linking and Embedding",
+                "value": "OLE"
+              },
+              {
+                "label": "Rich Text Format",
+                "value": "RTF"
+              },
+              {
+                "label": "Zip Archive",
+                "value": "ZIP"
+              },
+              {
+                "label": "Java archive",
+                "value": "JAR"
+              },
+              {
+                "label": "Office Open XML",
+                "value": "OOXML"
+              },
+              {
+                "label": "Microsoft Word",
+                "value": "DOCX"
+              },
+              {
+                "label": "Microsoft Excel",
+                "value": "XLSX"
+              },
+              {
+                "label": "Microsoft Powerpoint",
+                "value": "PPTX"
+              },
+              {
+                "label": "Microsoft Visio",
+                "value": "VSDX"
+              },
+              {
+                "label": "RAR Archive format",
+                "value": "RAR"
+              },
+              {
+                "label": "Memory Dump",
+                "value": "DMP"
+              },
+              {
+                "label": "7-Zip Archive format",
+                "value": "7ZIP"
+              },
+              {
+                "label": "Cab file format",
+                "value": "CAB"
+              },
+              {
+                "label": "Binary executable format",
+                "value": "MACHO"
+              },
+              {
+                "label": "TAR Archive format",
+                "value": "TAR"
+              },
+              {
+                "label": "XAR Archive format",
+                "value": "XAR"
+              },
+              {
+                "label": "BZip2 Archive format",
+                "value": "BZIP2"
+              },
+              {
+                "label": "Script file",
+                "value": "SCRIPT"
+              },
+              {
+                "label": "Executable and Linkable Format",
+                "value": "ELF"
+              },
+              {
+                "label": "GZip Archive format",
+                "value": "GZIP"
+              },
+              {
+                "label": "ARC Archive format",
+                "value": "ARC"
+              },
+              {
+                "label": "ARJ Archive format",
+                "value": "ARJ"
+              },
+              {
+                "label": "BLF file format",
+                "value": "BLF"
+              },
+              {
+                "label": "Bitmap image format",
+                "value": "BMP"
+              },
+              {
+                "label": "CRX Chrome Extension file",
+                "value": "CRX"
+              },
+              {
+                "label": "Debian Package",
+                "value": "DEB"
+              },
+              {
+                "label": "Email Archive format",
+                "value": "EARC"
+              },
+              {
+                "label": "Email file format",
+                "value": "EML"
+              },
+              {
+                "label": "Database file format",
+                "value": "ESE"
+              },
+              {
+                "label": "GIF image format",
+                "value": "GIF"
+              },
+              {
+                "label": "Java Class",
+                "value": "JCLASS"
+              },
+              {
+                "label": "JPEG image format",
+                "value": "JPG"
+              },
+              {
+                "label": "LNK file format",
+                "value": "LNK"
+              },
+              {
+                "label": "Microsoft Software Installer",
+                "value": "MSI"
+              },
+              {
+                "label": "PNG image format",
+                "value": "PNG"
+              },
+              {
+                "label": "Red Hat Package",
+                "value": "RPM"
+              },
+              {
+                "label": "TIFF image format",
+                "value": "TIFF"
+              },
+              {
+                "label": "Virtual Disk Image",
+                "value": "VDI"
+              },
+              {
+                "label": "Virtual Machine Disk Format",
+                "value": "VMDK"
+              },
+              {
+                "label": "Anything else",
+                "value": "OTHER"
+              }
+            ],
+            "type": "set"
+          }
+        ],
+        "id": "13",
+        "long_desc": "Testing rule type spec for linux file write",
+        "name": "File Creation",
+        "platform": "linux",
+        "released": true
+      },
+      {
+        "channel": 520,
+        "disposition_map": [
+          {
+            "id": 10,
+            "label": "Monitor"
+          },
+          {
+            "id": 20,
+            "label": "Detect"
+          },
+          {
+            "id": 30,
+            "label": "Kill Process"
+          }
+        ],
+        "fields": [
+          {
+            "label": "Grandparent Image Filename",
+            "name": "GrandparentImageFilename",
+            "options": [
+              {
+                "label": "include",
+                "value": ""
+              },
+              {
+                "label": "exclude",
+                "value": ""
+              }
+            ],
+            "type": "excludable"
+          },
+          {
+            "label": "Grandparent Command Line",
+            "name": "GrandparentCommandLine",
+            "options": [
+              {
+                "label": "include",
+                "value": ""
+              },
+              {
+                "label": "exclude",
+                "value": ""
+              }
+            ],
+            "type": "excludable"
+          },
+          {
+            "label": "Parent Image Filename",
+            "name": "ParentImageFilename",
+            "options": [
+              {
+                "label": "include",
+                "value": ""
+              },
+              {
+                "label": "exclude",
+                "value": ""
+              }
+            ],
+            "type": "excludable"
+          },
+          {
+            "label": "Parent Command Line",
+            "name": "ParentCommandLine",
+            "options": [
+              {
+                "label": "include",
+                "value": ""
+              },
+              {
+                "label": "exclude",
+                "value": ""
+              }
+            ],
+            "type": "excludable"
+          },
+          {
+            "label": "Image Filename",
+            "name": "ImageFilename",
+            "options": [
+              {
+                "label": "include",
+                "value": ""
+              },
+              {
+                "label": "exclude",
+                "value": ""
+              }
+            ],
+            "type": "excludable"
+          },
+          {
+            "label": "Command Line",
+            "name": "CommandLine",
+            "options": [
+              {
+                "label": "include",
+                "value": ""
+              },
+              {
+                "label": "exclude",
+                "value": ""
+              }
+            ],
+            "type": "excludable"
+          },
+          {
+            "label": "Remote IP Address",
+            "name": "RemoteIPAddress",
+            "options": [
+              {
+                "label": "include",
+                "value": ""
+              },
+              {
+                "label": "exclude",
+                "value": ""
+              }
+            ],
+            "type": "excludable"
+          },
+          {
+            "label": "Remote TCP/UDP Port",
+            "name": "RemotePort",
+            "options": [
+              {
+                "label": "include",
+                "value": ""
+              },
+              {
+                "label": "exclude",
+                "value": ""
+              }
+            ],
+            "type": "excludable"
+          },
+          {
+            "label": "Connection Type",
+            "name": "ConnectionType",
+            "options": [
+              {
+                "label": "TCP",
+                "value": "TCP"
+              },
+              {
+                "label": "UDP",
+                "value": "UDP"
+              },
+              {
+                "label": "ICMP (Ping)",
+                "value": "ICMP"
+              }
+            ],
+            "type": "set"
+          }
+        ],
+        "id": "17",
+        "long_desc": "Linux rule type spec for Network Connections - monitors network connections on Linux platform",
+        "name": "Network Connection",
+        "platform": "linux",
+        "released": true
+      }
+    ]
+  },
+  "method": "get_rule_types",
+  "status_code": 200
+}

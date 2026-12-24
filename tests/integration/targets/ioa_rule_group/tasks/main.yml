@@ -1,0 +1,751 @@
+---
+# Integration tests for the ioa_rule_group module
+#
+# Requirements:
+#   FALCON_CLIENT_ID     - API client ID
+#   FALCON_CLIENT_SECRET - API client secret
+#   FALCON_CLOUD         - Falcon cloud region (optional, defaults to us-1)
+#
+# API scopes: Custom IOA rules [READ, WRITE]
+#
+# The test creates Linux custom IOA rule groups named <prefix>-*, with rules
+# in them. It creates, updates, renames and deletes them, runs the module
+# examples, check mode, diff mode and a second run of each change, and reads
+# each change back with ioa_rule_group_info. It does not change any other
+# rule group and attaches no group to a prevention policy.
+#
+# Detection safety: every rule group stays disabled. Every rule uses the
+# action Monitor and the severity informational or low. Every regular
+# expression matches only the prefix of the run, and the IP addresses are
+# only from the documentation range 192.0.2.0/24. One rule is enabled inside
+# the disabled group to test the compare of the rule enabled flag.
+#
+# Cleanup: the always section searches with filter "name:*'<prefix>*'", a
+# case-sensitive prefix match (name:~ matches words, so it also finds groups
+# of other runs), keeps only the names that start with the prefix, and
+# deletes each group by ID. A task right after the create checks that the
+# search finds the new group.
+
+- name: Gather minimal facts for timestamp
+  ansible.builtin.setup:
+    gather_subset:
+      - date_time
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: Set the test prefix
+  ansible.builtin.set_fact:
+    iorg_prefix: "ansible-int-iorg-{{ ansible_facts.date_time.iso8601_basic_short | lower }}"
+    iorg_missing_id: "{{ 'f' * 32 }}"
+    iorg_ip_regex: '192\.0\.2\.[0-9]+'
+
+- name: Set the test names
+  ansible.builtin.set_fact:
+    iorg_name: "{{ iorg_prefix }}-group"
+    iorg_renamed: "{{ iorg_prefix }}-renamed"
+    iorg_example_name: "{{ iorg_prefix }}-example"
+    iorg_bad_name: "{{ iorg_prefix }}-bad-action"
+    iorg_proc_rule: "{{ iorg_prefix }}-proc"
+    iorg_net_rule: "{{ iorg_prefix }}-net"
+    iorg_regex: ".*{{ iorg_prefix }}.*"
+    iorg_exclude: ".*{{ iorg_prefix }}-skip.*"
+
+- name: Set the test rules
+  ansible.builtin.set_fact:
+    iorg_rules:
+      - name: "{{ iorg_proc_rule }}"
+        type: Process Creation
+        action: Monitor
+        severity: informational
+        description: "{{ iorg_prefix }} process rule"
+        fields:
+          command_line:
+            include: "{{ iorg_regex }}"
+      - name: "{{ iorg_net_rule }}"
+        type: Network Connection
+        action: Monitor
+        severity: informational
+        description: "{{ iorg_prefix }} network rule"
+        fields:
+          command_line:
+            include: "{{ iorg_regex }}"
+          remote_ip_address:
+            include: "{{ iorg_ip_regex }}"
+          connection_type:
+            - TCP
+    iorg_proc_updated:
+      name: "{{ iorg_proc_rule }}"
+      type: Process Creation
+      action: Monitor
+      severity: low
+      description: "{{ iorg_prefix }} process rule updated"
+      enabled: true
+      fields:
+        command_line:
+          include: "{{ iorg_regex }}"
+          exclude: "{{ iorg_exclude }}"
+        image_filename:
+          include: ".*/{{ iorg_prefix }}-tool"
+    iorg_net_as_domain:
+      name: "{{ iorg_net_rule }}"
+      type: Domain Name
+      action: Monitor
+      severity: informational
+      description: "{{ iorg_prefix }} domain rule"
+      fields:
+        domain_name:
+          include: "{{ iorg_regex }}"
+
+- name: Run the ioa_rule_group lifecycle
+  block:
+    # =====================================================================
+    # Create
+    # =====================================================================
+
+    - name: "CREATE | Create the rule group in check mode"
+      crowdstrike.falcon.ioa_rule_group:
+        name: "{{ iorg_name }}"
+        platform: Linux
+        description: "{{ iorg_prefix }} first"
+        rules: "{{ iorg_rules }}"
+      check_mode: true
+      register: iorg_create_check
+
+    - name: "CREATE | Search the rule group after check mode"
+      crowdstrike.falcon.ioa_rule_group_info:
+        name: "{{ iorg_name }}"
+        platform: Linux
+      register: iorg_create_check_info
+
+    - name: "CREATE | Verify that check mode predicted a change and created nothing"
+      ansible.builtin.assert:
+        that:
+          - iorg_create_check is changed
+          - iorg_create_check.ioa_rule_group == {}
+          - iorg_create_check_info.ioa_rule_groups | length == 0
+
+    - name: "CREATE | Create the rule group"
+      crowdstrike.falcon.ioa_rule_group:
+        name: "{{ iorg_name }}"
+        platform: Linux
+        description: "{{ iorg_prefix }} first"
+        rules: "{{ iorg_rules }}"
+      register: iorg_create
+
+    - name: "CREATE | Save the rule group ID"
+      ansible.builtin.set_fact:
+        iorg_id: "{{ iorg_create.ioa_rule_group.id }}"
+
+    - name: "CREATE | Run the cleanup search"
+      crowdstrike.falcon.ioa_rule_group_info:
+        filter: "name:*'{{ iorg_prefix }}*'"
+      register: iorg_cleanup_probe
+
+    - name: "CREATE | Verify that the cleanup search finds the new rule group"
+      ansible.builtin.assert:
+        that:
+          - iorg_create is changed
+          - iorg_create.ioa_rule_group.name == iorg_name
+          - iorg_create.ioa_rule_group.rules | length == 2
+          - iorg_id in (iorg_cleanup_probe.ioa_rule_groups | map(attribute='id') | list)
+
+    - name: "CREATE | Create the rule group again"
+      crowdstrike.falcon.ioa_rule_group:
+        name: "{{ iorg_name }}"
+        platform: Linux
+        description: "{{ iorg_prefix }} first"
+        rules: "{{ iorg_rules }}"
+      register: iorg_create_again
+
+    - name: "CREATE | Create the rule group again in check mode"
+      crowdstrike.falcon.ioa_rule_group:
+        name: "{{ iorg_name }}"
+        platform: Linux
+        description: "{{ iorg_prefix }} first"
+        rules: "{{ iorg_rules }}"
+      check_mode: true
+      register: iorg_create_again_check
+
+    - name: "CREATE | Read the rule group by ID"
+      crowdstrike.falcon.ioa_rule_group_info:
+        ids:
+          - "{{ iorg_id }}"
+      register: iorg_created_info
+
+    - name: "CREATE | Pick the live rules"
+      ansible.builtin.set_fact:
+        iorg_group: "{{ iorg_created_info.ioa_rule_groups[0] }}"
+        iorg_proc: >-
+          {{ iorg_created_info.ioa_rule_groups[0].rules | rejectattr('deleted') |
+             selectattr('name', 'equalto', iorg_proc_rule) | first }}
+        iorg_net: >-
+          {{ iorg_created_info.ioa_rule_groups[0].rules | rejectattr('deleted') |
+             selectattr('name', 'equalto', iorg_net_rule) | first }}
+
+    - name: "CREATE | Pick the live fields"
+      ansible.builtin.set_fact:
+        iorg_proc_cmd: "{{ (iorg_proc.field_values | selectattr('name', 'equalto', 'CommandLine') | first)['values'] }}"
+        iorg_net_ip: "{{ (iorg_net.field_values | selectattr('name', 'equalto', 'RemoteIPAddress') | first)['values'] }}"
+        iorg_net_conn: "{{ (iorg_net.field_values | selectattr('name', 'equalto', 'ConnectionType') | first)['values'] }}"
+
+    - name: "CREATE | Verify idempotence and the live state"
+      ansible.builtin.assert:
+        that:
+          - iorg_create_again is not changed
+          - iorg_create_again_check is not changed
+          - iorg_create_again.ioa_rule_group.id == iorg_id
+          - iorg_group.name == iorg_name
+          - iorg_group.platform == 'linux'
+          - iorg_group.description == iorg_prefix ~ ' first'
+          - not iorg_group.enabled
+          - iorg_group.rule_ids | length == 2
+          - iorg_proc.ruletype_id | string == '12'
+          - iorg_net.ruletype_id | string == '17'
+          - iorg_proc.disposition_id == 10
+          - iorg_net.disposition_id == 10
+          - iorg_proc.pattern_severity | lower == 'informational'
+          - not iorg_proc.enabled
+          - not iorg_net.enabled
+          - iorg_proc.description == iorg_prefix ~ ' process rule'
+          - "iorg_proc_cmd == [{'label': 'include', 'value': iorg_regex}]"
+          - "iorg_net_ip == [{'label': 'include', 'value': iorg_ip_regex}]"
+          - iorg_net_conn | map(attribute='value') | list == ['TCP']
+
+    # =====================================================================
+    # Update
+    # =====================================================================
+
+    - name: "UPDATE | Update the group description and one rule in check mode with diff"
+      crowdstrike.falcon.ioa_rule_group:
+        name: "{{ iorg_name }}"
+        platform: Linux
+        description: "{{ iorg_prefix }} second"
+        rules:
+          - "{{ iorg_proc_updated }}"
+      check_mode: true
+      diff: true
+      register: iorg_update_check
+
+    - name: "UPDATE | Read the rule group after check mode"
+      crowdstrike.falcon.ioa_rule_group_info:
+        ids:
+          - "{{ iorg_id }}"
+      register: iorg_update_check_info
+
+    - name: "UPDATE | Verify the check mode result and the diff"
+      vars:
+        iorg_diff_proc: "{{ iorg_update_check.diff.after.rules | selectattr('name', 'equalto', iorg_proc_rule) | first }}"
+      ansible.builtin.assert:
+        that:
+          - iorg_update_check is changed
+          - iorg_update_check.diff.before.description == iorg_prefix ~ ' first'
+          - iorg_update_check.diff.after.description == iorg_prefix ~ ' second'
+          - iorg_update_check.diff.after.rules | length == 2
+          - iorg_diff_proc.enabled
+          - iorg_diff_proc.severity == 'low'
+          - iorg_diff_proc.fields.command_line.exclude == iorg_exclude
+          - iorg_update_check_info.ioa_rule_groups[0].description == iorg_prefix ~ ' first'
+          - iorg_update_check_info.ioa_rule_groups[0].version == iorg_group.version
+
+    - name: "UPDATE | Update the group description and one rule"
+      crowdstrike.falcon.ioa_rule_group:
+        name: "{{ iorg_name }}"
+        platform: Linux
+        description: "{{ iorg_prefix }} second"
+        rules:
+          - "{{ iorg_proc_updated }}"
+      register: iorg_update
+
+    - name: "UPDATE | Update again"
+      crowdstrike.falcon.ioa_rule_group:
+        name: "{{ iorg_name }}"
+        platform: Linux
+        description: "{{ iorg_prefix }} second"
+        rules:
+          - "{{ iorg_proc_updated }}"
+      register: iorg_update_again
+
+    - name: "UPDATE | Update again in check mode"
+      crowdstrike.falcon.ioa_rule_group:
+        name: "{{ iorg_name }}"
+        platform: Linux
+        description: "{{ iorg_prefix }} second"
+        rules:
+          - "{{ iorg_proc_updated }}"
+      check_mode: true
+      register: iorg_update_again_check
+
+    - name: "UPDATE | Read the rule group by ID"
+      crowdstrike.falcon.ioa_rule_group_info:
+        ids:
+          - "{{ iorg_id }}"
+      register: iorg_updated_info
+
+    - name: "UPDATE | Pick the live rules"
+      ansible.builtin.set_fact:
+        iorg_group: "{{ iorg_updated_info.ioa_rule_groups[0] }}"
+        iorg_proc: >-
+          {{ iorg_updated_info.ioa_rule_groups[0].rules | rejectattr('deleted') |
+             selectattr('name', 'equalto', iorg_proc_rule) | first }}
+        iorg_net: >-
+          {{ iorg_updated_info.ioa_rule_groups[0].rules | rejectattr('deleted') |
+             selectattr('name', 'equalto', iorg_net_rule) | first }}
+
+    - name: "UPDATE | Pick the live fields"
+      ansible.builtin.set_fact:
+        iorg_proc_cmd: >-
+          {{ (iorg_proc.field_values | selectattr('name', 'equalto', 'CommandLine') | first)['values']
+             | sort(attribute='label') }}
+        iorg_proc_img: "{{ (iorg_proc.field_values | selectattr('name', 'equalto', 'ImageFilename') | first)['values'] }}"
+
+    - name: "UPDATE | Verify the update, idempotence and the live state"
+      ansible.builtin.assert:
+        that:
+          - iorg_update is changed
+          - iorg_update_again is not changed
+          - iorg_update_again_check is not changed
+          - iorg_group.description == iorg_prefix ~ ' second'
+          - not iorg_group.enabled
+          - iorg_proc.enabled
+          - iorg_proc.disposition_id == 10
+          - iorg_proc.pattern_severity | lower == 'low'
+          - iorg_proc.description == iorg_prefix ~ ' process rule updated'
+          - >-
+            iorg_proc_cmd == [{'label': 'exclude', 'value': iorg_exclude},
+                              {'label': 'include', 'value': iorg_regex}]
+          - "iorg_proc_img == [{'label': 'include', 'value': '.*/' ~ iorg_prefix ~ '-tool'}]"
+          - not iorg_net.enabled
+          - iorg_net.description == iorg_prefix ~ ' network rule'
+
+    # =====================================================================
+    # Rule type change (delete and create)
+    # =====================================================================
+
+    - name: "TYPE | Change the type of the network rule"
+      crowdstrike.falcon.ioa_rule_group:
+        name: "{{ iorg_name }}"
+        platform: Linux
+        rules:
+          - "{{ iorg_net_as_domain }}"
+      register: iorg_type
+
+    - name: "TYPE | Change the type again"
+      crowdstrike.falcon.ioa_rule_group:
+        name: "{{ iorg_name }}"
+        platform: Linux
+        rules:
+          - "{{ iorg_net_as_domain }}"
+      register: iorg_type_again
+
+    - name: "TYPE | Read the rule group by ID"
+      crowdstrike.falcon.ioa_rule_group_info:
+        ids:
+          - "{{ iorg_id }}"
+      register: iorg_type_info
+
+    - name: "TYPE | Verify the new rule type"
+      vars:
+        iorg_live: "{{ iorg_type_info.ioa_rule_groups[0].rules | rejectattr('deleted') | list }}"
+        iorg_dn: "{{ iorg_live | selectattr('name', 'equalto', iorg_net_rule) | list }}"
+      ansible.builtin.assert:
+        that:
+          - iorg_type is changed
+          - iorg_type_again is not changed
+          - iorg_live | length == 2
+          - iorg_dn | length == 1
+          - iorg_dn[0].ruletype_id | string == '15'
+          - iorg_dn[0].disposition_id == 10
+          - iorg_dn[0].instance_id != iorg_net.instance_id
+          - not iorg_dn[0].enabled
+          - not iorg_type_info.ioa_rule_groups[0].enabled
+
+    # =====================================================================
+    # purge_rules
+    # =====================================================================
+
+    - name: "PURGE | Keep only the process rule"
+      crowdstrike.falcon.ioa_rule_group:
+        name: "{{ iorg_name }}"
+        platform: Linux
+        purge_rules: true
+        rules:
+          - "{{ iorg_proc_updated }}"
+      register: iorg_purge
+
+    - name: "PURGE | Keep only the process rule again"
+      crowdstrike.falcon.ioa_rule_group:
+        name: "{{ iorg_name }}"
+        platform: Linux
+        purge_rules: true
+        rules:
+          - "{{ iorg_proc_updated }}"
+      register: iorg_purge_again
+
+    - name: "PURGE | Read the rule group by ID"
+      crowdstrike.falcon.ioa_rule_group_info:
+        ids:
+          - "{{ iorg_id }}"
+      register: iorg_purge_info
+
+    - name: "PURGE | Verify that only the listed rule is live"
+      vars:
+        iorg_live: "{{ iorg_purge_info.ioa_rule_groups[0].rules | rejectattr('deleted') | list }}"
+      ansible.builtin.assert:
+        that:
+          - iorg_purge is changed
+          - iorg_purge_again is not changed
+          - iorg_live | map(attribute='name') | list == [iorg_proc_rule]
+          - iorg_purge_info.ioa_rule_groups[0].rule_ids == [iorg_proc.instance_id]
+          - iorg_purge.ioa_rule_group.rules | map(attribute='name') | list == [iorg_proc_rule]
+
+    # =====================================================================
+    # Find by ID, rename, find by name and platform
+    # =====================================================================
+
+    - name: "RENAME | Rename the rule group by ID"
+      crowdstrike.falcon.ioa_rule_group:
+        group_id: "{{ iorg_id }}"
+        name: "{{ iorg_renamed }}"
+      register: iorg_rename
+
+    - name: "RENAME | Rename the rule group again"
+      crowdstrike.falcon.ioa_rule_group:
+        group_id: "{{ iorg_id }}"
+        name: "{{ iorg_renamed }}"
+      register: iorg_rename_again
+
+    - name: "RENAME | Find the rule group by the new name and platform"
+      crowdstrike.falcon.ioa_rule_group:
+        name: "{{ iorg_renamed }}"
+        platform: Linux
+      register: iorg_by_name
+
+    - name: "RENAME | Read the rule group by ID"
+      crowdstrike.falcon.ioa_rule_group_info:
+        ids:
+          - "{{ iorg_id }}"
+      register: iorg_rename_info
+
+    - name: "RENAME | Verify the rename and the find by name"
+      ansible.builtin.assert:
+        that:
+          - iorg_rename is changed
+          - iorg_rename_again is not changed
+          - iorg_by_name is not changed
+          - iorg_by_name.ioa_rule_group.id == iorg_id
+          - iorg_rename_info.ioa_rule_groups[0].name == iorg_renamed
+          - iorg_rename_info.ioa_rule_groups[0].description == iorg_prefix ~ ' second'
+          - not iorg_rename_info.ioa_rule_groups[0].enabled
+
+    # =====================================================================
+    # Failures
+    # =====================================================================
+
+    - name: "FAIL | Change the platform of the rule group"
+      crowdstrike.falcon.ioa_rule_group:
+        group_id: "{{ iorg_id }}"
+        platform: Windows
+      register: iorg_fail_platform
+      ignore_errors: true
+
+    - name: "FAIL | Create a Linux Process Creation rule with Block Execution"
+      crowdstrike.falcon.ioa_rule_group:
+        name: "{{ iorg_bad_name }}"
+        platform: Linux
+        rules:
+          - name: "{{ iorg_prefix }}-bad"
+            type: Process Creation
+            action: Block Execution
+            severity: informational
+            fields:
+              command_line:
+                include: "{{ iorg_regex }}"
+      register: iorg_fail_action
+      ignore_errors: true
+
+    - name: "FAIL | Update a missing group ID"
+      crowdstrike.falcon.ioa_rule_group:
+        group_id: "{{ iorg_missing_id }}"
+        description: "{{ iorg_prefix }} missing"
+      register: iorg_fail_missing
+      ignore_errors: true
+
+    - name: "FAIL | Search the group of the wrong action"
+      crowdstrike.falcon.ioa_rule_group_info:
+        name: "{{ iorg_bad_name }}"
+        platform: Linux
+      register: iorg_fail_action_info
+
+    - name: "FAIL | Read the rule group by ID after the failures"
+      crowdstrike.falcon.ioa_rule_group_info:
+        ids:
+          - "{{ iorg_id }}"
+      register: iorg_fail_info
+
+    - name: "FAIL | Verify the failures"
+      ansible.builtin.assert:
+        that:
+          - iorg_fail_platform is failed
+          - iorg_fail_platform is not changed
+          - "'cannot change' in iorg_fail_platform.msg"
+          - iorg_fail_action is failed
+          - iorg_fail_action is not changed
+          - "'Kill Process' in iorg_fail_action.msg"
+          - iorg_fail_action_info.ioa_rule_groups | length == 0
+          - iorg_fail_missing is failed
+          - iorg_fail_missing is not changed
+          - "'not found' in iorg_fail_missing.msg"
+          - iorg_fail_info.ioa_rule_groups[0].platform == 'linux'
+          - iorg_fail_info.ioa_rule_groups[0].version == iorg_rename_info.ioa_rule_groups[0].version
+
+    # =====================================================================
+    # Set fields: the module sends the API label of each value
+    # =====================================================================
+
+    - name: "SET | Add rules with file types and a connection type"
+      crowdstrike.falcon.ioa_rule_group:
+        group_id: "{{ iorg_id }}"
+        rules: &iorg_set_rules
+          - name: "{{ iorg_prefix }}-ftype"
+            type: File Creation
+            action: Monitor
+            severity: informational
+            fields:
+              file_path:
+                include: ".*/{{ iorg_prefix }}-file"
+              file_type:
+                - PE
+                - ELF
+          - name: "{{ iorg_prefix }}-icmp"
+            type: Network Connection
+            action: Monitor
+            severity: informational
+            fields:
+              remote_ip_address:
+                include: '192\.0\.2\.12'
+              connection_type:
+                - ICMP
+      register: iorg_set
+
+    - name: "SET | Add the rules again"
+      crowdstrike.falcon.ioa_rule_group:
+        group_id: "{{ iorg_id }}"
+        rules: *iorg_set_rules
+      register: iorg_set_again
+
+    - name: "SET | Verify the set fields and idempotence"
+      vars:
+        iorg_live: "{{ iorg_set.ioa_rule_group.rules | items2dict(key_name='name', value_name='field_values') }}"
+        iorg_ftype: "{{ iorg_live[iorg_prefix ~ '-ftype'] | selectattr('name', 'equalto', 'FileType') | first }}"
+        iorg_ctype: "{{ iorg_live[iorg_prefix ~ '-icmp'] | selectattr('name', 'equalto', 'ConnectionType') | first }}"
+      ansible.builtin.assert:
+        that:
+          - iorg_set is changed
+          - iorg_set_again is not changed
+          - iorg_ftype['values'] | map(attribute='value') | sort == ['ELF', 'PE']
+          - iorg_ctype['values'] | map(attribute='value') | list == ['ICMP']
+          - not iorg_set_again.ioa_rule_group.enabled
+
+    # =====================================================================
+    # Module examples (the target names; Monitor instead of Detect)
+    # =====================================================================
+
+    - name: "EXAMPLE | Create a disabled Linux rule group with one Monitor rule"
+      crowdstrike.falcon.ioa_rule_group:
+        name: "{{ iorg_example_name }}"
+        platform: Linux
+        description: "Rules for Linux hosts"
+        rules:
+          - name: "{{ iorg_prefix }}-example-cmd"
+            type: Process Creation
+            action: Monitor
+            severity: informational
+            fields:
+              command_line:
+                include: "{{ iorg_regex }}"
+      register: iorg_ex1
+
+    # The example uses Detect; the target keeps every rule on Monitor.
+    - name: "EXAMPLE | Update the rule with an exclude"
+      crowdstrike.falcon.ioa_rule_group:
+        name: "{{ iorg_example_name }}"
+        platform: Linux
+        rules:
+          - name: "{{ iorg_prefix }}-example-cmd"
+            type: Process Creation
+            action: Monitor
+            severity: low
+            fields:
+              command_line:
+                include: "{{ iorg_regex }}"
+                exclude: ".*--help.*"
+      register: iorg_ex2
+
+    - name: "EXAMPLE | Keep only the listed rules in the rule group"
+      crowdstrike.falcon.ioa_rule_group:
+        name: "{{ iorg_example_name }}"
+        platform: Linux
+        purge_rules: true
+        rules:
+          - name: "{{ iorg_prefix }}-example-file"
+            type: File Creation
+            action: Monitor
+            severity: informational
+            fields:
+              file_path:
+                include: ".*/{{ iorg_prefix }}-file"
+      register: iorg_ex3
+
+    - name: "EXAMPLE | Keep only the listed rules in the rule group again"
+      crowdstrike.falcon.ioa_rule_group:
+        name: "{{ iorg_example_name }}"
+        platform: Linux
+        purge_rules: true
+        rules:
+          - name: "{{ iorg_prefix }}-example-file"
+            type: File Creation
+            action: Monitor
+            severity: informational
+            fields:
+              file_path:
+                include: ".*/{{ iorg_prefix }}-file"
+      register: iorg_ex3_again
+
+    - name: "EXAMPLE | Read the example rule group"
+      crowdstrike.falcon.ioa_rule_group_info:
+        ids:
+          - "{{ iorg_ex1.ioa_rule_group.id }}"
+      register: iorg_ex_info
+
+    - name: "EXAMPLE | Verify the examples"
+      vars:
+        iorg_live: "{{ iorg_ex_info.ioa_rule_groups[0].rules | rejectattr('deleted') | list }}"
+      ansible.builtin.assert:
+        that:
+          - iorg_ex1 is changed
+          - iorg_ex2 is changed
+          - iorg_ex3 is changed
+          - iorg_ex3_again is not changed
+          - not iorg_ex_info.ioa_rule_groups[0].enabled
+          - iorg_live | map(attribute='name') | list == [iorg_prefix ~ '-example-file']
+          - iorg_live[0].ruletype_id | string == '13'
+          - iorg_live[0].disposition_id == 10
+
+    # =====================================================================
+    # Delete
+    # =====================================================================
+
+    - name: "DELETE | Delete the main rule group in check mode"
+      crowdstrike.falcon.ioa_rule_group:
+        group_id: "{{ iorg_id }}"
+        state: absent
+      check_mode: true
+      register: iorg_delete_check
+
+    - name: "DELETE | Read the main rule group after check mode"
+      crowdstrike.falcon.ioa_rule_group_info:
+        ids:
+          - "{{ iorg_id }}"
+      register: iorg_delete_check_info
+
+    - name: "EXAMPLE | Delete a rule group by name and platform"
+      crowdstrike.falcon.ioa_rule_group:
+        name: "{{ iorg_example_name }}"
+        platform: Linux
+        state: absent
+      register: iorg_delete_name
+
+    - name: "EXAMPLE | Delete a rule group by ID"
+      crowdstrike.falcon.ioa_rule_group:
+        group_id: "{{ iorg_id }}"
+        state: absent
+      register: iorg_delete_id
+
+    - name: "DELETE | Delete by name and platform again"
+      crowdstrike.falcon.ioa_rule_group:
+        name: "{{ iorg_example_name }}"
+        platform: Linux
+        state: absent
+      register: iorg_delete_name_again
+
+    - name: "DELETE | Delete by ID again"
+      crowdstrike.falcon.ioa_rule_group:
+        group_id: "{{ iorg_id }}"
+        state: absent
+      register: iorg_delete_id_again
+
+    - name: "DELETE | Search the rule groups of this run"
+      crowdstrike.falcon.ioa_rule_group_info:
+        filter: "name:*'{{ iorg_prefix }}*'"
+      register: iorg_delete_info
+
+    - name: "DELETE | Verify the deletes"
+      ansible.builtin.assert:
+        that:
+          - iorg_delete_check is changed
+          - iorg_delete_check_info.ioa_rule_groups | length == 1
+          - iorg_delete_name is changed
+          - iorg_delete_id is changed
+          - iorg_delete_name_again is not changed
+          - iorg_delete_id_again is not changed
+          - iorg_delete_info.ioa_rule_groups | length == 0
+
+  always:
+    - name: "CLEANUP | Find the rule groups of this run"
+      crowdstrike.falcon.ioa_rule_group_info:
+        filter: "name:*'{{ iorg_prefix }}*'"
+      register: iorg_cleanup_info
+      failed_when: false
+
+    - name: "CLEANUP | Delete each rule group of this run by ID"
+      crowdstrike.falcon.ioa_rule_group:
+        group_id: "{{ item.id }}"
+        state: absent
+      loop: >-
+        {{ iorg_cleanup_info.ioa_rule_groups | default([])
+           | selectattr('name', 'match', '^' ~ (iorg_prefix | regex_escape)) | list }}
+      loop_control:
+        label: "{{ item.id }}"
+      failed_when: false
+
+    # current behavior: the search can miss a group created a moment before
+    # (a live run saw it), so wait and delete again what the search finds then.
+    - name: "CLEANUP | Wait for the search to show recent writes"
+      ansible.builtin.pause:
+        seconds: 15
+
+    - name: "CLEANUP | Find the rule groups of this run a second time"
+      crowdstrike.falcon.ioa_rule_group_info:
+        filter: "name:*'{{ iorg_prefix }}*'"
+      register: iorg_cleanup_info2
+      failed_when: false
+
+    - name: "CLEANUP | Delete each rule group that the second search finds"
+      crowdstrike.falcon.ioa_rule_group:
+        group_id: "{{ item.id }}"
+        state: absent
+      loop: >-
+        {{ iorg_cleanup_info2.ioa_rule_groups | default([])
+           | selectattr('name', 'match', '^' ~ (iorg_prefix | regex_escape)) | list }}
+      loop_control:
+        label: "{{ item.id }}"
+      failed_when: false
+
+    - name: "CLEANUP | Search the rule groups of this run again"
+      crowdstrike.falcon.ioa_rule_group_info:
+        filter: "name:*'{{ iorg_prefix }}*'"
+      register: iorg_cleanup_after
+      until: iorg_cleanup_after.ioa_rule_groups | length == 0
+      retries: 6
+      delay: 5
+
+    - name: "CLEANUP | Verify that no rule group of this run is left"
+      ansible.builtin.assert:
+        that:
+          - iorg_cleanup_after.ioa_rule_groups | length == 0
+        fail_msg: "Rule groups of this run are left: {{ iorg_cleanup_after.ioa_rule_groups | map(attribute='id') | list }}"

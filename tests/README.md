@@ -715,6 +715,7 @@ tenant has. Their tests run only when a flag is set:
 | `FALCON_TEST_HUNTING=1` | `intel_rules` (the `hunting_rule_download` tests) | Falcon Adversary Intelligence Premium |
 | `FALCON_TEST_FLIGHT_CONTROL=1` | `flight_control` | the credentials of a Flight Control parent CID, and no `FALCON_MEMBER_CID` |
 | `FALCON_TEST_PRECEDENCE=1` | `policy_precedence` | a test tenant, and the steps in "Tests that change tenant-wide settings" |
+| `FALCON_TEST_DEFAULT_POLICY=1` | `prevention_policy` (the `platform_default` tests: one setting of the Mac default prevention policy) | a test tenant, and the steps in "Tests that change tenant-wide settings" |
 
 A target with a flag prints why it skips, and puts its tests in a block with
 the opposite condition:
@@ -745,6 +746,17 @@ starts with the prefix (case-sensitive). The prefix must be `ansible-int-` or
 `ansible-unit-fixture-` with more after it, so a short prefix such as
 `ansible-` cannot match a real policy.
 
+The default policy tests of the `prevention_policy` target
+(`FALCON_TEST_DEFAULT_POLICY=1`) change a setting of the Mac
+`platform_default` prevention policy. They set it back in `always`, but a
+failed `always` would leave the change. So they run between the same steps:
+the snapshot also saves every prevention setting of the Windows, Mac and Linux
+`platform_default` prevention policies of the CID, `restore` sends back each
+setting that differs, and `verify` compares them. The guard does not import
+the collection, so a bug in a module cannot also break this restore. Run
+`restore` and `verify` with the prefix of the target, for example
+`--prefix ansible-int-pp-`.
+
 1. Check the tenant. The CID must be a test tenant:
 
    ```shell
@@ -771,7 +783,7 @@ starts with the prefix (case-sensitive). The prefix must be `ansible-int-` or
    ```
 
 5. Check the tenant. It must print
-   `OK: 9 precedence orders match the snapshot, 0 test policies left`:
+   `OK: 9 precedence orders and the settings of 3 default prevention policies match the snapshot, 0 test policies left`:
 
    ```shell
    uv run tests/integration/precedence_guard.py --env-file <path to .env> verify --snapshot "$SNAP_DIR/snapshot.json" --prefix ansible-int-prec-
@@ -781,7 +793,7 @@ starts with the prefix (case-sensitive). The prefix must be `ansible-int-` or
    policies start with `ansible-int-prec-`. So one restore and one verify with
    that prefix cover every policy type.
 
-6. Delete the snapshot. It holds the IDs and names of the tenant policies:
+6. Delete the snapshot. It holds the IDs and settings of the tenant policies:
 
    ```shell
    rm -rf "$SNAP_DIR"

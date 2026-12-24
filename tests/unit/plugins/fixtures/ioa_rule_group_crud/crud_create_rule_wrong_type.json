@@ -1,0 +1,19 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "RuleType platform 'windows' and RuleGroup platform 'linux' do not match"
+      }
+    ],
+    "meta": {
+      "query_time": 0.017481796,
+      "writes": {
+        "resources_affected": 0
+      }
+    },
+    "resources": []
+  },
+  "method": "create_rule",
+  "status_code": 400
+}
