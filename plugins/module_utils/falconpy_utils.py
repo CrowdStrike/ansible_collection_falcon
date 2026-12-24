@@ -25,7 +25,7 @@ except (ImportError, ModuleNotFoundError) as e:
 __metaclass__ = type
 
 # The oldest FalconPy that the collection supports.
-MINIMUM_FALCONPY_VERSION = "1.6.5"
+MINIMUM_FALCONPY_VERSION = "1.6.6"
 
 # The API URL of each value of the cloud option. Keep this in sync with
 # REGIONS in extensions/eda/plugins/event_source/eventstream.py.

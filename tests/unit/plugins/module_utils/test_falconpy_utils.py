@@ -624,14 +624,14 @@ def test_check_falconpy_version_compares_numbers(monkeypatch):
     monkeypatch.setattr(falconpy_utils, "_VERSION", "1.10.0")
     falconpy_utils.check_falconpy_version(FakeModule())
 
-    monkeypatch.setattr(falconpy_utils, "_VERSION", "1.6.4")
+    monkeypatch.setattr(falconpy_utils, "_VERSION", "1.6.5")
     with pytest.raises(Failed) as error:
         falconpy_utils.check_falconpy_version(FakeModule())
-    assert error.value.kwargs["msg"] == "Unsupported FalconPy version: 1.6.4. Upgrade to 1.6.5 or higher."
+    assert error.value.kwargs["msg"] == "Unsupported FalconPy version: 1.6.5. Upgrade to 1.6.6 or higher."
 
 
 def test_check_falconpy_version_accepts_the_minimum(monkeypatch):
-    monkeypatch.setattr(falconpy_utils, "_VERSION", "1.6.5")
+    monkeypatch.setattr(falconpy_utils, "_VERSION", "1.6.6")
 
     falconpy_utils.check_falconpy_version(FakeModule())
 
@@ -641,7 +641,7 @@ def test_check_falconpy_version_checks_the_version_before_the_module_import(monk
 
     with pytest.raises(Failed) as error:
         falconpy_utils.check_falconpy_version(FakeModule(), False, "ImportError: CaseManagement")
-    assert error.value.kwargs["msg"] == "Unsupported FalconPy version: 1.5.0. Upgrade to 1.6.5 or higher."
+    assert error.value.kwargs["msg"] == "Unsupported FalconPy version: 1.5.0. Upgrade to 1.6.6 or higher."
 
 
 def test_check_falconpy_version_fails_when_falconpy_is_not_installed(monkeypatch):
@@ -656,7 +656,7 @@ def test_check_falconpy_version_fails_when_falconpy_is_not_installed(monkeypatch
 
 
 def test_check_falconpy_version_fails_on_a_failed_module_import(monkeypatch):
-    monkeypatch.setattr(falconpy_utils, "_VERSION", "1.6.5")
+    monkeypatch.setattr(falconpy_utils, "_VERSION", "1.6.6")
 
     with pytest.raises(Failed) as error:
         falconpy_utils.check_falconpy_version(FakeModule(), False, "ImportError: falconpy")

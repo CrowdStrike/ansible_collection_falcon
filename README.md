@@ -16,7 +16,7 @@ Tested with the Ansible Core >= 2.16.0 versions, and the current development ver
 
 ### Python version compatibility
 
-This collection is reliant on the [CrowdStrike FalconPy SDK](https://www.falconpy.io/) for its Python interface. A minimum Python version of `3.12` and FalconPy `1.6.5` or higher are required for this collection to function properly.
+This collection is reliant on the [CrowdStrike FalconPy SDK](https://www.falconpy.io/) for its Python interface. A minimum Python version of `3.12` and FalconPy `1.6.6` or higher are required for this collection to function properly.
 
 ## Included content
 
@@ -171,10 +171,10 @@ ansible-galaxy collection install -r requirements.yml
 
 The Python module dependencies are not automatically handled by `ansible-galaxy`. To install these dependencies, you have the following options:
 
-1. Install the CrowdStrike FalconPy package directly (version 1.6.5 or higher):
+1. Install the CrowdStrike FalconPy package directly (version 1.6.6 or higher):
 
     ```terminal
-    pip install 'crowdstrike-falconpy>=1.6.5' aiohttp
+    pip install 'crowdstrike-falconpy>=1.6.6' aiohttp
     ```
 
 2. Alternatively, if you clone the repository, you can utilize the `requirements.txt` file to install all required packages:

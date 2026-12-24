@@ -52,12 +52,12 @@ def test_unknown_cloud_fails(monkeypatch):
         falconpy_utils.get_falconpy_credentials(options(cloud="mars-1"))
 
 
-@pytest.mark.parametrize("version, supported", [("1.10.0", True), ("1.6.5", True), ("1.6.4", False)])
+@pytest.mark.parametrize("version, supported", [("1.10.0", True), ("1.6.6", True), ("1.6.5", False)])
 def test_check_falconpy_compares_the_version_with_the_minimum(monkeypatch, version, supported):
     monkeypatch.setattr(falconpy_utils, "_VERSION", version)
 
     if supported:
         falconpy_utils.check_falconpy("crowdstrike.falcon.host_ids")
     else:
-        with pytest.raises(AnsibleError, match=r"^Unsupported FalconPy version: 1\.6\.4\. Upgrade to 1\.6\.5 or higher\.$"):
+        with pytest.raises(AnsibleError, match=r"^Unsupported FalconPy version: 1\.6\.5\. Upgrade to 1\.6\.6 or higher\.$"):
             falconpy_utils.check_falconpy("crowdstrike.falcon.host_ids")

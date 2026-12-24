@@ -72,7 +72,7 @@ options:
 requirements:
   - Assets [B(READ)] API scope
   - python >= 3.12
-  - crowdstrike-falconpy >= 1.6.5
+  - crowdstrike-falconpy >= 1.6.6
 notes:
   - If no credentials are provided, FalconPy will attempt to use the API credentials via environment variables.
   - Hostnames are set to the C(hostname) hostvar if it exists, otherwise the IP address is used.
