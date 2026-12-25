@@ -20,7 +20,7 @@ description:
   - Manages the network containment state of Falcon hosts.
   - To restrict a host that may be compromised from making network connections, contain
     it within the network. Lift containment to restore its regular communication capabilities.
-  - The module will return a list of successful and failed hosts agent IDs (AIDs) for
+  - The module will return a list of successful and failed host agent IDs (AIDs) for
     the action performed.
 
 options:
@@ -94,7 +94,7 @@ EXAMPLES = r"""
 
 - name: Contain all Linux hosts in RFM (using host_ids lookup)
   crowdstrike.falcon.host_contain:
-    hosts: "{{ lookup('crowdstrike.falcon.host_ids', contain_filter) }}"
+    hosts: "{{ lookup('crowdstrike.falcon.host_ids', linux_rfm_filter) }}"
     contained: true
   vars:
     linux_rfm_filter: >
