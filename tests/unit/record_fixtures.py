@@ -34,6 +34,12 @@ target), and it must run between tests/integration/precedence_guard.py
 snapshot and restore. It moves only the two policies that it makes, and puts
 the order of the start back at the end.
 
+The third exception is install_token_settings_write: it changes the
+tenant-wide installation token settings. The recorder runs only with
+FALCON_TEST_INSTALL_TOKEN_SETTINGS=1 (the same flag as the
+install_token_settings integration target). It puts back the settings of the
+start in a finally block and checks them with a read.
+
 Every response goes through the Sanitizer before it is written: IDs, emails,
 IP and MAC addresses, host names and tokens are replaced. Then the script
 checks that no credential and no original ID is left in the output. If one is
@@ -1437,6 +1443,75 @@ def record_sensor_download(rec, creds):
         "download_missing", "download_sensor_installer",
         errors_only(falcon.download_sensor_installer), id=missing_hash,
     )
+
+
+def record_install_token_settings(rec, creds):
+    """Record the InstallationTokens settings read used by install_token_settings_info.
+
+    Read only: the settings are tenant wide, so this service makes no write.
+    """
+    from falconpy import InstallationTokens
+
+    falcon = InstallationTokens(**creds)
+    rec.call("read", "customer_settings_read", falcon.customer_settings_read)
+
+
+def record_install_token_settings_write(rec, creds):
+    """Record the InstallationTokens settings updates used by install_token_settings.
+
+    The updates change tenant-wide settings, so the recorder runs only with
+    FALCON_TEST_INSTALL_TOKEN_SETTINGS=1 (the same flag as the
+    install_token_settings integration target). Run it only on a test tenant,
+    between a snapshot and a restore of the settings. The finally block always
+    sends the settings of the start again and checks them with a read.
+    """
+    from falconpy import InstallationTokens
+
+    if not rec.dry_run and os.environ.get("FALCON_TEST_INSTALL_TOKEN_SETTINGS") != "1":
+        raise SystemExit(
+            "install_token_settings_write: set FALCON_TEST_INSTALL_TOKEN_SETTINGS=1 to record it. "
+            "The recording changes the tenant-wide installation token settings, so run it only "
+            "on a test tenant, between a snapshot and a restore of the settings"
+        )
+    # The service makes no objects, so --cleanup has nothing to delete.
+    if rec.cleanup_only:
+        return
+
+    falcon = InstallationTokens(**creds)
+    read = falcon.customer_settings_read
+    update = falcon.customer_settings_update
+
+    first = resources(rec.call("read_start", "customer_settings_read", read))
+    if not first and not rec.dry_run:
+        raise SystemExit("install_token_settings_write: could not read the settings, so nothing was changed")
+    # A dry run gets no settings back, so it plans with sample values.
+    start = dict(first[0]) if first else {"tokens_required": False, "max_active_tokens": 50}
+    start_required = bool(start["tokens_required"])
+    start_max = int(start["max_active_tokens"])
+    # The module refuses values below 1, so move up from the lowest value.
+    other_max = start_max - 1 if start_max > 1 else start_max + 1
+    restore = {"tokens_required": start_required, "max_active_tokens": start_max}
+
+    try:
+        rec.call("update_max", "customer_settings_update", update, body={"max_active_tokens": other_max})
+        rec.call("read_after_max", "customer_settings_read", read)
+        # Flip the requirement back at once: while it is flipped, sensor installs
+        # on the tenant can fail.
+        rec.call("update_required", "customer_settings_update", update, body={"tokens_required": not start_required})
+        rec.call("update_required_back", "customer_settings_update", update, body={"tokens_required": start_required})
+        rec.call("read_after_required", "customer_settings_read", read)
+        rec.call("update_over_limit", "customer_settings_update", update, body={"max_active_tokens": 2001})
+        rec.call("read_after_over_limit", "customer_settings_read", read)
+    finally:
+        rec.call("update_restore", "customer_settings_update", update, body=dict(restore))
+        final = resources(rec.call("read_restore", "customer_settings_read", read))
+        if not rec.dry_run:
+            got = final[0] if final else None
+            if got is None or {k: got.get(k) for k in restore} != restore:
+                raise SystemExit(
+                    "install_token_settings_write: the settings were not restored: start %s, now %s"
+                    % (restore, got)
+                )
 
 
 def fake_child_names(func):
@@ -3730,6 +3805,8 @@ SCENARIOS = {
     "host_group": record_host_group,
     "hosts": record_hosts,
     "hunting": record_hunting,
+    "install_token_settings": record_install_token_settings,
+    "install_token_settings_write": record_install_token_settings_write,
     "intel": record_intel,
     "ml_exclusion": record_ml_exclusion,
     "ngsiem": record_ngsiem,

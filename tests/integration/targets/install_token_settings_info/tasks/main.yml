@@ -1,0 +1,90 @@
+---
+# Integration tests for the install_token_settings_info module
+#
+# Requirements:
+#   FALCON_CLIENT_ID     - API client ID
+#   FALCON_CLIENT_SECRET - API client secret
+#   FALCON_CLOUD         - Falcon cloud region (optional, defaults to us-1)
+#
+# API scopes: Installation Tokens [READ]
+#
+# The target is read-only: it calls only install_token_settings_info and
+# changes nothing in the tenant. The settings are tenant-wide and can change
+# at any time, so the asserts check the types of the values, not the values.
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: Run install_token_settings_info tests
+  block:
+    # =====================================================================
+    # Phase 1: READ
+    # =====================================================================
+
+    - name: "READ | Get the installation token settings"
+      crowdstrike.falcon.install_token_settings_info:
+      register: its_info
+
+    - name: "READ | Verify the settings"
+      ansible.builtin.assert:
+        that:
+          - its_info is not changed
+          - its_info.install_token_settings is mapping
+          - its_info.install_token_settings.tokens_required is boolean
+          - its_info.install_token_settings.max_active_tokens is integer
+          - its_info.install_token_settings.max_active_tokens >= 1
+        fail_msg: "install_token_settings_info returned an unexpected result"
+
+    # =====================================================================
+    # Phase 2: CHECK MODE
+    # =====================================================================
+
+    - name: "CHECK | Get the installation token settings in check mode"
+      crowdstrike.falcon.install_token_settings_info:
+      check_mode: true
+      register: its_info_check
+
+    - name: "CHECK | Verify check mode returns the same settings"
+      ansible.builtin.assert:
+        that:
+          - its_info_check is not changed
+          - >-
+            its_info_check.install_token_settings.keys() | sort
+            == its_info.install_token_settings.keys() | sort
+          - its_info_check.install_token_settings.tokens_required is boolean
+          - its_info_check.install_token_settings.max_active_tokens is integer
+        fail_msg: "Check mode returned other settings than a normal run"
+
+    # =====================================================================
+    # Phase 3: EXAMPLES (the tasks of the module EXAMPLES block)
+    # =====================================================================
+
+    - name: "EXAMPLES | Get the installation token settings"
+      crowdstrike.falcon.install_token_settings_info:
+      register: its_example_plain
+
+    - name: "EXAMPLES | Show whether sensor installs need an installation token"
+      crowdstrike.falcon.install_token_settings_info:
+      register: token_settings
+
+    - name: "EXAMPLES | Report that installation tokens are required"
+      ansible.builtin.debug:
+        msg: "Sensor installs need an installation token"
+      when: token_settings.install_token_settings.tokens_required
+      register: its_example_report
+
+    - name: "EXAMPLES | Verify the example tasks"
+      ansible.builtin.assert:
+        that:
+          - its_example_plain is not changed
+          - its_example_plain.install_token_settings is mapping
+          - token_settings is not changed
+          - token_settings.install_token_settings.tokens_required is boolean
+          - >-
+            (its_example_report is skipped)
+            == (not token_settings.install_token_settings.tokens_required)
+        fail_msg: "The EXAMPLES tasks returned an unexpected result"
