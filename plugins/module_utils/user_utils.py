@@ -14,7 +14,10 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import traceback
+
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils import (
+    authenticate,
     call_with_retries,
     check_status,
     escape_fql_value,
@@ -23,6 +26,15 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     normalize_ids,
     text_before_special,
 )
+
+FALCONPY_IMPORT_ERROR = None
+try:
+    from falconpy import SensorDownload
+
+    HAS_FALCONPY = True
+except ImportError:
+    HAS_FALCONPY = False
+    FALCONPY_IMPORT_ERROR = traceback.format_exc()
 
 # The search API returns 400 for a page size over 500.
 MAX_LIMIT = 500
@@ -102,3 +114,19 @@ def find_users_by_email(module, result, falcon, email, *, user_filter=None, sort
     users = in_order(users, uuids)
     # A guard: keep only the exact email.
     return [user for user in users if (user.get("uid") or "").lower() == email]
+
+
+def read_own_cid(module, result):
+    """Return the CID of the API credentials, in lower case.
+
+    The token does not carry the CID, so it comes from the CCID of the sensor
+    download API, which is '<cid>-<checksum>'.
+    """
+    api_result = call_with_retries(authenticate(module, SensorDownload).get_sensor_installer_ccid)
+    check_status(module, result, api_result, "reading the CID of the API credentials", ok_statuses=(200,))
+    resources = (api_result.get("body") or {}).get("resources") or []
+    ccid = resources[0] if resources and isinstance(resources[0], str) else ""
+    cid = ccid.rsplit("-", 1)[0].strip().lower()
+    if not cid:
+        module.fail_json(msg="The API returned no CID for the API credentials", **result)
+    return cid

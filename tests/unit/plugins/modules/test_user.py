@@ -11,7 +11,7 @@ import copy
 
 import pytest
 
-from ansible_collections.crowdstrike.falcon.plugins.module_utils import falconpy_utils
+from ansible_collections.crowdstrike.falcon.plugins.module_utils import falconpy_utils, user_utils
 from ansible_collections.crowdstrike.falcon.plugins.modules import user
 
 QUERY = "query_users"
@@ -19,6 +19,7 @@ GET = "retrieve_users"
 CREATE = "create_user_mssp"
 UPDATE = "update_user_mssp"
 DELETE = "delete_user_mssp"
+CCID = "get_sensor_installer_ccid"
 # The user of query_by_email/get_by_email, as the Sanitizer wrote it.
 EMAIL = "user1@example.com"
 UUID = "00000000-0000-0000-0000-000000000030"
@@ -37,17 +38,30 @@ def search(email):
 
 
 @pytest.fixture
-def api(falcon_api, fixture):
-    """Return a function that patches user with recorded responses per method."""
+def api(falcon_api, fixture, monkeypatch):
+    """Return a function that patches user with recorded responses per method.
+
+    read_own_cid() logs in through user_utils, so that authenticate() gives
+    the same FakeService. The CID of the recorded credentials is the CID of
+    the recorded users.
+    """
 
     def make(**cases):
-        return falcon_api(
+        cases.setdefault(CCID, [fixture("sensor_download/ccid")])
+        service = falcon_api(
             user,
             {
                 method: [c if isinstance(c, (dict, Exception)) else fixture("user/" + c) for c in items]
                 for method, items in cases.items()
             },
         )
+
+        def authenticate(dummy_module, service_class):
+            service.bind(service_class)
+            return service
+
+        monkeypatch.setattr(user_utils, "authenticate", authenticate)
+        return service
 
     return make
 
@@ -214,7 +228,7 @@ def test_more_than_one_user_with_the_email_fails(api, fixture, run_module):
 
     assert result["failed"] is True
     assert result["msg"] == "More than one user has this email"
-    assert [m for m, dummy in service.calls] == [QUERY, GET]
+    assert [m for m, dummy in service.calls] == [QUERY, GET, CCID]
 
 
 # --- update -----------------------------------------------------------------
@@ -236,7 +250,7 @@ def test_no_change_makes_no_write(api, fixture, run_module, names):
     assert result["changed"] is False
     assert result["user"] == fixture("user/get_by_email")["body"]["resources"][0]
     assert "diff" not in result
-    assert service.calls == [search(EMAIL), (GET, {"ids": [UUID]})]
+    assert service.calls == [search(EMAIL), (GET, {"ids": [UUID]}), (CCID, {})]
 
 
 @pytest.mark.parametrize(
@@ -254,7 +268,7 @@ def test_update_check_mode_predicts_change_with_diff(api, run_module, names, aft
 
     assert result["changed"] is True
     assert result["diff"] == {"before": BEFORE, "after": dict(BEFORE, **after)}
-    assert service.calls == [search(EMAIL), (GET, {"ids": [UUID]})]
+    assert service.calls == [search(EMAIL), (GET, {"ids": [UUID]}), (CCID, {})]
 
 
 def test_update_no_diff_without_diff_mode(api, run_module):
@@ -264,7 +278,7 @@ def test_update_no_diff_without_diff_mode(api, run_module):
 
     assert result["changed"] is True
     assert "diff" not in result
-    assert service.calls == [search(EMAIL), (GET, {"ids": [UUID]})]
+    assert service.calls == [search(EMAIL), (GET, {"ids": [UUID]}), (CCID, {})]
 
 
 @pytest.mark.parametrize(
@@ -287,6 +301,7 @@ def test_update_exception_reports_changed(api, run_module, names, body):
     assert service.calls == [
         search(EMAIL),
         (GET, {"ids": [UUID]}),
+        (CCID, {}),
         (UPDATE, {"user_uuid": UUID, "body": body}),
     ]
     # The password is not sent on update and is not in the result.
@@ -330,7 +345,7 @@ def test_delete_check_mode_predicts_change_with_diff(api, run_module):
 
     assert result["changed"] is True
     assert result["diff"] == {"before": BEFORE, "after": {}}
-    assert service.calls == [search(EMAIL), (GET, {"ids": [UUID]})]
+    assert service.calls == [search(EMAIL), (GET, {"ids": [UUID]}), (CCID, {})]
 
 
 def test_delete_no_diff_without_diff_mode(api, run_module):
@@ -340,7 +355,7 @@ def test_delete_no_diff_without_diff_mode(api, run_module):
 
     assert result["changed"] is True
     assert "diff" not in result
-    assert service.calls == [search(EMAIL), (GET, {"ids": [UUID]})]
+    assert service.calls == [search(EMAIL), (GET, {"ids": [UUID]}), (CCID, {})]
 
 
 def test_delete_exception_reports_changed(api, fixture, run_module):
@@ -363,6 +378,7 @@ def test_delete_exception_reports_changed(api, fixture, run_module):
     assert service.calls == [
         search(EMAIL),
         (GET, {"ids": [upper.lower()]}),
+        (CCID, {}),
         (DELETE, {"user_uuid": upper.lower()}),
     ]
 
@@ -495,6 +511,7 @@ def test_update_writes_and_reads_back(api, fixture, run_module, names, body, rea
     assert service.calls == [
         search(CRUD_EMAIL),
         (GET, {"ids": [CRUD_UUID]}),
+        (CCID, {}),
         (UPDATE, {"user_uuid": CRUD_UUID, "body": body}),
         (GET, {"ids": [CRUD_UUID]}),
     ]
@@ -513,6 +530,7 @@ def test_delete_existing_user(api, fixture, run_module):
     assert service.calls == [
         search(CRUD_EMAIL),
         (GET, {"ids": [CRUD_UUID]}),
+        (CCID, {}),
         (DELETE, {"user_uuid": CRUD_UUID}),
     ]
 
@@ -530,6 +548,7 @@ def test_delete_404_after_search_is_no_change(api, fixture, run_module):
     assert service.calls == [
         search(CRUD_EMAIL),
         (GET, {"ids": [CRUD_UUID]}),
+        (CCID, {}),
         (DELETE, {"user_uuid": CRUD_UUID}),
     ]
 
@@ -550,6 +569,7 @@ def test_update_missing_name_400_fails_without_change(api, run_module):
     assert service.calls == [
         search(CRUD_EMAIL),
         (GET, {"ids": [CRUD_UUID]}),
+        (CCID, {}),
         (UPDATE, {"user_uuid": CRUD_UUID, "body": {"first_name": "Ansible4", "last_name": "Last57"}}),
     ]
 
@@ -570,5 +590,108 @@ def test_delete_400_fails_without_change(api, run_module):
     assert service.calls == [
         search(CRUD_EMAIL),
         (GET, {"ids": [CRUD_UUID]}),
+        (CCID, {}),
         (DELETE, {"user_uuid": CRUD_UUID}),
     ]
+
+
+# --- users of another CID (Flight Control) ------------------------------------
+OTHER_CID = "00000000000000000000000000000002"
+CHILD_CID_MSG = (
+    "The user is in another CID than the API credentials. "
+    "To manage the users of a child CID, set member_cid to that CID."
+)
+
+
+def child_user(fixture):
+    """A Flight Control parent finds the users of its children; this copy puts user1 in another CID.
+
+    The test tenant has no child CID, so the recorder cannot record such a user.
+    """
+    found = copy.deepcopy(fixture("user/get_by_email"))
+    found["body"]["resources"][0]["cid"] = OTHER_CID
+    return found
+
+
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_absent_user_of_another_cid_is_no_change(api, fixture, run_module, check_mode):
+    service = api(query_users=["query_by_email"], retrieve_users=[child_user(fixture)])
+
+    result = run_module(user, {"email": EMAIL, "state": "absent", "_ansible_diff": True}, check_mode=check_mode)
+
+    assert result.get("failed") is not True
+    assert result["changed"] is False
+    assert result["user"] == {}
+    assert "diff" not in result
+    assert service.calls == [search(EMAIL), (GET, {"ids": [UUID]}), (CCID, {})]
+
+
+@pytest.mark.parametrize("names", [{}, {"first_name": "Ansible"}])
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_present_user_of_another_cid_fails_before_any_write(api, fixture, run_module, names, check_mode):
+    service = api(query_users=["query_by_email"], retrieve_users=[child_user(fixture)])
+
+    result = run_module(
+        user, dict(names, email=EMAIL, last_name="Unit", _ansible_diff=True), check_mode=check_mode
+    )
+
+    assert result["failed"] is True
+    assert result["changed"] is False
+    assert result["msg"] == CHILD_CID_MSG
+    assert "diff" not in result
+    assert service.calls == [search(EMAIL), (GET, {"ids": [UUID]}), (CCID, {})]
+
+
+def test_only_the_user_of_the_own_cid_is_updated(api, fixture, run_module):
+    """A parent search can find the same email in its own CID and in a child CID.
+
+    The copy adds a user of another CID; the CID compare is in lower case and
+    without spaces, so the own user has a hex CID in upper case.
+    """
+    hex_cid = "abcdef1234567890abcdef1234567890"
+    child_uuid = "00000000-0000-0000-0000-000000000011"
+    found = copy.deepcopy(fixture("user/get_by_email"))
+    found["body"]["resources"][0]["cid"] = " %s " % hex_cid.upper()
+    found["body"]["resources"].insert(
+        0, dict(found["body"]["resources"][0], uuid=child_uuid, cid=OTHER_CID)
+    )
+    query = copy.deepcopy(fixture("user/query_by_email"))
+    query["body"]["resources"].insert(0, child_uuid)
+    ccid = copy.deepcopy(fixture("sensor_download/ccid"))
+    ccid["body"]["resources"] = ["%s-0F" % hex_cid.upper()]
+    service = api(
+        query_users=[query], retrieve_users=[found], get_sensor_installer_ccid=[ccid],
+        update_user_mssp=[RuntimeError("timeout")],
+    )
+
+    run_module(user, {"email": EMAIL, "first_name": "Ansible"})
+
+    assert service.calls == [
+        search(EMAIL),
+        (GET, {"ids": [child_uuid, UUID]}),
+        (CCID, {}),
+        (UPDATE, {"user_uuid": UUID, "body": {"first_name": "Ansible", "last_name": "Last1"}}),
+    ]
+
+
+@pytest.mark.parametrize(
+    "ccid, msg",
+    [
+        ({"status_code": 403, "body": {"errors": [{"code": 403, "message": "access denied, authorization failed"}],
+                                       "resources": []}},
+         "access denied, authorization failed"),
+        ({"status_code": 200, "body": {"errors": [], "resources": []}},
+         "The API returned no CID for the API credentials"),
+    ],
+)
+@pytest.mark.parametrize("state", ["present", "absent"])
+def test_ccid_read_failure_fails_before_any_write(api, run_module, ccid, msg, state):
+    """Without the Sensor download scope the CCID read gives 403; these responses are built, not recorded."""
+    service = existing(api, get_sensor_installer_ccid=[dict(ccid, method=CCID)])
+
+    result = run_module(user, {"email": EMAIL, "first_name": "Ansible", "state": state})
+
+    assert result["failed"] is True
+    assert result["changed"] is False
+    assert result["msg"] == msg
+    assert service.calls == [search(EMAIL), (GET, {"ids": [UUID]}), (CCID, {})]

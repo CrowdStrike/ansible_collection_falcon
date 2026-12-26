@@ -21,6 +21,11 @@ description:
   - The same task creates the user when it is missing, updates its names when
     they are different, and deletes it with I(state=absent).
   - The module finds the user by its email address.
+  - The module manages only the users of the CID of the API credentials. With
+    the credentials of a Flight Control parent CID, the API also finds the users
+    of the child CIDs. For such a user, the module fails with I(state=present)
+    and makes no change with I(state=absent). To manage the users of a child CID,
+    set I(member_cid) to that CID.
 
 options:
   state:
@@ -82,6 +87,7 @@ seealso:
 
 requirements:
   - User Management [B(READ), B(WRITE)] API scope
+  - Sensor download [B(READ)] API scope (to read the CID of the API credentials when the user exists)
 
 author:
   - Gabe Alford (@redhatrises)
@@ -194,6 +200,7 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.user_utils import (
     find_users_by_email,
     get_users,
+    read_own_cid,
 )
 
 FALCONPY_IMPORT_ERROR = None
@@ -249,8 +256,24 @@ def validate_params(module):
 
 
 def find_user(module, result, falcon, email):
-    """Return the user with this email, or None."""
+    """Return the user with this email in the CID of the API credentials, or None.
+
+    With Flight Control parent credentials, the search also finds the users of
+    child CIDs. The CID is read only when the search found a user, so a create
+    needs no Sensor download scope.
+    """
     users = find_users_by_email(module, result, falcon, email)
+    if users:
+        own_cid = read_own_cid(module, result)
+        own = [user for user in users if (user.get("cid") or "").strip().lower() == own_cid]
+        if not own and module.params["state"] == "present":
+            # A create would collide with the user of the other CID.
+            module.fail_json(
+                msg="The user is in another CID than the API credentials. "
+                "To manage the users of a child CID, set member_cid to that CID.",
+                **result,
+            )
+        users = own
     if len(users) > 1:
         module.fail_json(msg="More than one user has this email", **result)
     return users[0] if users else None

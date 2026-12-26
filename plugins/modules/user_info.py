@@ -20,6 +20,8 @@ description:
   - Returns details of Falcon users.
   - Gets users by UUID, by email, or searches for them with an FQL filter.
   - With no option, returns every user.
+  - With the credentials of a Flight Control parent CID, the result can also
+    have the users of the child CIDs. The C(cid) of each user shows its CID.
 
 options:
   user_ids:
