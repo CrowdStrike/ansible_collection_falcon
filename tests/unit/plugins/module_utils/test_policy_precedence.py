@@ -133,6 +133,14 @@ def ccid_denied(fixture):
     return response
 
 
+def ccid_error(reason):
+    """Return the message of read_own_cid() when the CCID read fails."""
+    return (
+        "Reading the CID of the API credentials failed: %s. "
+        "This needs the Sensor download [READ] API scope." % reason
+    )
+
+
 def hex_query(fixture):
     """Return prevention_query with a hex ID that has letters in place of A.
 
@@ -294,11 +302,7 @@ def test_read_own_cid_error_raises_scope_hint(fixture, empty):
     with pytest.raises(policy_precedence.PrecedenceError) as error:
         policy_precedence.read_own_cid(lambda: response)
     reason = "unexpected status 200" if empty else SCOPE_MSG
-    assert str(error.value) == (
-        "The policy search returned the policies of more than one CID (Flight Control), "
-        "and reading the CID of the credentials failed: %s. "
-        "This needs the Sensor download [READ] API scope." % reason
-    )
+    assert str(error.value) == ccid_error(reason)
     assert error.value.errors == (None if empty else [{"code": 403, "message": SCOPE_MSG}])
     assert error.value.changed is False
 
@@ -346,6 +350,21 @@ def test_find_own_cid_incomplete_page_reads_the_ccid(fixture):
     ccid, ccid_calls = recorder(own_ccid(fixture, HEX_ID))
 
     assert policy_precedence.find_own_cid(search, ccid) == HEX_ID
+    assert calls == [{"limit": 5000}]
+    assert ccid_calls == [{}]
+
+
+def test_find_own_cid_incomplete_page_ccid_denied_raises_neutral_message(fixture):
+    # One CID on an incomplete page is not Flight Control, so the message must not name it.
+    response = copy.deepcopy(fixture("precedence/prevention_query"))
+    response["body"]["meta"]["pagination"]["total"] += 1
+    search, calls = recorder(response)
+    ccid, ccid_calls = recorder(ccid_denied(fixture))
+
+    with pytest.raises(policy_precedence.PrecedenceError) as error:
+        policy_precedence.find_own_cid(search, ccid)
+    assert str(error.value) == ccid_error(SCOPE_MSG)
+    assert error.value.errors == [{"code": 403, "message": SCOPE_MSG}]
     assert calls == [{"limit": 5000}]
     assert ccid_calls == [{}]
 
@@ -547,7 +566,7 @@ def test_run_flight_control_ccid_denied_fails_before_write(api, fixture):
     with pytest.raises(policy_precedence.PrecedenceError) as error:
         run(service, FakeModule([B, A]))
 
-    assert "This needs the Sensor download [READ] API scope." in str(error.value)
+    assert str(error.value) == ccid_error(SCOPE_MSG)
     assert error.value.changed is False
     assert service.calls == [("query_combined_policies", search_kwargs()), ("get_sensor_installer_ccid", {})]
 

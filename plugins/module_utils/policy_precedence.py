@@ -133,9 +133,9 @@ def read_own_cid(get_ccid):
     resources = body.get("resources") or []
     if status != 200 or not resources:
         message = (errors[0].get("message") if errors else None) or f"unexpected status {status}"
+        # Neutral text: find_own_cid() also gets here for an incomplete page, not only for Flight Control.
         raise PrecedenceError(
-            "The policy search returned the policies of more than one CID (Flight Control), "
-            f"and reading the CID of the credentials failed: {message}. "
+            f"Reading the CID of the API credentials failed: {message}. "
             "This needs the Sensor download [READ] API scope.",
             errors=errors or None,
         )

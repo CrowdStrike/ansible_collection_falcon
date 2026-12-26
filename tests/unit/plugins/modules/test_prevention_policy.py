@@ -1914,8 +1914,10 @@ def test_default_policy_of_two_cids_fails_when_the_cid_read_fails(services, run_
 
     assert result["failed"] is True
     assert result["changed"] is False
-    assert "access denied, scope not permitted" in result["msg"]
-    assert "Sensor download [READ]" in result["msg"]
+    assert result["msg"] == (
+        "Reading the CID of the API credentials failed: access denied, scope not permitted. "
+        "This needs the Sensor download [READ] API scope."
+    )
     assert built == ["PreventionPolicy", "SensorDownload"]
     assert policy.calls == [default_search_call(), OWN_CID_CALL]
 

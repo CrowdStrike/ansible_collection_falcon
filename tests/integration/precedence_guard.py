@@ -181,10 +181,13 @@ def settings_diff(expected, policies, cid):
         if policy_id not in current:
             print("warning: default prevention policy %s no longer exists" % policy_id)
             continue
+        # Send only IDs the policy still has; an unknown ID on a default policy is untested.
+        for setting_id in sorted(set(settings) - set(current[policy_id])):
+            print("warning: default prevention policy %s no longer has setting %s" % (policy_id, setting_id))
         changed = [
             {"id": setting_id, "value": value}
             for setting_id, value in sorted(settings.items())
-            if current[policy_id].get(setting_id) != value
+            if setting_id in current[policy_id] and current[policy_id][setting_id] != value
         ]
         if changed:
             diff[policy_id] = changed

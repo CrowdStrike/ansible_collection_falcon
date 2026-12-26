@@ -753,7 +753,8 @@ The default policy tests of the `prevention_policy` target
 failed `always` would leave the change. So they run between the same steps:
 the snapshot also saves every prevention setting of the Windows, Mac and Linux
 `platform_default` prevention policies of the CID, `restore` sends back each
-setting that differs, and `verify` compares them. The guard does not import
+setting that differs and that the policy still has (it warns for a setting that
+is gone), and `verify` compares them. The guard does not import
 the collection, so a bug in a module cannot also break this restore. Run
 `restore` and `verify` with the prefix of the target, for example
 `--prefix ansible-int-pp-`.
