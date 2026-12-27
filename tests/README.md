@@ -715,6 +715,7 @@ tenant has. Their tests run only when a flag is set:
 | `FALCON_TEST_HUNTING=1` | `intel_rules` (the `hunting_rule_download` tests) | Falcon Adversary Intelligence Premium |
 | `FALCON_TEST_FLIGHT_CONTROL=1` | `flight_control` | the credentials of a Flight Control parent CID, and no `FALCON_MEMBER_CID` |
 | `FALCON_TEST_PRECEDENCE=1` | `policy_precedence` | a test tenant, and the steps in "Tests that change tenant-wide settings" |
+| `FALCON_TEST_INSTALL_TOKEN_SETTINGS=1` | `install_token_settings` | a test tenant; the target changes the tenant-wide installation token settings and restores the values it read at the start |
 
 A target with a flag prints why it skips, and puts its tests in a block with
 the opposite condition:
@@ -789,6 +790,15 @@ starts with the prefix (case-sensitive). The prefix must be `ansible-int-` or
 
 7. If `restore` printed anything, report it. It means that the cleanup of the
    target missed something.
+
+The installation token settings are tenant-wide too. The
+`install_token_settings` target and the `install_token_settings_write`
+recorder service read the settings at the start and send them back at the
+end. The target does this in `always`. The recorder does it in a `finally`
+block and checks the settings with a read. Before a run, read the two values
+with `crowdstrike.falcon.install_token_settings_info` and keep them. Check
+them again after the run. While `tokens_required` is true, a sensor install
+without a token fails on the tenant.
 
 ## Running the tests
 

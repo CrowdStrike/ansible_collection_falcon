@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 409,
+        "message": "customer maximum tokens value must not be greater than the maximum configurable value 2000"
+      }
+    ],
+    "meta": {
+      "query_time": 0.000346776
+    },
+    "resources": []
+  },
+  "method": "customer_settings_update",
+  "status_code": 409
+}

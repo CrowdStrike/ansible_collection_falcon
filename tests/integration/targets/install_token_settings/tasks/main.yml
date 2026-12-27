@@ -1,0 +1,315 @@
+---
+# Integration tests for the install_token_settings module
+#
+# Requirements:
+#   FALCON_CLIENT_ID                    - API client ID
+#   FALCON_CLIENT_SECRET                - API client secret
+#   FALCON_CLOUD                        - Falcon cloud region (optional, defaults to us-1)
+#   FALCON_TEST_INSTALL_TOKEN_SETTINGS  - set to 1 to run; the target changes the
+#                                         tenant-wide installation token settings
+#
+# API scopes: Installation Tokens [READ], Installation Tokens Settings [WRITE]
+#
+# The target reads the settings at the start, changes them, and in `always`
+# restores the settings that it read at the start. The settings apply to the
+# whole CID, so run it only on a test tenant, between a settings snapshot and
+# restore. While tokens_required is true, sensor installs without a token
+# fail on the whole tenant, so the target sets it back in the very next task.
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: "SKIP | Skip the installation token settings tests"
+  ansible.builtin.debug:
+    msg: >-
+      Set FALCON_TEST_INSTALL_TOKEN_SETTINGS=1 to run the installation token
+      settings tests (they change the tenant-wide installation token settings)
+  when: lookup('env', 'FALCON_TEST_INSTALL_TOKEN_SETTINGS') != '1'
+
+- name: Run the installation token settings tests
+  when: lookup('env', 'FALCON_TEST_INSTALL_TOKEN_SETTINGS') == '1'
+  block:
+    # =====================================================================
+    # Phase 0: BASELINE
+    # =====================================================================
+
+    - name: "BASELINE | Read the installation token settings"
+      crowdstrike.falcon.install_token_settings_info:
+      register: its_baseline
+
+    # Copy the whole dict: on ansible-core 2.16, templating each value of a
+    # nested dict on its own turns the integer into a string.
+    - name: "BASELINE | Save the settings to restore at the end"
+      ansible.builtin.set_fact:
+        its_start: "{{ its_baseline.install_token_settings }}"
+
+    - name: "BASELINE | Verify the types of the settings"
+      ansible.builtin.assert:
+        that:
+          - its_start.tokens_required is boolean
+          - its_start.max_active_tokens is integer
+          - its_start.max_active_tokens >= 1
+        fail_msg: "install_token_settings_info returned unexpected settings"
+
+    - name: "BASELINE | Set the test limit (one below the baseline, or 2 when the baseline is 1)"
+      ansible.builtin.set_fact:
+        its_limit: "{{ (its_start.max_active_tokens + 1) if its_start.max_active_tokens == 1 else (its_start.max_active_tokens - 1) }}"
+
+    - name: Change the installation token settings
+      block:
+        # =================================================================
+        # Phase 1: CHECK MODE
+        # =================================================================
+
+        - name: "CHECK | Set the maximum number of active tokens in check mode"
+          crowdstrike.falcon.install_token_settings:
+            max_active_tokens: "{{ its_limit | int }}"
+          check_mode: true
+          diff: true
+          register: its_check
+
+        - name: "CHECK | Verify the predicted change and the diff"
+          ansible.builtin.assert:
+            that:
+              - its_check is changed
+              - its_check.install_token_settings.max_active_tokens == its_limit | int
+              - its_check.install_token_settings.tokens_required == its_start.tokens_required
+              - its_check.diff.before.max_active_tokens == its_start.max_active_tokens
+              - its_check.diff.after.max_active_tokens == its_limit | int
+            fail_msg: "Check mode did not predict the change or the diff"
+
+        - name: "CHECK | Read the settings after check mode"
+          crowdstrike.falcon.install_token_settings_info:
+          register: its_check_read
+
+        - name: "CHECK | Verify that check mode changed nothing"
+          ansible.builtin.assert:
+            that:
+              - its_check_read.install_token_settings.max_active_tokens == its_start.max_active_tokens
+              - its_check_read.install_token_settings.tokens_required == its_start.tokens_required
+            fail_msg: "Check mode changed the installation token settings"
+
+        # =================================================================
+        # Phase 2: UPDATE
+        # =================================================================
+
+        - name: "UPDATE | Set the maximum number of active tokens"
+          crowdstrike.falcon.install_token_settings:
+            max_active_tokens: "{{ its_limit | int }}"
+          diff: true
+          register: its_update
+
+        - name: "UPDATE | Verify the change and the diff"
+          ansible.builtin.assert:
+            that:
+              - its_update is changed
+              - its_update.install_token_settings.max_active_tokens == its_limit | int
+              - its_update.diff.before.max_active_tokens == its_start.max_active_tokens
+              - its_update.diff.after.max_active_tokens == its_limit | int
+            fail_msg: "The update returned an unexpected result"
+
+        - name: "UPDATE | Read the settings after the update"
+          crowdstrike.falcon.install_token_settings_info:
+          register: its_update_read
+
+        - name: "UPDATE | Verify the new maximum and the kept tokens_required"
+          ansible.builtin.assert:
+            that:
+              - its_update_read.install_token_settings.max_active_tokens == its_limit | int
+              - its_update_read.install_token_settings.tokens_required == its_start.tokens_required
+            fail_msg: "The API did not store the new maximum, or changed tokens_required"
+
+        # =================================================================
+        # Phase 3: IDEMPOTENCE
+        # =================================================================
+
+        - name: "IDEMPOTENT | Set the same maximum again"
+          crowdstrike.falcon.install_token_settings:
+            max_active_tokens: "{{ its_limit | int }}"
+          diff: true
+          register: its_idem
+
+        - name: "IDEMPOTENT | Set the same maximum again in check mode"
+          crowdstrike.falcon.install_token_settings:
+            max_active_tokens: "{{ its_limit | int }}"
+          check_mode: true
+          register: its_idem_check
+
+        - name: "IDEMPOTENT | Verify that nothing changed"
+          ansible.builtin.assert:
+            that:
+              - its_idem is not changed
+              - its_idem_check is not changed
+              - its_idem.install_token_settings.max_active_tokens == its_limit | int
+            fail_msg: "A second run with the same value reported a change"
+
+        # =================================================================
+        # Phase 4: EXAMPLES
+        # =================================================================
+
+        # The "Set the maximum" example uses 50. The target uses the baseline
+        # value instead, so it puts the setting back to what the tenant had.
+        - name: "EXAMPLES | Set the maximum number of active installation tokens"
+          crowdstrike.falcon.install_token_settings:
+            max_active_tokens: "{{ its_start.max_active_tokens }}"
+          register: its_example_max
+
+        # The "Turn off" example sets false. The target uses the baseline
+        # value, so the task changes nothing on any tenant. Phase 5 runs the
+        # example as written.
+        - name: "EXAMPLES | Turn off the installation token requirement"
+          crowdstrike.falcon.install_token_settings:
+            tokens_required: "{{ its_start.tokens_required }}"
+          register: its_example_off
+
+        - name: "EXAMPLES | Verify the example tasks"
+          ansible.builtin.assert:
+            that:
+              - its_example_max is changed
+              - its_example_max.install_token_settings.max_active_tokens == its_start.max_active_tokens
+              - its_example_off is not changed
+              - its_example_off.install_token_settings.tokens_required == its_start.tokens_required
+            fail_msg: "The EXAMPLES tasks returned an unexpected result"
+
+        # =================================================================
+        # Phase 5: TOKENS_REQUIRED FLIP
+        # =================================================================
+
+        # While tokens_required is true, sensor installs without a token fail
+        # on the whole tenant. Each flip task is followed directly by the task
+        # that sets the baseline back. When the baseline is false, the pair is
+        # the "Require" and "Turn off" examples as written.
+        - name: "FLIP | Require an installation token for sensor installs"
+          crowdstrike.falcon.install_token_settings:
+            tokens_required: true
+          register: its_flip_on
+          when: not its_start.tokens_required
+
+        - name: "FLIP | Turn off the installation token requirement"
+          crowdstrike.falcon.install_token_settings:
+            tokens_required: false
+          register: its_flip_on_back
+          when: not its_start.tokens_required
+
+        - name: "FLIP | Turn off the installation token requirement (baseline true)"
+          crowdstrike.falcon.install_token_settings:
+            tokens_required: false
+          register: its_flip_off
+          when: its_start.tokens_required
+
+        - name: "FLIP | Require an installation token again (baseline true)"
+          crowdstrike.falcon.install_token_settings:
+            tokens_required: true
+          register: its_flip_off_back
+          when: its_start.tokens_required
+
+        - name: "FLIP | Verify both flips changed the setting (baseline false)"
+          ansible.builtin.assert:
+            that:
+              - its_flip_on is changed
+              - its_flip_on.install_token_settings.tokens_required
+              - its_flip_on_back is changed
+              - not its_flip_on_back.install_token_settings.tokens_required
+            fail_msg: "The tokens_required flip returned an unexpected result"
+          when: not its_start.tokens_required
+
+        - name: "FLIP | Verify both flips changed the setting (baseline true)"
+          ansible.builtin.assert:
+            that:
+              - its_flip_off is changed
+              - not its_flip_off.install_token_settings.tokens_required
+              - its_flip_off_back is changed
+              - its_flip_off_back.install_token_settings.tokens_required
+            fail_msg: "The tokens_required flip returned an unexpected result"
+          when: its_start.tokens_required
+
+        - name: "FLIP | Read the settings after the flip"
+          crowdstrike.falcon.install_token_settings_info:
+          register: its_flip_read
+
+        - name: "FLIP | Verify that tokens_required is back to the baseline"
+          ansible.builtin.assert:
+            that:
+              - its_flip_read.install_token_settings.tokens_required == its_start.tokens_required
+              - its_flip_read.install_token_settings.max_active_tokens == its_start.max_active_tokens
+            fail_msg: "tokens_required is not back to the baseline"
+
+        # =================================================================
+        # Phase 6: ERRORS
+        # =================================================================
+
+        - name: "ERROR | Set a maximum above the limit of the API"
+          crowdstrike.falcon.install_token_settings:
+            max_active_tokens: 2001
+          register: its_too_big
+          ignore_errors: true
+
+        - name: "ERROR | Verify the API refused the value"
+          ansible.builtin.assert:
+            that:
+              - its_too_big is failed
+              - its_too_big is not changed
+              - "'maximum' in its_too_big.msg"
+            fail_msg: "A maximum above the API limit did not fail as expected"
+
+        - name: "ERROR | Read the settings after the refused value"
+          crowdstrike.falcon.install_token_settings_info:
+          register: its_too_big_read
+
+        - name: "ERROR | Verify that the maximum did not change"
+          ansible.builtin.assert:
+            that:
+              - its_too_big_read.install_token_settings.max_active_tokens == its_start.max_active_tokens
+            fail_msg: "The refused value changed the maximum"
+
+        - name: "ERROR | Set a maximum of 0"
+          crowdstrike.falcon.install_token_settings:
+            max_active_tokens: 0
+          register: its_zero
+          ignore_errors: true
+
+        - name: "ERROR | Verify the module refused 0 before any API call"
+          ansible.builtin.assert:
+            that:
+              - its_zero is failed
+              - its_zero is not changed
+              - "'at least 1' in its_zero.msg"
+            fail_msg: "A maximum of 0 did not fail as expected"
+
+        - name: "ERROR | Run the module with no option set"
+          crowdstrike.falcon.install_token_settings:  # noqa args[module]
+          register: its_no_option
+          ignore_errors: true
+
+        - name: "ERROR | Verify the module needs one option"
+          ansible.builtin.assert:
+            that:
+              - its_no_option is failed
+              - its_no_option is not changed
+            fail_msg: "The module ran with no option set"
+
+      always:
+        # =================================================================
+        # CLEANUP: restore the settings read at the start
+        # =================================================================
+
+        - name: "CLEANUP | Restore the baseline settings"
+          crowdstrike.falcon.install_token_settings:
+            tokens_required: "{{ its_start.tokens_required }}"
+            max_active_tokens: "{{ its_start.max_active_tokens }}"
+          register: its_restore
+
+        - name: "CLEANUP | Read the settings after the restore"
+          crowdstrike.falcon.install_token_settings_info:
+          register: its_restore_read
+
+        - name: "CLEANUP | Verify the baseline settings are back"
+          ansible.builtin.assert:
+            that:
+              - its_restore_read.install_token_settings.tokens_required == its_start.tokens_required
+              - its_restore_read.install_token_settings.max_active_tokens == its_start.max_active_tokens
+            fail_msg: "The installation token settings are not back to the baseline"
