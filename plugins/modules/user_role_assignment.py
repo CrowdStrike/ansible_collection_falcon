@@ -225,18 +225,18 @@ from ansible_collections.crowdstrike.falcon.plugins.module_utils.falconpy_utils 
     authenticate,
     call_with_retries,
     check_falconpy_version,
-    check_status,
     fetch_all_pages,
     handle_return_errors,
 )
 from ansible_collections.crowdstrike.falcon.plugins.module_utils.user_utils import (
     find_users_by_email,
     get_users,
+    read_own_cid,
 )
 
 FALCONPY_IMPORT_ERROR = None
 try:
-    from falconpy import SensorDownload, UserManagement
+    from falconpy import UserManagement
 
     HAS_FALCONPY = True
 except ImportError:
@@ -310,22 +310,6 @@ def find_user(module, result, falcon, user_uuid, email):
     if not users:
         module.fail_json(msg="User not found", **result)
     return users[0]
-
-
-def read_own_cid(module, result):
-    """Return the CID of the API credentials, in lower case.
-
-    The token does not carry the CID, so it comes from the CCID of the sensor
-    download API, which is '<cid>-<checksum>'.
-    """
-    api_result = call_with_retries(authenticate(module, SensorDownload).get_sensor_installer_ccid)
-    check_status(module, result, api_result, "reading the CID of the API credentials", ok_statuses=(200,))
-    resources = (api_result.get("body") or {}).get("resources") or []
-    ccid = resources[0] if resources and isinstance(resources[0], str) else ""
-    cid = ccid.rsplit("-", 1)[0].strip().lower()
-    if not cid:
-        module.fail_json(msg="The API returned no CID for the API credentials", **result)
-    return cid
 
 
 def read_grants(module, result, falcon, user_uuid, cid):

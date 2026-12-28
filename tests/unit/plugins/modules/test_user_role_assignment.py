@@ -11,7 +11,7 @@ import copy
 
 import pytest
 
-from ansible_collections.crowdstrike.falcon.plugins.module_utils import falconpy_utils
+from ansible_collections.crowdstrike.falcon.plugins.module_utils import falconpy_utils, user_utils
 from ansible_collections.crowdstrike.falcon.plugins.modules import user_role_assignment as module
 
 QUERY = "query_users"
@@ -64,14 +64,18 @@ FIND = [(GET, {"ids": [UUID]}), (CCID, {})]
 
 
 @pytest.fixture
-def api(falcon_api, fixture):
-    """Return a function that patches the module with recorded responses per method."""
+def api(falcon_api, fixture, monkeypatch):
+    """Return a function that patches the module with recorded responses per method.
+
+    read_own_cid() logs in through user_utils, so that authenticate() gives
+    the same FakeService.
+    """
 
     def make(**cases):
         cases.setdefault(GET, ["get_user"])
         # The CID of the recorded credentials is the CID of the recorded user.
         cases.setdefault(CCID, [fixture("sensor_download/ccid")])
-        return falcon_api(
+        service = falcon_api(
             module,
             {
                 method: [
@@ -81,6 +85,13 @@ def api(falcon_api, fixture):
                 for method, items in cases.items()
             },
         )
+
+        def authenticate(dummy_module, service_class):
+            service.bind(service_class)
+            return service
+
+        monkeypatch.setattr(user_utils, "authenticate", authenticate)
+        return service
 
     return make
 
