@@ -225,8 +225,9 @@ def test_no_diff_without_diff_mode(api, run_module):
 # Check mode: only reads
 
 
-def test_check_mode_create_predicts_token(api, run_module):
+def test_check_mode_create_predicts_token(api, run_module, pin_now):
     name = "ansible-unit-fixture-missing"
+    pin_now("2027-01-01T00:00:00Z")
     service = api(tokens_query=["query_by_name_missing"])
 
     result = run_module(
@@ -347,6 +348,24 @@ def stamp_from_now(seconds):
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+@pytest.fixture
+def pin_now(monkeypatch):
+    """Return a function that sets now in install_token to one hour before an expiry.
+
+    A create refuses a past expiry, and the recorded expiries are one or two
+    days after the recording, so the create tests set now from the expiry
+    that they send. The tests that use stamp_from_now() keep the real clock.
+    """
+
+    def pin(expires):
+        moment = datetime.datetime.strptime(expires, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+        moment -= datetime.timedelta(hours=1)
+        monkeypatch.setattr(install_token, "utc_now", lambda: moment)
+        return moment
+
+    return pin
+
+
 def created(fixture, case):
     return load(fixture, case)["body"]["resources"][0]
 
@@ -384,8 +403,9 @@ def shift(stamp, form):
 # Create
 
 
-def test_create_sends_exact_body(api, fixture, run_module):
+def test_create_sends_exact_body(api, fixture, run_module, pin_now):
     expires = expiry(fixture, "crud_create")
+    pin_now(expires)
     service = api(tokens_query=["query_by_name_missing"], tokens_create=["crud_create"])
 
     result = run_module(install_token, {"name": " %s " % NAME, "expires_timestamp": expires, "_ansible_diff": True})
@@ -409,8 +429,9 @@ def test_create_never_expires_sends_none(api, fixture, run_module, args):
     assert service.calls == [query(NEVER_NAME), create_body(NEVER_NAME, None)]
 
 
-def test_create_with_offset_time_sends_stored_utc(api, fixture, run_module):
+def test_create_with_offset_time_sends_stored_utc(api, fixture, run_module, pin_now):
     expires = expiry(fixture, "crud_create")
+    pin_now(expires)
     service = api(tokens_query=["query_by_name_missing"], tokens_create=["crud_create"])
 
     result = run_module(install_token, {"name": NAME, "expires_timestamp": shift(expires, "fraction")})
@@ -429,8 +450,9 @@ def test_create_include_value_returns_value(api, fixture, run_module):
     assert service.calls == [query(NEVER_NAME), create_body(NEVER_NAME, None)]
 
 
-def test_create_revoked_makes_second_write(api, fixture, run_module):
+def test_create_revoked_makes_second_write(api, fixture, run_module, pin_now):
     expires = expiry(fixture, "crud_create_for_revoke")
+    pin_now(expires)
     service = api(
         tokens_query=["query_by_name_missing"], tokens_create=["crud_create_for_revoke"],
         tokens_update=["crud_revoke_new"],
@@ -448,6 +470,21 @@ def test_create_revoked_makes_second_write(api, fixture, run_module):
     assert service.calls == [
         query(REVOKE_NAME), create_body(REVOKE_NAME, expires), update_call(REVOKE_ID, {"revoked": True}),
     ]
+
+
+def test_create_with_recorded_expiry_needs_pinned_now(api, fixture, run_module, monkeypatch):
+    """After the recorded expiry, the create fails: the create tests need pin_now."""
+    expires = expiry(fixture, "crud_create")
+    after = datetime.datetime.strptime(expires, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+    monkeypatch.setattr(install_token, "utc_now", lambda: after + datetime.timedelta(days=1))
+    service = api(tokens_query=["query_by_name_missing"])
+
+    result = run_module(install_token, {"name": NAME, "expires_timestamp": expires})
+
+    assert result["failed"] is True
+    assert result["msg"] == PAST_CREATE
+    assert result["changed"] is False
+    assert service.calls == [query(NAME)]
 
 
 def test_create_with_past_expiry_fails_before_write(api, run_module):
@@ -491,8 +528,9 @@ def test_create_error_fails(api, fixture, run_module, monkeypatch):
     assert service.calls == [query(PREFIX + "past"), create_body(PREFIX + "past", "2020-01-01T00:00:00Z")]
 
 
-def test_create_then_revoke_failure_reports_changed(api, fixture, run_module):
+def test_create_then_revoke_failure_reports_changed(api, fixture, run_module, pin_now):
     expires = expiry(fixture, "crud_create_for_revoke")
+    pin_now(expires)
     service = api(
         tokens_query=["query_by_name_missing"], tokens_create=["crud_create_for_revoke"],
         tokens_update=["crud_update_missing"],
