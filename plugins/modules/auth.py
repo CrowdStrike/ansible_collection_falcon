@@ -127,7 +127,7 @@ except ImportError:
 
 
 def argspec():
-    """Define the modules's argument spec."""
+    """Define the module's argument spec."""
     args = falconpy_arg_spec()
     args.pop("auth")
     args.update(
