@@ -11,5 +11,5 @@ wheel
 ansible-rulebook
 ansible-runner
 aiohttp
-crowdstrike-falconpy>=1.6.5
+crowdstrike-falconpy>=1.6.6
 tox

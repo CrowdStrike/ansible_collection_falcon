@@ -386,7 +386,7 @@ def test_old_falconpy_without_the_service_class_asks_for_an_upgrade(api, run_mod
     result = run_module(case_info, {})
 
     assert result["failed"] is True
-    assert result["msg"] == "Unsupported FalconPy version: 1.5.4. Upgrade to 1.6.5 or higher."
+    assert result["msg"] == "Unsupported FalconPy version: 1.5.4. Upgrade to 1.6.6 or higher."
     assert service.calls == []
 
 
