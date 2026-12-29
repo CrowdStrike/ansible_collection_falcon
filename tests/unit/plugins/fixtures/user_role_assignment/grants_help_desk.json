@@ -1,0 +1,24 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "pagination": {
+        "limit": 500,
+        "offset": 0,
+        "total": 1
+      },
+      "query_time": 0.053368409
+    },
+    "resources": [
+      {
+        "cid": "00000000000000000000000000000001",
+        "grant_type": "direct",
+        "role_id": "help_desk",
+        "role_name": "Help Desk Analyst",
+        "uuid": "00000000-0000-0000-0000-000000000001"
+      }
+    ]
+  },
+  "method": "get_user_roles_combined",
+  "status_code": 200
+}
