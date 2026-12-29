@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "expiration timestamp must be in the future"
+      }
+    ],
+    "meta": {
+      "query_time": 0.000416699
+    },
+    "resources": []
+  },
+  "method": "tokens_create",
+  "status_code": 400
+}

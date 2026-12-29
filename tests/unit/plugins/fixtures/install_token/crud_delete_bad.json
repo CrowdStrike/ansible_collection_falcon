@@ -1,0 +1,18 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "failed to parse token id from \"not-an-id\": invalid input string"
+      }
+    ],
+    "meta": {
+      "query_time": 0.00041413,
+      "writes": {
+        "resources_affected": 0
+      }
+    }
+  },
+  "method": "tokens_delete",
+  "status_code": 400
+}
