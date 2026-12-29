@@ -1,0 +1,1100 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="./">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta content="2.30.0" name="antsibull-docs" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>crowdstrike.falcon.ioa_rule_group module – Manage Falcon custom IOA rule groups and their rules &mdash; Ansible collections  documentation</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=41de9001" />
+      <link rel="stylesheet" type="text/css" href="_static/css/ansible.css?v=b54c304f" />
+      <link rel="stylesheet" type="text/css" href="_static/antsibull-minimal.css" />
+      <link rel="stylesheet" type="text/css" href="_static/css/rtd-ethical-ads.css?v=289b023e" />
+
+  
+    <link rel="shortcut icon" href="_static/images/Ansible-Mark-RGB_Black.png"/>
+      <script src="_static/jquery.js?v=5d32c60e"></script>
+      <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="_static/documentation_options.js?v=7f41d439"></script>
+      <script src="_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/js/theme.js"></script>
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="crowdstrike.falcon.ioa_rule_group_info module – Get information about Falcon custom IOA rule groups" href="ioa_rule_group_info_module.html" />
+    <link rel="prev" title="crowdstrike.falcon.ioa_exclusion_info module – Get information about Falcon IOA exclusions" href="ioa_exclusion_info_module.html" /><!-- extra head elements for Ansible beyond RTD Sphinx Theme -->
+
+
+
+
+</head>
+
+<body class="wy-body-for-nav"><!-- extra body elements for Ansible beyond RTD Sphinx Theme -->
+
+<div class="DocSite-globalNav ansibleNav">
+  <ul>
+    <li><a href="https://www.ansible.com/blog" target="_blank">Blog</a></li>
+    <li><a href="https://forum.ansible.com/" target="_blank">Ansible community forum</a></li>
+    <li><a href="https://docs.ansible.com/" target="_blank">Documentation</a></li>
+  </ul>
+</div>
+
+<a class="DocSite-nav" href="/" style="padding-bottom: 30px;">
+
+  <img class="DocSiteNav-logo"
+    src="_static/images/Ansible-Mark-RGB_White.png"
+    alt="Ansible Logo">
+  <div class="DocSiteNav-title">Ansible Collections Documentation</div>
+</a>
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+          
+          
+          <a href="index.html" class="icon icon-home">
+            Ansible collections
+          </a><!--- Based on https://github.com/rtfd/sphinx_rtd_theme/pull/438/files -->
+
+<div class="version">
+  
+    
+  
+</div>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
+    <label class="sr-only" for="q">Search docs:</label>
+    <input type="text" class="st-default-search-input" id="q" name="q" placeholder="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+  
+              <ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="alert_module.html">crowdstrike.falcon.alert module – Update Falcon alerts</a></li>
+<li class="toctree-l1"><a class="reference internal" href="alert_info_module.html">crowdstrike.falcon.alert_info module – Get information about Falcon alerts</a></li>
+<li class="toctree-l1"><a class="reference internal" href="auth_module.html">crowdstrike.falcon.auth module – Manage authentication</a></li>
+<li class="toctree-l1"><a class="reference internal" href="case_module.html">crowdstrike.falcon.case module – Manage Falcon cases</a></li>
+<li class="toctree-l1"><a class="reference internal" href="case_info_module.html">crowdstrike.falcon.case_info module – Get information about Falcon cases</a></li>
+<li class="toctree-l1"><a class="reference internal" href="certificate_exclusion_module.html">crowdstrike.falcon.certificate_exclusion module – Manage Falcon certificate based exclusions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="certificate_exclusion_info_module.html">crowdstrike.falcon.certificate_exclusion_info module – Get information about Falcon certificate based exclusions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="cid_info_module.html">crowdstrike.falcon.cid_info module – Get CID with checksum</a></li>
+<li class="toctree-l1"><a class="reference internal" href="correlation_rule_module.html">crowdstrike.falcon.correlation_rule module – Manage NG-SIEM correlation rules</a></li>
+<li class="toctree-l1"><a class="reference internal" href="correlation_rule_info_module.html">crowdstrike.falcon.correlation_rule_info module – Get information about NG-SIEM correlation rules</a></li>
+<li class="toctree-l1"><a class="reference internal" href="custom_ioc_module.html">crowdstrike.falcon.custom_ioc module – Manage Falcon custom IOCs</a></li>
+<li class="toctree-l1"><a class="reference internal" href="custom_ioc_info_module.html">crowdstrike.falcon.custom_ioc_info module – Get information about Falcon custom IOCs</a></li>
+<li class="toctree-l1"><a class="reference internal" href="falconctl_module.html">crowdstrike.falcon.falconctl module – Configure CrowdStrike Falcon Sensor</a></li>
+<li class="toctree-l1"><a class="reference internal" href="falconctl_info_module.html">crowdstrike.falcon.falconctl_info module – Get values associated with Falcon sensor.</a></li>
+<li class="toctree-l1"><a class="reference internal" href="fctl_child_cid_info_module.html">crowdstrike.falcon.fctl_child_cid_info module – Retrieve details about Flight Control child CIDs</a></li>
+<li class="toctree-l1"><a class="reference internal" href="host_contain_module.html">crowdstrike.falcon.host_contain module – Network contain hosts in Falcon</a></li>
+<li class="toctree-l1"><a class="reference internal" href="host_group_module.html">crowdstrike.falcon.host_group module – Manage Falcon host groups</a></li>
+<li class="toctree-l1"><a class="reference internal" href="host_group_info_module.html">crowdstrike.falcon.host_group_info module – Get information about Falcon host groups</a></li>
+<li class="toctree-l1"><a class="reference internal" href="host_hide_module.html">crowdstrike.falcon.host_hide module – Hide/Unhide hosts from the Falcon console</a></li>
+<li class="toctree-l1"><a class="reference internal" href="host_info_module.html">crowdstrike.falcon.host_info module – Get information about Falcon hosts</a></li>
+<li class="toctree-l1"><a class="reference internal" href="hunting_rule_download_module.html">crowdstrike.falcon.hunting_rule_download module – Download CrowdStrike Falcon Hunting rule archives</a></li>
+<li class="toctree-l1"><a class="reference internal" href="install_token_settings_module.html">crowdstrike.falcon.install_token_settings module – Manage the Falcon installation token settings</a></li>
+<li class="toctree-l1"><a class="reference internal" href="install_token_settings_info_module.html">crowdstrike.falcon.install_token_settings_info module – Get the Falcon installation token settings</a></li>
+<li class="toctree-l1"><a class="reference internal" href="intel_rule_download_module.html">crowdstrike.falcon.intel_rule_download module – Download CrowdStrike Falcon Intel rule files</a></li>
+<li class="toctree-l1"><a class="reference internal" href="intel_rule_info_module.html">crowdstrike.falcon.intel_rule_info module – Get information about CrowdStrike Falcon Intel rules</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ioa_exclusion_module.html">crowdstrike.falcon.ioa_exclusion module – Manage Falcon IOA exclusions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ioa_exclusion_info_module.html">crowdstrike.falcon.ioa_exclusion_info module – Get information about Falcon IOA exclusions</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">crowdstrike.falcon.ioa_rule_group module – Manage Falcon custom IOA rule groups and their rules</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#synopsis">Synopsis</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#requirements">Requirements</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#parameters">Parameters</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#attributes">Attributes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#notes">Notes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#see-also">See Also</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#examples">Examples</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#return-values">Return Values</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#authors">Authors</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#collection-links">Collection links</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="ioa_rule_group_info_module.html">crowdstrike.falcon.ioa_rule_group_info module – Get information about Falcon custom IOA rule groups</a></li>
+<li class="toctree-l1"><a class="reference internal" href="kernel_support_info_module.html">crowdstrike.falcon.kernel_support_info module – Get information about kernels supported by the Falcon Sensor for Linux</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ml_exclusion_module.html">crowdstrike.falcon.ml_exclusion module – Manage Falcon machine learning exclusions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ml_exclusion_info_module.html">crowdstrike.falcon.ml_exclusion_info module – Get information about Falcon machine learning exclusions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ngsiem_data_connection_module.html">crowdstrike.falcon.ngsiem_data_connection module – Manage NG-SIEM data connections</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ngsiem_data_connection_info_module.html">crowdstrike.falcon.ngsiem_data_connection_info module – Get information about NG-SIEM data connections</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ngsiem_data_connector_info_module.html">crowdstrike.falcon.ngsiem_data_connector_info module – Get information about available NG-SIEM data connectors</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ngsiem_parser_module.html">crowdstrike.falcon.ngsiem_parser module – Manage NG-SIEM parsers</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ngsiem_parser_info_module.html">crowdstrike.falcon.ngsiem_parser_info module – Get information about NG-SIEM parsers</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ngsiem_search_module.html">crowdstrike.falcon.ngsiem_search module – Execute searches against CrowdStrike Next-Gen SIEM repositories</a></li>
+<li class="toctree-l1"><a class="reference internal" href="prevention_policy_module.html">crowdstrike.falcon.prevention_policy module – Manage Falcon prevention policies</a></li>
+<li class="toctree-l1"><a class="reference internal" href="prevention_policy_info_module.html">crowdstrike.falcon.prevention_policy_info module – Get information about Falcon prevention policies</a></li>
+<li class="toctree-l1"><a class="reference internal" href="prevention_policy_precedence_module.html">crowdstrike.falcon.prevention_policy_precedence module – Set the precedence of Falcon prevention policies</a></li>
+<li class="toctree-l1"><a class="reference internal" href="response_policy_module.html">crowdstrike.falcon.response_policy module – Manage Falcon Real Time Response policies</a></li>
+<li class="toctree-l1"><a class="reference internal" href="response_policy_info_module.html">crowdstrike.falcon.response_policy_info module – Get information about Falcon Real Time Response policies</a></li>
+<li class="toctree-l1"><a class="reference internal" href="response_policy_precedence_module.html">crowdstrike.falcon.response_policy_precedence module – Set the precedence of Falcon Real Time Response policies</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sensor_download_module.html">crowdstrike.falcon.sensor_download module – Download Falcon Sensor Installer</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sensor_download_info_module.html">crowdstrike.falcon.sensor_download_info module – Get information about Falcon Sensor Installers</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sensor_update_builds_info_module.html">crowdstrike.falcon.sensor_update_builds_info module – Get a list of available sensor build versions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sensor_update_policy_module.html">crowdstrike.falcon.sensor_update_policy module – Manage Falcon sensor update policies</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sensor_update_policy_info_module.html">crowdstrike.falcon.sensor_update_policy_info module – Get information about Falcon Update Sensor Policies</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sensor_update_policy_precedence_module.html">crowdstrike.falcon.sensor_update_policy_precedence module – Set the precedence of Falcon sensor update policies</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sensor_visibility_exclusion_module.html">crowdstrike.falcon.sensor_visibility_exclusion module – Manage Falcon sensor visibility exclusions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sensor_visibility_exclusion_info_module.html">crowdstrike.falcon.sensor_visibility_exclusion_info module – Get information about Falcon sensor visibility exclusions</a></li>
+<li class="toctree-l1"><a class="reference internal" href="user_module.html">crowdstrike.falcon.user module – Manage Falcon users</a></li>
+<li class="toctree-l1"><a class="reference internal" href="user_info_module.html">crowdstrike.falcon.user_info module – Get information about Falcon users</a></li>
+<li class="toctree-l1"><a class="reference internal" href="user_role_info_module.html">crowdstrike.falcon.user_role_info module – Get information about Falcon user roles</a></li>
+</ul>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="rtr_connection.html">crowdstrike.falcon.rtr connection – run tasks on Falcon hosts through Real Time Response</a></li>
+</ul>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="eventstream_eda_event_source.html">crowdstrike.falcon.eventstream event source – Event source plugin for CrowdStrike Falcon Event Stream API</a></li>
+</ul>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="falcon_discover_inventory.html">crowdstrike.falcon.falcon_discover inventory – CrowdStrike Falcon Discover inventory source</a></li>
+<li class="toctree-l1"><a class="reference internal" href="falcon_hosts_inventory.html">crowdstrike.falcon.falcon_hosts inventory – CrowdStrike Falcon Hosts inventory source</a></li>
+</ul>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="fctl_child_cids_lookup.html">crowdstrike.falcon.fctl_child_cids lookup – fetch Flight Control child CIDs</a></li>
+<li class="toctree-l1"><a class="reference internal" href="host_ids_lookup.html">crowdstrike.falcon.host_ids lookup – fetch host IDs (AIDs)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="maintenance_token_lookup.html">crowdstrike.falcon.maintenance_token lookup – fetch maintenance token</a></li>
+</ul>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="falcon_configure_role.html">crowdstrike.falcon.falcon_configure role – Configure the CrowdStrike Falcon sensor</a></li>
+<li class="toctree-l1"><a class="reference internal" href="falcon_install_role.html">crowdstrike.falcon.falcon_install role – Install the CrowdStrike Falcon sensor</a></li>
+<li class="toctree-l1"><a class="reference internal" href="falcon_uninstall_role.html">crowdstrike.falcon.falcon_uninstall role – Uninstall the CrowdStrike Falcon sensor</a></li>
+</ul>
+<!-- extra nav elements for Ansible beyond RTD Sphinx Theme -->
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="index.html">Ansible collections</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="index.html" class="icon icon-home" aria-label="Home"></a></li>
+      <li class="breadcrumb-item active">crowdstrike.falcon.ioa_rule_group module – Manage Falcon custom IOA rule groups and their rules</li>
+      <li class="wy-breadcrumbs-aside">
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+
+  
+           <div itemprop="articleBody">
+             
+  <span class="target" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module"></span><section id="crowdstrike-falcon-ioa-rule-group-module-manage-falcon-custom-ioa-rule-groups-and-their-rules">
+<h1>crowdstrike.falcon.ioa_rule_group module – Manage Falcon custom IOA rule groups and their rules<a class="headerlink" href="#crowdstrike-falcon-ioa-rule-group-module-manage-falcon-custom-ioa-rule-groups-and-their-rules" title="Link to this heading"></a></h1>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>This module is part of the <a class="reference external" href="https://galaxy.ansible.com/ui/repo/published/crowdstrike/falcon/">crowdstrike.falcon collection</a> (version 4.16.0).</p>
+<p>It is not included in <code class="docutils literal notranslate"><span class="pre">ansible-core</span></code>.
+To check whether it is installed, run <code class="code docutils literal notranslate"><span class="pre">ansible-galaxy</span> <span class="pre">collection</span> <span class="pre">list</span></code>.</p>
+<p>To install it, use: <code class="code docutils literal notranslate"><span class="pre">ansible-galaxy</span> <span class="pre">collection</span> <span class="pre">install</span> <span class="pre">crowdstrike.falcon</span></code>.
+You need further requirements to be able to use this module,
+see <a class="reference internal" href="#ansible-collections-crowdstrike-falcon-ioa-rule-group-module-requirements"><span class="std std-ref">Requirements</span></a> for details.</p>
+<p>To use it in a playbook, specify: <code class="code docutils literal notranslate"><span class="pre">crowdstrike.falcon.ioa_rule_group</span></code>.</p>
+</div>
+<p class="ansible-version-added">New in crowdstrike.falcon 4.17.0</p>
+<nav class="contents local" id="contents">
+<ul class="simple">
+<li><p><a class="reference internal" href="#synopsis" id="id1">Synopsis</a></p></li>
+<li><p><a class="reference internal" href="#requirements" id="id2">Requirements</a></p></li>
+<li><p><a class="reference internal" href="#parameters" id="id3">Parameters</a></p></li>
+<li><p><a class="reference internal" href="#attributes" id="id4">Attributes</a></p></li>
+<li><p><a class="reference internal" href="#notes" id="id5">Notes</a></p></li>
+<li><p><a class="reference internal" href="#see-also" id="id6">See Also</a></p></li>
+<li><p><a class="reference internal" href="#examples" id="id7">Examples</a></p></li>
+<li><p><a class="reference internal" href="#return-values" id="id8">Return Values</a></p></li>
+</ul>
+</nav>
+<section id="synopsis">
+<h2><a class="toc-backref" href="#id1" role="doc-backlink">Synopsis</a><a class="headerlink" href="#synopsis" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p>Create, update and delete Falcon custom IOA rule groups, and the rules in them.</p></li>
+<li><p>The same task creates the rule group when it is missing, updates it when it is different, and deletes it with <em>state=absent</em>.</p></li>
+<li><p>The module finds the rule group by <em>group_id</em>, or by the exact <em>name</em> and <em>platform</em>.</p></li>
+<li><p>The module matches the rules of the group by their name.</p></li>
+<li><p>Each change of a rule group or of its rules makes a new version of the rule group, so the module writes only when a value is different.</p></li>
+</ul>
+</section>
+<section id="requirements">
+<span id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-requirements"></span><h2><a class="toc-backref" href="#id2" role="doc-backlink">Requirements</a><a class="headerlink" href="#requirements" title="Link to this heading"></a></h2>
+<p>The below requirements are needed on the host that executes this module.</p>
+<ul class="simple">
+<li><p>Custom IOA rules [<strong>READ</strong>, <strong>WRITE</strong>] API scope</p></li>
+<li><p>crowdstrike-falconpy &gt;= 1.6.5</p></li>
+<li><p>python &gt;= 3.12</p></li>
+</ul>
+</section>
+<section id="parameters">
+<h2><a class="toc-backref" href="#id3" role="doc-backlink">Parameters</a><a class="headerlink" href="#parameters" title="Link to this heading"></a></h2>
+<table class="longtable ansible-option-table docutils align-default" style="width: 100%">
+<thead>
+<tr class="row-odd"><th class="head"><p>Parameter</p></th>
+<th class="head"><p>Comments</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-auth"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-auth"><strong>auth</strong></p>
+<a class="ansibleOptionLink" href="#parameter-auth" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">dictionary</span></p>
+</div></td>
+<td><div class="ansible-option-cell"><p>The registered result of the <a class="reference internal" href="auth_module.html#ansible-collections-crowdstrike-falcon-auth-module"><span class="std std-ref">crowdstrike.falcon.auth</span></a> module, or a dictionary containing the <em>access_token</em> and <em>cloud</em> keys.</p>
+<p>If provided, the <em>client_id</em>, <em>client_secret</em>, <em>member_cid</em>, and <em>cloud</em> options are ignored.</p>
+<p>Useful when needing to make multiple API calls to avoid rate limiting issues.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-auth/access_token"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-auth-access-token"><strong>access_token</strong></p>
+<a class="ansibleOptionLink" href="#parameter-auth/access_token" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The OAuth2 access token to use for authentication.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-auth/cloud"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-auth-cloud"><strong>cloud</strong></p>
+<a class="ansibleOptionLink" href="#parameter-auth/cloud" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The CrowdStrike cloud region to use.</p>
+<p>This can differ from the module’s <em>cloud</em> argument due to autodiscovery.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-client_id"></div>
+<div class="ansibleOptionAnchor" id="parameter-falcon_client_id"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-falcon-client-id"><span id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-client-id"></span><strong>client_id</strong></p>
+<a class="ansibleOptionLink" href="#parameter-client_id" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-aliases">aliases: falcon_client_id</span></p>
+<p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-cell"><p>The CrowdStrike API client ID to use.</p>
+<p>See the <a class="reference external" href="https://falcon.crowdstrike.com/documentation/46/crowdstrike-oauth2-based-apis#understanding-api-clients">Falcon documentation</a> for more information about API clients.</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">FALCON_CLIENT_ID</span></code> environment variable can also be used.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-client_secret"></div>
+<div class="ansibleOptionAnchor" id="parameter-falcon_client_secret"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-falcon-client-secret"><span id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-client-secret"></span><strong>client_secret</strong></p>
+<a class="ansibleOptionLink" href="#parameter-client_secret" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-aliases">aliases: falcon_client_secret</span></p>
+<p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-cell"><p>The CrowdStrike API secret that corresponds to the client ID.</p>
+<p>See the <a class="reference external" href="https://falcon.crowdstrike.com/documentation/46/crowdstrike-oauth2-based-apis#understanding-api-clients">Falcon documentation</a> for more information about API clients.</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">FALCON_CLIENT_SECRET</span></code> environment variable can also be used.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-cloud"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-cloud"><strong>cloud</strong></p>
+<a class="ansibleOptionLink" href="#parameter-cloud" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-cell"><p>The CrowdStrike cloud region to use.</p>
+<p>All clouds are automatically discovered if not specified, except for the <code class="docutils literal notranslate"><span class="pre">us-gov-1</span></code> cloud.</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">FALCON_CLOUD</span></code> environment variable can also be used.</p>
+<p class="ansible-option-line"><strong class="ansible-option-choices">Choices:</strong></p>
+<ul class="simple">
+<li><p><code class="ansible-option-default-bold docutils literal notranslate"><strong><span class="pre">&quot;us-1&quot;</span></strong></code> <span class="ansible-option-choices-default-mark">← (default)</span></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;us-2&quot;</span></code></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;us-3&quot;</span></code></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;us-gov-1&quot;</span></code></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;us-gov-2&quot;</span></code></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;eu-1&quot;</span></code></p></li>
+</ul>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-comment"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-comment"><strong>comment</strong></p>
+<a class="ansibleOptionLink" href="#parameter-comment" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-cell"><p>The audit comment that the module sends with each change.</p>
+<p>The module does not compare it.</p>
+<p class="ansible-option-line"><strong class="ansible-option-default-bold">Default:</strong> <code class="ansible-option-default docutils literal notranslate"><span class="pre">&quot;Managed</span> <span class="pre">by</span> <span class="pre">the</span> <span class="pre">crowdstrike.falcon.ioa_rule_group</span> <span class="pre">module&quot;</span></code></p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-description"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-description"><strong>description</strong></p>
+<a class="ansibleOptionLink" href="#parameter-description" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-cell"><p>The description of the rule group.</p>
+<p>When not set, the module keeps the current description.</p>
+<p>An empty string clears it.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-enabled"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-enabled"><strong>enabled</strong></p>
+<a class="ansibleOptionLink" href="#parameter-enabled" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">boolean</span></p>
+</div></td>
+<td><div class="ansible-option-cell"><p>Whether the rule group is enabled.</p>
+<p>When not set, the module keeps the current value. A new rule group is disabled.</p>
+<p class="ansible-option-line"><strong class="ansible-option-choices">Choices:</strong></p>
+<ul class="simple">
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">false</span></code></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">true</span></code></p></li>
+</ul>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-ext_headers"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-ext-headers"><strong>ext_headers</strong></p>
+<a class="ansibleOptionLink" href="#parameter-ext_headers" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">dictionary</span></p>
+</div></td>
+<td><div class="ansible-option-cell"><p>Extended headers that are prepended to the default headers dictionary.</p>
+<p>The module hides this value in its output and logs, because a header can hold a token.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-group_id"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-group-id"><strong>group_id</strong></p>
+<a class="ansibleOptionLink" href="#parameter-group_id" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-cell"><p>The ID of an existing rule group.</p>
+<p>With <em>state=present</em>, the module only updates the rule group and fails when the ID does not exist.</p>
+<p>With <em>state=absent</em>, a missing or deleted ID makes no change.</p>
+<p>With <em>group_id</em>, <em>name</em> renames the rule group.</p>
+<p>One of <em>group_id</em> and <em>name</em> is required.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-member_cid"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-member-cid"><strong>member_cid</strong></p>
+<a class="ansibleOptionLink" href="#parameter-member_cid" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-cell"><p>The CrowdStrike member CID for MSSP authentication.</p>
+<p>See the <a class="reference external" href="https://falcon.crowdstrike.com/documentation/46/crowdstrike-oauth2-based-apis#understanding-api-clients">Falcon documentation</a> for more information about API clients.</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">FALCON_MEMBER_CID</span></code> environment variable can also be used.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-name"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-name"><strong>name</strong></p>
+<a class="ansibleOptionLink" href="#parameter-name" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-cell"><p>The name of the rule group.</p>
+<p>Without <em>group_id</em>, the module finds the rule group with this exact name (case-sensitive) and <em>platform</em>. It fails when more than one rule group has the name on the platform.</p>
+<p>Required to create a rule group.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-platform"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-platform"><strong>platform</strong></p>
+<a class="ansibleOptionLink" href="#parameter-platform" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-cell"><p>The platform of the rule group.</p>
+<p>Required with <em>name</em> when <em>group_id</em> is not set.</p>
+<p>The platform of a rule group cannot change. The module fails when it is different from the platform of the existing rule group.</p>
+<p class="ansible-option-line"><strong class="ansible-option-choices">Choices:</strong></p>
+<ul class="simple">
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;Windows&quot;</span></code></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;Mac&quot;</span></code></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;Linux&quot;</span></code></p></li>
+</ul>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-purge_rules"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-purge-rules"><strong>purge_rules</strong></p>
+<a class="ansibleOptionLink" href="#parameter-purge_rules" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">boolean</span></p>
+</div></td>
+<td><div class="ansible-option-cell"><p>Whether to delete the live rules whose name is not in <em>rules</em>.</p>
+<p>Needs <em>rules</em>.</p>
+<p class="ansible-option-line"><strong class="ansible-option-choices">Choices:</strong></p>
+<ul class="simple">
+<li><p><code class="ansible-option-default-bold docutils literal notranslate"><strong><span class="pre">false</span></strong></code> <span class="ansible-option-choices-default-mark">← (default)</span></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">true</span></code></p></li>
+</ul>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules"><strong>rules</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">list</span> / <span class="ansible-option-elements">elements=dictionary</span></p>
+</div></td>
+<td><div class="ansible-option-cell"><p>The rules of the rule group.</p>
+<p>When not set, the module does not change the rules.</p>
+<p>The module matches each rule with the live rule of the same name. Each name must be once in the list.</p>
+<p>A rule with a different <em>rules[].type</em> than the live rule is deleted and created again.</p>
+<p>The module fails when the rule group has more than one live rule with a name of the list.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/action"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-action"><strong>action</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/action" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span> / <span class="ansible-option-required">required</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The action of the rule.</p>
+<p><code class="docutils literal notranslate"><span class="pre">Block</span> <span class="pre">Execution</span></code> is the blocking action of a Windows or Mac <code class="docutils literal notranslate"><span class="pre">Process</span> <span class="pre">Creation</span></code> rule. <code class="docutils literal notranslate"><span class="pre">Kill</span> <span class="pre">Process</span></code> is the blocking action of the other rules.</p>
+<p class="ansible-option-line"><strong class="ansible-option-choices">Choices:</strong></p>
+<ul class="simple">
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;Monitor&quot;</span></code></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;Detect&quot;</span></code></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;Kill</span> <span class="pre">Process&quot;</span></code></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;Block</span> <span class="pre">Execution&quot;</span></code></p></li>
+</ul>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/description"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-description"><strong>description</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/description" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The description of the rule.</p>
+<p class="ansible-option-line"><strong class="ansible-option-default-bold">Default:</strong> <code class="ansible-option-default docutils literal notranslate"><span class="pre">&quot;&quot;</span></code></p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/enabled"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-enabled"><strong>enabled</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/enabled" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">boolean</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>Whether the rule is enabled.</p>
+<p class="ansible-option-line"><strong class="ansible-option-choices">Choices:</strong></p>
+<ul class="simple">
+<li><p><code class="ansible-option-default-bold docutils literal notranslate"><strong><span class="pre">false</span></strong></code> <span class="ansible-option-choices-default-mark">← (default)</span></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">true</span></code></p></li>
+</ul>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields"><strong>fields</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">dictionary</span> / <span class="ansible-option-required">required</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The fields that the rule matches. A field that is not set matches everything.</p>
+<p>Every rule type has the fields <em>image_filename</em>, <em>command_line</em>, <em>parent_image_filename</em>, <em>parent_command_line</em>, <em>grandparent_image_filename</em> and <em>grandparent_command_line</em>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">File</span> <span class="pre">Creation</span></code> rules also have <em>file_path</em> and <em>file_type</em>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">Network</span> <span class="pre">Connection</span></code> rules also have <em>remote_ip_address</em>, <em>remote_port</em> and <em>connection_type</em>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">Domain</span> <span class="pre">Name</span></code> rules also have <em>domain_name</em>.</p>
+<p>The module fails on a field that the rule type does not have.</p>
+<p>At least one field must have an <em>include</em> regular expression other than <code class="docutils literal notranslate"><span class="pre">.*</span></code>, or <em>file_type</em> or <em>connection_type</em> must have a value.</p>
+<p>A change of the fields sends all the fields of the rule.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/command_line"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-command-line"><strong>command_line</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/command_line" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">dictionary</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expressions of the field.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/command_line/exclude"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-command-line-exclude"><strong>exclude</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/command_line/exclude" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the value must not match.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/command_line/include"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-command-line-include"><strong>include</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/command_line/include" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span> / <span class="ansible-option-required">required</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the value must match.</p>
+<p>An empty string is the same as <code class="docutils literal notranslate"><span class="pre">.*</span></code>.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/connection_type"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-connection-type"><strong>connection_type</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/connection_type" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">list</span> / <span class="ansible-option-elements">elements=string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The connection types that the rule matches, for example <code class="docutils literal notranslate"><span class="pre">TCP</span></code>, <code class="docutils literal notranslate"><span class="pre">UDP</span></code> or <code class="docutils literal notranslate"><span class="pre">ICMP</span></code>.</p>
+<p>The values are case-sensitive. The <code class="docutils literal notranslate"><span class="pre">ConnectionType</span></code> options of the <code class="docutils literal notranslate"><span class="pre">Network</span> <span class="pre">Connection</span></code> rule type in the custom IOA rule types API list them.</p>
+<p>The module fails on a value that the rule type of the platform does not list.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/domain_name"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-domain-name"><strong>domain_name</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/domain_name" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">dictionary</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expressions of the field.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/domain_name/exclude"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-domain-name-exclude"><strong>exclude</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/domain_name/exclude" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the value must not match.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/domain_name/include"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-domain-name-include"><strong>include</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/domain_name/include" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span> / <span class="ansible-option-required">required</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the value must match.</p>
+<p>An empty string is the same as <code class="docutils literal notranslate"><span class="pre">.*</span></code>.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/file_path"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-file-path"><strong>file_path</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/file_path" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">dictionary</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expressions of the field.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/file_path/exclude"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-file-path-exclude"><strong>exclude</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/file_path/exclude" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the value must not match.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/file_path/include"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-file-path-include"><strong>include</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/file_path/include" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span> / <span class="ansible-option-required">required</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the value must match.</p>
+<p>An empty string is the same as <code class="docutils literal notranslate"><span class="pre">.*</span></code>.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/file_type"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-file-type"><strong>file_type</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/file_type" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">list</span> / <span class="ansible-option-elements">elements=string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The file types that the rule matches, for example <code class="docutils literal notranslate"><span class="pre">PE</span></code>, <code class="docutils literal notranslate"><span class="pre">ELF</span></code> or <code class="docutils literal notranslate"><span class="pre">SCRIPT</span></code> on Linux.</p>
+<p>The values are case-sensitive and differ by platform. The <code class="docutils literal notranslate"><span class="pre">FileType</span></code> options of the <code class="docutils literal notranslate"><span class="pre">File</span> <span class="pre">Creation</span></code> rule type of the platform in the custom IOA rule types API list them.</p>
+<p>The module fails on a value that the rule type of the platform does not list.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/grandparent_command_line"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-grandparent-command-line"><strong>grandparent_command_line</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/grandparent_command_line" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">dictionary</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expressions of the field.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/grandparent_command_line/exclude"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-grandparent-command-line-exclude"><strong>exclude</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/grandparent_command_line/exclude" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the value must not match.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/grandparent_command_line/include"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-grandparent-command-line-include"><strong>include</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/grandparent_command_line/include" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span> / <span class="ansible-option-required">required</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the value must match.</p>
+<p>An empty string is the same as <code class="docutils literal notranslate"><span class="pre">.*</span></code>.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/grandparent_image_filename"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-grandparent-image-filename"><strong>grandparent_image_filename</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/grandparent_image_filename" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">dictionary</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expressions of the field.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/grandparent_image_filename/exclude"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-grandparent-image-filename-exclude"><strong>exclude</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/grandparent_image_filename/exclude" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the value must not match.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/grandparent_image_filename/include"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-grandparent-image-filename-include"><strong>include</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/grandparent_image_filename/include" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span> / <span class="ansible-option-required">required</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the value must match.</p>
+<p>An empty string is the same as <code class="docutils literal notranslate"><span class="pre">.*</span></code>.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/image_filename"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-image-filename"><strong>image_filename</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/image_filename" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">dictionary</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expressions of the field.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/image_filename/exclude"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-image-filename-exclude"><strong>exclude</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/image_filename/exclude" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the value must not match.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/image_filename/include"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-image-filename-include"><strong>include</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/image_filename/include" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span> / <span class="ansible-option-required">required</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the value must match.</p>
+<p>An empty string is the same as <code class="docutils literal notranslate"><span class="pre">.*</span></code>.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/parent_command_line"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-parent-command-line"><strong>parent_command_line</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/parent_command_line" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">dictionary</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expressions of the field.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/parent_command_line/exclude"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-parent-command-line-exclude"><strong>exclude</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/parent_command_line/exclude" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the value must not match.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/parent_command_line/include"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-parent-command-line-include"><strong>include</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/parent_command_line/include" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span> / <span class="ansible-option-required">required</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the value must match.</p>
+<p>An empty string is the same as <code class="docutils literal notranslate"><span class="pre">.*</span></code>.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/parent_image_filename"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-parent-image-filename"><strong>parent_image_filename</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/parent_image_filename" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">dictionary</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expressions of the field.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/parent_image_filename/exclude"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-parent-image-filename-exclude"><strong>exclude</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/parent_image_filename/exclude" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the value must not match.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/parent_image_filename/include"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-parent-image-filename-include"><strong>include</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/parent_image_filename/include" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span> / <span class="ansible-option-required">required</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the value must match.</p>
+<p>An empty string is the same as <code class="docutils literal notranslate"><span class="pre">.*</span></code>.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/remote_ip_address"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-remote-ip-address"><strong>remote_ip_address</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/remote_ip_address" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">dictionary</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expressions of the field.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/remote_ip_address/exclude"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-remote-ip-address-exclude"><strong>exclude</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/remote_ip_address/exclude" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the value must not match.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/remote_ip_address/include"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-remote-ip-address-include"><strong>include</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/remote_ip_address/include" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span> / <span class="ansible-option-required">required</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the value must match.</p>
+<p>An empty string is the same as <code class="docutils literal notranslate"><span class="pre">.*</span></code>.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/remote_port"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-remote-port"><strong>remote_port</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/remote_port" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">dictionary</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expressions of the field.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/remote_port/exclude"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-remote-port-exclude"><strong>exclude</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/remote_port/exclude" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the value must not match.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/fields/remote_port/include"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-fields-remote-port-include"><strong>include</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/fields/remote_port/include" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span> / <span class="ansible-option-required">required</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the value must match.</p>
+<p>An empty string is the same as <code class="docutils literal notranslate"><span class="pre">.*</span></code>.</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/name"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-name"><strong>name</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/name" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span> / <span class="ansible-option-required">required</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The name of the rule.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/severity"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-severity"><strong>severity</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/severity" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span> / <span class="ansible-option-required">required</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The severity of the rule.</p>
+<p class="ansible-option-line"><strong class="ansible-option-choices">Choices:</strong></p>
+<ul class="simple">
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;critical&quot;</span></code></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;high&quot;</span></code></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;medium&quot;</span></code></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;low&quot;</span></code></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;informational&quot;</span></code></p></li>
+</ul>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-rules/type"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-rules-type"><strong>type</strong></p>
+<a class="ansibleOptionLink" href="#parameter-rules/type" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span> / <span class="ansible-option-required">required</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The type of the rule.</p>
+<p class="ansible-option-line"><strong class="ansible-option-choices">Choices:</strong></p>
+<ul class="simple">
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;Process</span> <span class="pre">Creation&quot;</span></code></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;File</span> <span class="pre">Creation&quot;</span></code></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;Network</span> <span class="pre">Connection&quot;</span></code></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;Domain</span> <span class="pre">Name&quot;</span></code></p></li>
+</ul>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-state"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-state"><strong>state</strong></p>
+<a class="ansibleOptionLink" href="#parameter-state" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-cell"><p>The desired state of the rule group.</p>
+<p class="ansible-option-line"><strong class="ansible-option-choices">Choices:</strong></p>
+<ul class="simple">
+<li><p><code class="ansible-option-default-bold docutils literal notranslate"><strong><span class="pre">&quot;present&quot;</span></strong></code> <span class="ansible-option-choices-default-mark">← (default)</span></p></li>
+<li><p><code class="ansible-option-choices-entry docutils literal notranslate"><span class="pre">&quot;absent&quot;</span></code></p></li>
+</ul>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="parameter-user_agent"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-parameter-user-agent"><strong>user_agent</strong></p>
+<a class="ansibleOptionLink" href="#parameter-user_agent" title="Permalink to this option"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-cell"><p>Custom User-Agent string to use for requests to the API.</p>
+<p>The user agent string is prepended to the default user agent string (<code class="docutils literal notranslate"><span class="pre">crowdstrike-ansible/&lt;version&gt;</span></code>).</p>
+<p>See <a class="reference external" href="https://tools.ietf.org/html/rfc7231#section-5.5.3">RFC 7231</a> for more information.</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">FALCON_USER_AGENT</span></code> environment variable can also be used.</p>
+</div></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="attributes">
+<h2><a class="toc-backref" href="#id4" role="doc-backlink">Attributes</a><a class="headerlink" href="#attributes" title="Link to this heading"></a></h2>
+<table class="longtable ansible-option-table docutils align-default" style="width: 100%">
+<thead>
+<tr class="row-odd"><th class="head"><p>Attribute</p></th>
+<th class="head"><p>Support</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="attribute-check_mode"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-attribute-check-mode"><strong>check_mode</strong></p>
+<a class="ansibleOptionLink" href="#attribute-check_mode" title="Permalink to this attribute"></a></div></td>
+<td><div class="ansible-option-cell"><p><strong class="ansible-attribute-support-label">Support: </strong><strong class="ansible-attribute-support-full">full</strong></p>
+</div></td>
+<td><div class="ansible-option-cell"><p>Can run in check_mode and return changed status prediction without modifying target, if not supported the action will be skipped.</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="attribute-diff_mode"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-attribute-diff-mode"><strong>diff_mode</strong></p>
+<a class="ansibleOptionLink" href="#attribute-diff_mode" title="Permalink to this attribute"></a></div></td>
+<td><div class="ansible-option-cell"><p><strong class="ansible-attribute-support-label">Support: </strong><strong class="ansible-attribute-support-full">full</strong></p>
+</div></td>
+<td><div class="ansible-option-cell"><p>Will return details on what has changed (or possibly needs changing in check_mode), when in diff mode</p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="attribute-platform"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-attribute-platform"><strong>platform</strong></p>
+<a class="ansibleOptionLink" href="#attribute-platform" title="Permalink to this attribute"></a></div></td>
+<td><div class="ansible-option-cell"><p><strong class="ansible-attribute-support-property">Platforms:</strong> <strong class="ansible-attribute-support-full">all</strong></p>
+</div></td>
+<td><div class="ansible-option-cell"><p>Target OS/families that can be operated against</p>
+</div></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="notes">
+<h2><a class="toc-backref" href="#id5" role="doc-backlink">Notes</a><a class="headerlink" href="#notes" title="Link to this heading"></a></h2>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<ul class="simple">
+<li><p>The API can take a few seconds to list a new rule group. A task that finds the rule group by <em>name</em> right after a create can miss it and create a second rule group with the same name, which the API allows. Use <em>group_id</em> for tasks that run right after a create.</p></li>
+<li><p>The API can return an error on a create and still create the rule group. The module then searches for the new rule group for a short time and continues with it, with a warning. A rule group that the API lists only later can still lead to a second rule group with the same name on a re-run by <em>name</em>, so use <em>group_id</em> after a failed create.</p></li>
+</ul>
+</div>
+</section>
+<section id="see-also">
+<h2><a class="toc-backref" href="#id6" role="doc-backlink">See Also</a><a class="headerlink" href="#see-also" title="Link to this heading"></a></h2>
+<div class="admonition seealso">
+<p class="admonition-title">See also</p>
+<dl class="simple">
+<dt><a class="reference internal" href="ioa_rule_group_info_module.html#ansible-collections-crowdstrike-falcon-ioa-rule-group-info-module"><span class="std std-ref">crowdstrike.falcon.ioa_rule_group_info</span></a></dt><dd><p>Get information about Falcon custom IOA rule groups.</p>
+</dd>
+<dt><a class="reference internal" href="prevention_policy_module.html#ansible-collections-crowdstrike-falcon-prevention-policy-module"><span class="std std-ref">crowdstrike.falcon.prevention_policy</span></a></dt><dd><p>Manage Falcon prevention policies.</p>
+</dd>
+<dt><a class="reference internal" href="ioa_exclusion_module.html#ansible-collections-crowdstrike-falcon-ioa-exclusion-module"><span class="std std-ref">crowdstrike.falcon.ioa_exclusion</span></a></dt><dd><p>Manage Falcon IOA exclusions.</p>
+</dd>
+<dt><a class="reference external" href="https://developer.crowdstrike.com/api-reference/collections/custom-ioa">Custom IOA API reference</a></dt><dd><p>The CrowdStrike API operations that this module uses.</p>
+</dd>
+</dl>
+</div>
+</section>
+<section id="examples">
+<h2><a class="toc-backref" href="#id7" role="doc-backlink">Examples</a><a class="headerlink" href="#examples" title="Link to this heading"></a></h2>
+<div class="highlight-yaml+jinja notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Create a disabled Linux rule group with one Monitor rule</span>
+<span class="w">  </span><span class="nt">crowdstrike.falcon.ioa_rule_group</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s">"Monitor</span><span class="nv"> </span><span class="s">test</span><span class="nv"> </span><span class="s">tools"</span>
+<span class="w">    </span><span class="nt">platform</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Linux</span>
+<span class="w">    </span><span class="nt">description</span><span class="p">:</span><span class="w"> </span><span class="s">"Rules</span><span class="nv"> </span><span class="s">for</span><span class="nv"> </span><span class="s">Linux</span><span class="nv"> </span><span class="s">hosts"</span>
+<span class="w">    </span><span class="nt">rules</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s">"Monitor</span><span class="nv"> </span><span class="s">a</span><span class="nv"> </span><span class="s">test</span><span class="nv"> </span><span class="s">command"</span>
+<span class="w">        </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Process Creation</span>
+<span class="w">        </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Monitor</span>
+<span class="w">        </span><span class="nt">severity</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">informational</span>
+<span class="w">        </span><span class="nt">fields</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">command_line</span><span class="p">:</span>
+<span class="w">            </span><span class="nt">include</span><span class="p">:</span><span class="w"> </span><span class="s">".*example-test-tool.*"</span>
+
+<span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Update the rule to detect, with an exclude</span>
+<span class="w">  </span><span class="nt">crowdstrike.falcon.ioa_rule_group</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s">"Monitor</span><span class="nv"> </span><span class="s">test</span><span class="nv"> </span><span class="s">tools"</span>
+<span class="w">    </span><span class="nt">platform</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Linux</span>
+<span class="w">    </span><span class="nt">rules</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s">"Monitor</span><span class="nv"> </span><span class="s">a</span><span class="nv"> </span><span class="s">test</span><span class="nv"> </span><span class="s">command"</span>
+<span class="w">        </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Process Creation</span>
+<span class="w">        </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Detect</span>
+<span class="w">        </span><span class="nt">severity</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">low</span>
+<span class="w">        </span><span class="nt">fields</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">command_line</span><span class="p">:</span>
+<span class="w">            </span><span class="nt">include</span><span class="p">:</span><span class="w"> </span><span class="s">".*example-test-tool.*"</span>
+<span class="w">            </span><span class="nt">exclude</span><span class="p">:</span><span class="w"> </span><span class="s">".*--help.*"</span>
+
+<span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Keep only the listed rules in the rule group</span>
+<span class="w">  </span><span class="nt">crowdstrike.falcon.ioa_rule_group</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s">"Monitor</span><span class="nv"> </span><span class="s">test</span><span class="nv"> </span><span class="s">tools"</span>
+<span class="w">    </span><span class="nt">platform</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Linux</span>
+<span class="w">    </span><span class="nt">purge_rules</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">    </span><span class="nt">rules</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s">"Monitor</span><span class="nv"> </span><span class="s">a</span><span class="nv"> </span><span class="s">test</span><span class="nv"> </span><span class="s">file"</span>
+<span class="w">        </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">File Creation</span>
+<span class="w">        </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Monitor</span>
+<span class="w">        </span><span class="nt">severity</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">informational</span>
+<span class="w">        </span><span class="nt">fields</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">file_path</span><span class="p">:</span>
+<span class="w">            </span><span class="nt">include</span><span class="p">:</span><span class="w"> </span><span class="s">".*/example-test-file"</span>
+
+<span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Delete a rule group by name and platform</span>
+<span class="w">  </span><span class="nt">crowdstrike.falcon.ioa_rule_group</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s">"Monitor</span><span class="nv"> </span><span class="s">test</span><span class="nv"> </span><span class="s">tools"</span>
+<span class="w">    </span><span class="nt">platform</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Linux</span>
+<span class="w">    </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">absent</span>
+
+<span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Delete a rule group by ID</span>
+<span class="w">  </span><span class="nt">crowdstrike.falcon.ioa_rule_group</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">group_id</span><span class="p">:</span><span class="w"> </span><span class="s">"12345678901234567890abcdef123456"</span>
+<span class="w">    </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">absent</span>
+</pre></div>
+</div>
+</section>
+<section id="return-values">
+<h2><a class="toc-backref" href="#id8" role="doc-backlink">Return Values</a><a class="headerlink" href="#return-values" title="Link to this heading"></a></h2>
+<p>Common return values are documented <a class="reference external" href="https://docs.ansible.com/projects/ansible/devel/reference_appendices/common_return_values.html#common-return-values" title="(in Ansible devel)"><span class="xref std std-ref">here</span></a>, the following are the fields unique to this module:</p>
+<table class="longtable ansible-option-table docutils align-default" style="width: 100%">
+<thead>
+<tr class="row-odd"><th class="head"><p>Key</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="return-ioa_rule_group"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-return-ioa-rule-group"><strong>ioa_rule_group</strong></p>
+<a class="ansibleOptionLink" href="#return-ioa_rule_group" title="Permalink to this return value"></a><p class="ansible-option-type-line"><span class="ansible-option-type">dictionary</span></p>
+</div></td>
+<td><div class="ansible-option-cell"><p>The rule group after the change, read again from the API, or the current rule group when nothing changed.</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">rules</span></code> list has only the rules that are not deleted.</p>
+<p>In check mode, the current rule group (an empty dict for a new one). The diff shows the planned changes.</p>
+<p>An empty dict with <em>state=absent</em>.</p>
+<p class="ansible-option-line"><strong class="ansible-option-returned-bold">Returned:</strong> success</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="return-ioa_rule_group/comment"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-return-ioa-rule-group-comment"><strong>comment</strong></p>
+<a class="ansibleOptionLink" href="#return-ioa_rule_group/comment" title="Permalink to this return value"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The comment of the last change to the rule group.</p>
+<p class="ansible-option-line"><strong class="ansible-option-returned-bold">Returned:</strong> success</p>
+<p class="ansible-option-line ansible-option-sample"><strong class="ansible-option-sample-bold">Sample:</strong> <code class="ansible-option-sample docutils literal notranslate"><span class="pre">&quot;Managed</span> <span class="pre">by</span> <span class="pre">the</span> <span class="pre">crowdstrike.falcon.ioa_rule_group</span> <span class="pre">module&quot;</span></code></p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="return-ioa_rule_group/description"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-return-ioa-rule-group-description"><strong>description</strong></p>
+<a class="ansibleOptionLink" href="#return-ioa_rule_group/description" title="Permalink to this return value"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The description of the rule group.</p>
+<p class="ansible-option-line"><strong class="ansible-option-returned-bold">Returned:</strong> success</p>
+<p class="ansible-option-line ansible-option-sample"><strong class="ansible-option-sample-bold">Sample:</strong> <code class="ansible-option-sample docutils literal notranslate"><span class="pre">&quot;Rules</span> <span class="pre">for</span> <span class="pre">Linux</span> <span class="pre">hosts&quot;</span></code></p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="return-ioa_rule_group/enabled"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-return-ioa-rule-group-enabled"><strong>enabled</strong></p>
+<a class="ansibleOptionLink" href="#return-ioa_rule_group/enabled" title="Permalink to this return value"></a><p class="ansible-option-type-line"><span class="ansible-option-type">boolean</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>Whether the rule group is enabled.</p>
+<p class="ansible-option-line"><strong class="ansible-option-returned-bold">Returned:</strong> success</p>
+<p class="ansible-option-line ansible-option-sample"><strong class="ansible-option-sample-bold">Sample:</strong> <code class="ansible-option-sample docutils literal notranslate"><span class="pre">false</span></code></p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="return-ioa_rule_group/id"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-return-ioa-rule-group-id"><strong>id</strong></p>
+<a class="ansibleOptionLink" href="#return-ioa_rule_group/id" title="Permalink to this return value"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The ID of the rule group.</p>
+<p class="ansible-option-line"><strong class="ansible-option-returned-bold">Returned:</strong> success</p>
+<p class="ansible-option-line ansible-option-sample"><strong class="ansible-option-sample-bold">Sample:</strong> <code class="ansible-option-sample docutils literal notranslate"><span class="pre">&quot;12345678901234567890abcdef123456&quot;</span></code></p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="return-ioa_rule_group/name"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-return-ioa-rule-group-name"><strong>name</strong></p>
+<a class="ansibleOptionLink" href="#return-ioa_rule_group/name" title="Permalink to this return value"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The name of the rule group.</p>
+<p class="ansible-option-line"><strong class="ansible-option-returned-bold">Returned:</strong> success</p>
+<p class="ansible-option-line ansible-option-sample"><strong class="ansible-option-sample-bold">Sample:</strong> <code class="ansible-option-sample docutils literal notranslate"><span class="pre">&quot;ansible-int-linux-group&quot;</span></code></p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="return-ioa_rule_group/platform"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-return-ioa-rule-group-platform"><strong>platform</strong></p>
+<a class="ansibleOptionLink" href="#return-ioa_rule_group/platform" title="Permalink to this return value"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The platform of the rule group, in lower case.</p>
+<p class="ansible-option-line"><strong class="ansible-option-returned-bold">Returned:</strong> success</p>
+<p class="ansible-option-line ansible-option-sample"><strong class="ansible-option-sample-bold">Sample:</strong> <code class="ansible-option-sample docutils literal notranslate"><span class="pre">&quot;linux&quot;</span></code></p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="return-ioa_rule_group/rule_ids"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-return-ioa-rule-group-rule-ids"><strong>rule_ids</strong></p>
+<a class="ansibleOptionLink" href="#return-ioa_rule_group/rule_ids" title="Permalink to this return value"></a><p class="ansible-option-type-line"><span class="ansible-option-type">list</span> / <span class="ansible-option-elements">elements=string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The IDs of the rules of the rule group.</p>
+<p class="ansible-option-line"><strong class="ansible-option-returned-bold">Returned:</strong> success</p>
+<p class="ansible-option-line ansible-option-sample"><strong class="ansible-option-sample-bold">Sample:</strong> <code class="ansible-option-sample docutils literal notranslate"><span class="pre">[&quot;1&quot;,</span> <span class="pre">&quot;2&quot;]</span></code></p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="return-ioa_rule_group/rules"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-return-ioa-rule-group-rules"><strong>rules</strong></p>
+<a class="ansibleOptionLink" href="#return-ioa_rule_group/rules" title="Permalink to this return value"></a><p class="ansible-option-type-line"><span class="ansible-option-type">list</span> / <span class="ansible-option-elements">elements=dictionary</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The rules of the rule group that are not deleted.</p>
+<p>Each rule has the keys that <a class="reference internal" href="ioa_rule_group_info_module.html#ansible-collections-crowdstrike-falcon-ioa-rule-group-info-module"><span class="std std-ref">crowdstrike.falcon.ioa_rule_group_info</span></a> returns, for example <code class="docutils literal notranslate"><span class="pre">instance_id</span></code>, <code class="docutils literal notranslate"><span class="pre">name</span></code>, <code class="docutils literal notranslate"><span class="pre">description</span></code>, <code class="docutils literal notranslate"><span class="pre">enabled</span></code>, <code class="docutils literal notranslate"><span class="pre">ruletype_id</span></code>, <code class="docutils literal notranslate"><span class="pre">ruletype_name</span></code>, <code class="docutils literal notranslate"><span class="pre">disposition_id</span></code>, <code class="docutils literal notranslate"><span class="pre">action_label</span></code>, <code class="docutils literal notranslate"><span class="pre">pattern_severity</span></code> and <code class="docutils literal notranslate"><span class="pre">field_values</span></code>.</p>
+<p class="ansible-option-line"><strong class="ansible-option-returned-bold">Returned:</strong> success</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="return-ioa_rule_group/rules/enabled"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-return-ioa-rule-group-rules-enabled"><strong>enabled</strong></p>
+<a class="ansibleOptionLink" href="#return-ioa_rule_group/rules/enabled" title="Permalink to this return value"></a><p class="ansible-option-type-line"><span class="ansible-option-type">boolean</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>Whether the rule is enabled.</p>
+<p class="ansible-option-line"><strong class="ansible-option-returned-bold">Returned:</strong> success</p>
+<p class="ansible-option-line ansible-option-sample"><strong class="ansible-option-sample-bold">Sample:</strong> <code class="ansible-option-sample docutils literal notranslate"><span class="pre">false</span></code></p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="return-ioa_rule_group/rules/field_values"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-return-ioa-rule-group-rules-field-values"><strong>field_values</strong></p>
+<a class="ansibleOptionLink" href="#return-ioa_rule_group/rules/field_values" title="Permalink to this return value"></a><p class="ansible-option-type-line"><span class="ansible-option-type">list</span> / <span class="ansible-option-elements">elements=dictionary</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The fields of the rule type and their values.</p>
+<p>Each field also has a <code class="docutils literal notranslate"><span class="pre">values</span></code> list, read with <code class="docutils literal notranslate"><span class="pre">item['values']</span></code>. For an <code class="docutils literal notranslate"><span class="pre">excludable</span></code> field, each item has <code class="docutils literal notranslate"><span class="pre">label</span></code> <code class="docutils literal notranslate"><span class="pre">include</span></code> or <code class="docutils literal notranslate"><span class="pre">exclude</span></code> and <code class="docutils literal notranslate"><span class="pre">value</span></code>, a regular expression. For a <code class="docutils literal notranslate"><span class="pre">set</span></code> field, each item has <code class="docutils literal notranslate"><span class="pre">label</span></code> and <code class="docutils literal notranslate"><span class="pre">value</span></code>, a value of the set (for example <code class="docutils literal notranslate"><span class="pre">TCP</span></code>).</p>
+<p class="ansible-option-line"><strong class="ansible-option-returned-bold">Returned:</strong> success</p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="return-ioa_rule_group/rules/field_values/final_value"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-return-ioa-rule-group-rules-field-values-final-value"><strong>final_value</strong></p>
+<a class="ansibleOptionLink" href="#return-ioa_rule_group/rules/field_values/final_value" title="Permalink to this return value"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The regular expression that the rule uses for the field.</p>
+<p class="ansible-option-line"><strong class="ansible-option-returned-bold">Returned:</strong> success</p>
+<p class="ansible-option-line ansible-option-sample"><strong class="ansible-option-sample-bold">Sample:</strong> <code class="ansible-option-sample docutils literal notranslate"><span class="pre">&quot;(?i).*ansible-int-test.*&quot;</span></code></p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="return-ioa_rule_group/rules/field_values/name"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-return-ioa-rule-group-rules-field-values-name"><strong>name</strong></p>
+<a class="ansibleOptionLink" href="#return-ioa_rule_group/rules/field_values/name" title="Permalink to this return value"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The name of the field.</p>
+<p class="ansible-option-line"><strong class="ansible-option-returned-bold">Returned:</strong> success</p>
+<p class="ansible-option-line ansible-option-sample"><strong class="ansible-option-sample-bold">Sample:</strong> <code class="ansible-option-sample docutils literal notranslate"><span class="pre">&quot;ImageFilename&quot;</span></code></p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="return-ioa_rule_group/rules/field_values/type"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-return-ioa-rule-group-rules-field-values-type"><strong>type</strong></p>
+<a class="ansibleOptionLink" href="#return-ioa_rule_group/rules/field_values/type" title="Permalink to this return value"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The type of the field.</p>
+<p class="ansible-option-line"><strong class="ansible-option-returned-bold">Returned:</strong> success</p>
+<p class="ansible-option-line ansible-option-sample"><strong class="ansible-option-sample-bold">Sample:</strong> <code class="ansible-option-sample docutils literal notranslate"><span class="pre">&quot;excludable&quot;</span></code></p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="return-ioa_rule_group/rules/instance_id"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-return-ioa-rule-group-rules-instance-id"><strong>instance_id</strong></p>
+<a class="ansibleOptionLink" href="#return-ioa_rule_group/rules/instance_id" title="Permalink to this return value"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The ID of the rule in the rule group.</p>
+<p class="ansible-option-line"><strong class="ansible-option-returned-bold">Returned:</strong> success</p>
+<p class="ansible-option-line ansible-option-sample"><strong class="ansible-option-sample-bold">Sample:</strong> <code class="ansible-option-sample docutils literal notranslate"><span class="pre">&quot;1&quot;</span></code></p>
+</div></td>
+</tr>
+<tr class="row-odd"><td><div class="ansible-option-indent"></div><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="return-ioa_rule_group/rules/name"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-return-ioa-rule-group-rules-name"><strong>name</strong></p>
+<a class="ansibleOptionLink" href="#return-ioa_rule_group/rules/name" title="Permalink to this return value"></a><p class="ansible-option-type-line"><span class="ansible-option-type">string</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The name of the rule.</p>
+<p class="ansible-option-line"><strong class="ansible-option-returned-bold">Returned:</strong> success</p>
+<p class="ansible-option-line ansible-option-sample"><strong class="ansible-option-sample-bold">Sample:</strong> <code class="ansible-option-sample docutils literal notranslate"><span class="pre">&quot;ansible-int-rule&quot;</span></code></p>
+</div></td>
+</tr>
+<tr class="row-even"><td><div class="ansible-option-indent"></div><div class="ansible-option-cell">
+<div class="ansibleOptionAnchor" id="return-ioa_rule_group/version"></div><p class="ansible-option-title" id="ansible-collections-crowdstrike-falcon-ioa-rule-group-module-return-ioa-rule-group-version"><strong>version</strong></p>
+<a class="ansibleOptionLink" href="#return-ioa_rule_group/version" title="Permalink to this return value"></a><p class="ansible-option-type-line"><span class="ansible-option-type">integer</span></p>
+</div></td>
+<td><div class="ansible-option-indent-desc"></div><div class="ansible-option-cell"><p>The version of the rule group.</p>
+<p class="ansible-option-line"><strong class="ansible-option-returned-bold">Returned:</strong> success</p>
+<p class="ansible-option-line ansible-option-sample"><strong class="ansible-option-sample-bold">Sample:</strong> <code class="ansible-option-sample docutils literal notranslate"><span class="pre">3</span></code></p>
+</div></td>
+</tr>
+</tbody>
+</table>
+<section id="authors">
+<h3>Authors<a class="headerlink" href="#authors" title="Link to this heading"></a></h3>
+<ul class="simple">
+<li><p>Gabe Alford (&#64;redhatrises)</p></li>
+</ul>
+</section>
+<section id="collection-links">
+<h3>Collection links<a class="headerlink" href="#collection-links" title="Link to this heading"></a></h3>
+<ul class="ansible-links">
+<li><span><a aria-role="button" class="ansible-link reference external" href="https://github.com/CrowdStrike/ansible_collection_falcon/issues" rel="noopener external" target="_blank">Issue Tracker</a></span></li>
+<li><span><a aria-role="button" class="ansible-link reference external" href="https://github.com/CrowdStrike/ansible_collection_falcon" rel="noopener external" target="_blank">Repository (Sources)</a></span></li>
+</ul>
+</section>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          
+
+<footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+        <a href="ioa_exclusion_info_module.html" class="btn btn-neutral float-left" title="crowdstrike.falcon.ioa_exclusion_info module – Get information about Falcon IOA exclusions" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="ioa_rule_group_info_module.html" class="btn btn-neutral float-right" title="crowdstrike.falcon.ioa_rule_group_info module – Get information about Falcon custom IOA rule groups" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright Ansible contributors.</p>
+  </div>
+
+  
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script><!-- extra footer elements for Ansible beyond RTD Sphinx Theme -->
+
+</body>
+</html>
