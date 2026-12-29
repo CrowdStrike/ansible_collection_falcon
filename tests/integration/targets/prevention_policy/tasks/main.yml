@@ -5,15 +5,29 @@
 #   FALCON_CLIENT_ID     - API client ID
 #   FALCON_CLIENT_SECRET - API client secret
 #   FALCON_CLOUD         - Falcon cloud region (optional, defaults to us-1)
+#   FALCON_TEST_DEFAULT_POLICY=1 - optional, also runs default_policy.yml
 #
-# API scopes: Prevention policies [READ, WRITE], Host Groups [READ, WRITE]
+# API scopes: Prevention policies [READ, WRITE], Host Groups [READ, WRITE],
+# Custom IOA rules [READ, WRITE]; with FALCON_TEST_DEFAULT_POLICY=1 also
+# Sensor download [READ] (cid_info, to keep the default policy of the CID)
 #
 # The test creates, updates, enables, disables and deletes prevention
 # policies whose names start with the prefix of this run
 # (ansible-int-pp-<timestamp>). It runs the module examples, check mode,
 # diff mode and a second run of each change. It creates two static host
 # groups with the prefix of this run, assigns a policy to them, and removes
-# them from the policy. It does not change any other policy or host group.
+# them from the policy. It sets prevention settings of a disabled Linux
+# policy with no host groups (settings.yml), and attaches and removes a
+# disabled empty Linux IOA rule group that it creates with
+# crowdstrike.falcon.ioa_rule_group (ioa_rule_groups.yml). It does not change
+# any other policy, host group or IOA rule group.
+#
+# FALCON_TEST_DEFAULT_POLICY=1 changes one setting (notify_end_users) of the
+# Mac platform_default prevention policy and sets it back to the saved value
+# in always. The always block is the only restore in the target, so run it
+# only between the precedence_guard.py snapshot and restore steps
+# (tests/README.md): the snapshot also saves the settings of the default
+# policies. Without the flag, the target skips it.
 #
 # Cleanup: the always section searches with filter "name:~'<prefix>'". The
 # ~ operator matches names that start with the value, without regard to case,
@@ -22,8 +36,11 @@
 # policies when the value has a hyphen, so the test does not use it.
 # The host groups are found with filter "name:*'<prefix>*'", as in the
 # host_group target. The Host Groups API matches a name filter only with the
-# lowercase form, so the prefix is lowercase. The cleanup deletes the
-# policies first, then each host group of this run by ID.
+# lowercase form, so the prefix is lowercase. The IOA rule groups are found
+# with filter "name:*'<prefix>*'", as in the ioa_rule_group target; the search
+# can lag right after a create, so the cleanup waits and searches twice. The
+# cleanup deletes the policies first, then each host group and each IOA rule
+# group of this run by ID.
 
 - name: Gather minimal facts for timestamp
   ansible.builtin.setup:
@@ -48,6 +65,9 @@
     pp_hg_policy_name: "{{ pp_prefix }}-hg-policy"
     pp_hg_a_name: "{{ pp_prefix }}-hg-a"
     pp_hg_b_name: "{{ pp_prefix }}-hg-b"
+    pp_set_name: "{{ pp_prefix }}-settings"
+    pp_ioa_lin_name: "{{ pp_prefix }}-ioa-lin"
+    pp_ioa_win_name: "{{ pp_prefix }}-ioa-win"
 
 - name: Run the prevention_policy lifecycle
   block:
@@ -637,6 +657,26 @@
           - pp_hg_clear_info.prevention_policies[0].groups | default([], true) | length == 0
         fail_msg: "An empty list with purge did not remove all host groups"
 
+    # ---- Prevention settings and IOA rule groups ----
+    - name: "SETTINGS | Run the prevention settings tests"
+      ansible.builtin.include_tasks: settings.yml
+
+    - name: "IOA | Run the IOA rule group tests"
+      ansible.builtin.include_tasks: ioa_rule_groups.yml
+
+    # ---- Default policy (opt-in) ----
+    - name: "SKIP | Skip the default policy tests"
+      ansible.builtin.debug:
+        msg: >-
+          Set FALCON_TEST_DEFAULT_POLICY=1 to run the default policy tests (they change one setting of the
+          Mac platform_default prevention policy; run them only between the precedence_guard.py snapshot and
+          restore steps of tests/README.md)
+      when: lookup('env', 'FALCON_TEST_DEFAULT_POLICY') != '1'
+
+    - name: "DEFAULT | Run the default policy tests"
+      ansible.builtin.include_tasks: default_policy.yml
+      when: lookup('env', 'FALCON_TEST_DEFAULT_POLICY') == '1'
+
   always:
     - name: "CLEANUP | Find the policies of this run"
       crowdstrike.falcon.prevention_policy_info:
@@ -692,3 +732,48 @@
         that:
           - pp_hg_left | length == 0
         fail_msg: "Host groups of this run are left: {{ pp_hg_left | map(attribute='id') | join(', ') }}"
+
+    - name: "CLEANUP | Wait for the IOA rule group search"
+      ansible.builtin.pause:
+        seconds: 15
+
+    - name: "CLEANUP | Find the IOA rule groups of this run"
+      crowdstrike.falcon.ioa_rule_group_info:
+        filter: "name:*'{{ pp_prefix }}*'"
+      register: pp_ioa_cleanup_info
+      failed_when: false
+
+    - name: "CLEANUP | Find the IOA rule groups of this run a second time"
+      crowdstrike.falcon.ioa_rule_group_info:
+        filter: "name:*'{{ pp_prefix }}*'"
+      register: pp_ioa_cleanup_info2
+      failed_when: false
+
+    - name: "CLEANUP | Delete each IOA rule group of this run by ID"
+      crowdstrike.falcon.ioa_rule_group:
+        group_id: "{{ item }}"
+        state: absent
+      loop: >-
+        {{ ((pp_ioa_cleanup_info.ioa_rule_groups | default([])) + (pp_ioa_cleanup_info2.ioa_rule_groups | default([])))
+        | selectattr('name', 'match', '^' ~ (pp_prefix | regex_escape)) | map(attribute='id') | unique | list }}
+      loop_control:
+        label: "{{ item }}"
+      failed_when: false
+
+    - name: "CLEANUP | Find the IOA rule groups of this run again"
+      crowdstrike.falcon.ioa_rule_group_info:
+        filter: "name:*'{{ pp_prefix }}*'"
+      register: pp_ioa_cleanup_left
+      until: >-
+        pp_ioa_cleanup_left.ioa_rule_groups | default([]) | selectattr('name', 'match', '^' ~ (pp_prefix | regex_escape))
+        | list | length == 0
+      retries: 6
+      delay: 5
+
+    - name: "CLEANUP | Verify that no IOA rule group of this run is left"
+      vars:
+        pp_ioa_left: "{{ pp_ioa_cleanup_left.ioa_rule_groups | default([]) | selectattr('name', 'match', '^' ~ (pp_prefix | regex_escape)) | list }}"
+      ansible.builtin.assert:
+        that:
+          - pp_ioa_left | length == 0
+        fail_msg: "IOA rule groups of this run are left: {{ pp_ioa_left | map(attribute='id') | join(', ') }}"

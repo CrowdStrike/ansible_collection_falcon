@@ -1,0 +1,30 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.002247623
+    },
+    "resources": [
+      {
+        "comment": "Fixture deleted case",
+        "committed_on": "0001-01-01T00:00:00Z",
+        "created_by": "00000000000000000000000000000003",
+        "created_on": "2026-12-24T18:17:18.831408Z",
+        "customer_id": "00000000000000000000000000000002",
+        "deleted": true,
+        "description": "Fixture group",
+        "enabled": false,
+        "id": "00000000000000000000000000000016",
+        "modified_by": "00000000000000000000000000000003",
+        "modified_on": "2026-12-24T18:17:20.29893Z",
+        "name": "ansible-unit-fixture-ppioa-del",
+        "platform": "linux",
+        "rule_ids": [],
+        "rules": [],
+        "version": 2
+      }
+    ]
+  },
+  "method": "get_rule_groups",
+  "status_code": 200
+}

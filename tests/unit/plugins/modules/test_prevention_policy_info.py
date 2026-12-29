@@ -73,6 +73,17 @@ def ids_of(result):
     return [p["id"] for p in result["prevention_policies"]]
 
 
+def sorted_ids(fixture):
+    """Return the IDs of query_sorted in the order that the API returned them.
+
+    name.asc does not order the two policies that share a name, so each
+    recording can return them in another order. The module keeps the API order.
+    """
+    ids = [p["id"] for p in fixture("prevention_policy/query_sorted")["body"]["resources"]]
+    assert sorted(ids) == sorted([MIXED_ID, WINDOWS_ID, LINUX_ID])
+    return ids
+
+
 # Get by ID
 
 
@@ -230,7 +241,7 @@ def test_api_exception_fails_with_message(api, run_module):
 # Search
 
 
-def test_search_with_no_option_reads_all(api, run_module):
+def test_search_with_no_option_reads_all(api, fixture, run_module):
     # The real response would be every policy in the tenant, so a recorded
     # search response stands in for it. The kwargs are what this test checks.
     service = api(query_combined_policies=["query_sorted"])
@@ -238,16 +249,16 @@ def test_search_with_no_option_reads_all(api, run_module):
     result = run_module(prevention_policy_info, {})
 
     assert result["changed"] is False
-    assert ids_of(result) == [MIXED_ID, WINDOWS_ID, LINUX_ID]
+    assert ids_of(result) == sorted_ids(fixture)
     assert service.calls == [("query_combined_policies", search_kwargs())]
 
 
-def test_search_with_filter_only(api, run_module):
+def test_search_with_filter_only(api, fixture, run_module):
     service = api(query_combined_policies=["query_sorted"])
 
     result = run_module(prevention_policy_info, {"filter": "name:~'%s'" % PREFIX})
 
-    assert ids_of(result) == [MIXED_ID, WINDOWS_ID, LINUX_ID]
+    assert ids_of(result) == sorted_ids(fixture)
     assert service.calls == [("query_combined_policies", search_kwargs(filter="name:~'%s'" % PREFIX))]
 
 
@@ -278,7 +289,7 @@ def test_search_reads_second_page(api, fixture, run_module):
 
     result = run_module(prevention_policy_info, {"filter": "name:~'%s'" % PREFIX})
 
-    assert ids_of(result) == [MIXED_ID, WINDOWS_ID, LINUX_ID]
+    assert ids_of(result) == sorted_ids(fixture)
     # The next offset is the number of policies read so far.
     assert service.called("query_combined_policies") == [
         {"filter": "name:~'%s'" % PREFIX, "offset": None, "limit": 5000},

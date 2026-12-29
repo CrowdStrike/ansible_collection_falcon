@@ -2,20 +2,20 @@
   "body": {
     "errors": [],
     "meta": {
-      "query_time": 0.010579272
+      "query_time": 0.013142607
     },
     "resources": [
       {
         "cid": "00000000000000000000000000000002",
         "created_by": "api-client-id:fixture-client-3",
-        "created_timestamp": "2026-11-13T15:49:22.800861302Z",
+        "created_timestamp": "2026-12-24T18:16:41.545916873Z",
         "description": "Fixture policy",
         "enabled": false,
         "groups": [],
         "id": "00000000000000000000000000000001",
         "ioa_rule_groups": [],
         "modified_by": "api-client-id:fixture-client-3",
-        "modified_timestamp": "2026-11-13T15:49:22.800861302Z",
+        "modified_timestamp": "2026-12-24T18:16:41.545916873Z",
         "name": "ansible-unit-fixture-shared",
         "platform_name": "Linux",
         "prevention_settings": [
@@ -379,14 +379,14 @@
       {
         "cid": "00000000000000000000000000000002",
         "created_by": "api-client-id:fixture-client-3",
-        "created_timestamp": "2026-11-13T15:49:23.556999571Z",
+        "created_timestamp": "2026-12-24T18:16:41.986371572Z",
         "description": "Fixture policy",
         "enabled": false,
         "groups": [],
         "id": "00000000000000000000000000000004",
         "ioa_rule_groups": [],
         "modified_by": "api-client-id:fixture-client-3",
-        "modified_timestamp": "2026-11-13T15:49:23.556999571Z",
+        "modified_timestamp": "2026-12-24T18:16:41.986371572Z",
         "name": "ansible-unit-fixture-shared",
         "platform_name": "Windows",
         "prevention_settings": [
@@ -549,9 +549,9 @@
                 }
               },
               {
-                "description": "Provides visibility into WSL2 distributions by enabling a Falcon sensor plugin.",
+                "description": "Provides visibility into WSL distributions.",
                 "id": "WSL2Visibility",
-                "name": "WSL2 Visibility",
+                "name": "WSL Visibility",
                 "type": "toggle",
                 "value": {
                   "configured": false,

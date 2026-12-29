@@ -57,6 +57,11 @@ has. They skip their tests unless you opt in:
   * ``FALCON_TEST_USER_EMAIL=<address>``: the user target (an address on the
     CID's email domain allowlist whose mailbox accepts +tag addresses; the
     target makes and deletes users at <name>+ansible-int-user-<ts>-<tag>@<domain>)
+  * ``FALCON_TEST_DEFAULT_POLICY=1``: the platform_default tests of the
+    prevention_policy target (change one setting of the Mac default prevention
+    policy and set it back; run them between precedence_guard.py snapshot and
+    restore, which also save and restore the default policy settings, see
+    tests/README.md)
 
 'uv run' reads the script metadata at the top of this file and installs
 ansible-core, FalconPy and python-dotenv in a temporary environment. The

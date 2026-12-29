@@ -1,0 +1,250 @@
+---
+# Prevention settings of a disabled Linux test policy with no host groups.
+# Included from main.yml inside its block, so the always section cleans up.
+
+- name: "SETTINGS | Create the policy with settings in check mode"
+  crowdstrike.falcon.prevention_policy:
+    name: "{{ pp_set_name }}"
+    platform_name: Linux
+    enabled: false
+    prevention_settings:
+      sensor_tampering_protection: true
+      cloud_anti_malware:
+        detection: MODERATE
+        prevention: CAUTIOUS
+  check_mode: true
+  register: pp_set_create_check
+
+- name: "SETTINGS | Search for the policy after check mode"
+  crowdstrike.falcon.prevention_policy_info:
+    filter: "name:~'{{ pp_set_name }}'+platform_name:'Linux'"
+  register: pp_set_create_check_info
+
+- name: "SETTINGS | Verify that check mode predicted a change and created nothing"
+  ansible.builtin.assert:
+    that:
+      - pp_set_create_check is changed
+      - pp_set_create_check_info.prevention_policies | selectattr('name', 'equalto', pp_set_name) | list | length == 0
+    fail_msg: "Check mode did not predict the create or created the policy"
+
+- name: "SETTINGS | Create the policy with settings"
+  crowdstrike.falcon.prevention_policy:
+    name: "{{ pp_set_name }}"
+    platform_name: Linux
+    enabled: false
+    prevention_settings:
+      sensor_tampering_protection: true
+      cloud_anti_malware:
+        detection: MODERATE
+        prevention: CAUTIOUS
+  register: pp_set_create
+
+- name: "SETTINGS | Save the policy ID"
+  ansible.builtin.set_fact:
+    pp_set_id: "{{ pp_set_create.prevention_policy.id }}"
+
+- name: "SETTINGS | Find the policy with the cleanup filter"
+  crowdstrike.falcon.prevention_policy_info:
+    filter: "name:~'{{ pp_prefix }}'"
+  register: pp_set_cleanup_probe
+
+- name: "SETTINGS | Read the new policy"
+  ansible.builtin.include_tasks: read_policy.yml
+  vars:
+    pp_read_id: "{{ pp_set_id }}"
+
+- name: "SETTINGS | Verify the stored settings and that the cleanup filter finds the policy"
+  ansible.builtin.assert:
+    that:
+      - pp_set_create is changed
+      - pp_set_id in (pp_set_cleanup_probe.prevention_policies | map(attribute='id') | list)
+      - pp_read.id == pp_set_id
+      - pp_read.platform_name == 'Linux'
+      - not pp_read.enabled
+      - pp_read.groups | default([], true) | length == 0
+      - pp_values.SensorTamperingProtection.enabled is true
+      - pp_values.CloudAntiMalware.detection == 'MODERATE'
+      - pp_values.CloudAntiMalware.prevention == 'CAUTIOUS'
+    fail_msg: "The new policy does not have the wanted settings, or the cleanup filter did not find it"
+
+- name: "SETTINGS | Create the policy with settings again"
+  crowdstrike.falcon.prevention_policy:
+    name: "{{ pp_set_name }}"
+    platform_name: Linux
+    enabled: false
+    prevention_settings:
+      sensor_tampering_protection: true
+      cloud_anti_malware:
+        detection: moderate
+        prevention: CAUTIOUS
+  register: pp_set_create_again
+
+- name: "SETTINGS | Verify that the second run changed nothing"
+  ansible.builtin.assert:
+    that:
+      - pp_set_create_again is not changed
+      - pp_set_create_again.prevention_policy.id == pp_set_id
+    fail_msg: "The second run with the same settings was not idempotent"
+
+- name: "SETTINGS | Turn the toggle off and set only the detection level in check mode"
+  crowdstrike.falcon.prevention_policy:
+    name: "{{ pp_set_name }}"
+    platform_name: Linux
+    prevention_settings:
+      sensor_tampering_protection: false
+      cloud_anti_malware:
+        detection: AGGRESSIVE
+  check_mode: true
+  diff: true
+  register: pp_set_update_check
+
+- name: "SETTINGS | Read the policy after check mode"
+  ansible.builtin.include_tasks: read_policy.yml
+  vars:
+    pp_read_id: "{{ pp_set_id }}"
+
+- name: "SETTINGS | Verify that check mode predicted the update and changed nothing"
+  ansible.builtin.assert:
+    that:
+      - pp_set_update_check is changed
+      - pp_set_update_check.diff.after.prevention_settings.sensor_tampering_protection is false
+      - pp_values.SensorTamperingProtection.enabled is true
+      - pp_values.CloudAntiMalware.detection == 'MODERATE'
+    fail_msg: "Check mode did not predict the update or changed the settings"
+
+- name: "SETTINGS | Turn the toggle off and set only the detection level"
+  crowdstrike.falcon.prevention_policy:
+    name: "{{ pp_set_name }}"
+    platform_name: Linux
+    prevention_settings:
+      sensor_tampering_protection: false
+      cloud_anti_malware:
+        detection: AGGRESSIVE
+  diff: true
+  register: pp_set_update
+
+- name: "SETTINGS | Read the policy after the update"
+  ansible.builtin.include_tasks: read_policy.yml
+  vars:
+    pp_read_id: "{{ pp_set_id }}"
+
+- name: "SETTINGS | Verify the update, the kept prevention level and the diff"
+  ansible.builtin.assert:
+    that:
+      - pp_set_update is changed
+      - pp_values.SensorTamperingProtection.enabled is false
+      - pp_values.CloudAntiMalware.detection == 'AGGRESSIVE'
+      - pp_values.CloudAntiMalware.prevention == 'CAUTIOUS'
+      - pp_set_update.diff.before.prevention_settings.sensor_tampering_protection is true
+      - pp_set_update.diff.after.prevention_settings.sensor_tampering_protection is false
+      - >-
+        pp_set_update.diff.before.prevention_settings.cloud_anti_malware
+        == {'detection': 'MODERATE', 'prevention': 'CAUTIOUS'}
+      - >-
+        pp_set_update.diff.after.prevention_settings.cloud_anti_malware
+        == {'detection': 'AGGRESSIVE', 'prevention': 'CAUTIOUS'}
+    fail_msg: "The update did not apply, did not keep the prevention level, or the diff is wrong"
+
+- name: "SETTINGS | Save the time of the update"
+  ansible.builtin.set_fact:
+    pp_set_update_timestamp: "{{ pp_read.modified_timestamp }}"
+
+- name: "SETTINGS | Run the update again"
+  crowdstrike.falcon.prevention_policy:
+    name: "{{ pp_set_name }}"
+    platform_name: Linux
+    prevention_settings:
+      sensor_tampering_protection: false
+      cloud_anti_malware:
+        detection: AGGRESSIVE
+  register: pp_set_update_again
+
+- name: "SETTINGS | Verify that the second update changed nothing"
+  ansible.builtin.assert:
+    that:
+      - pp_set_update_again is not changed
+    fail_msg: "The second update was not idempotent"
+
+# ---- Settings that fail ----
+- name: "SETTINGS | Set a setting that does not exist"
+  crowdstrike.falcon.prevention_policy:
+    name: "{{ pp_set_name }}"
+    platform_name: Linux
+    prevention_settings:
+      sensor_tampering_protection: true
+      not_a_setting: true
+  register: pp_set_unknown
+  ignore_errors: true
+
+- name: "SETTINGS | Set a prevention level that is more restrictive than the detection level"
+  crowdstrike.falcon.prevention_policy:
+    name: "{{ pp_set_name }}"
+    platform_name: Linux
+    prevention_settings:
+      sensor_tampering_protection: true
+      cloud_anti_malware:
+        detection: CAUTIOUS
+        prevention: AGGRESSIVE
+  register: pp_set_order
+  ignore_errors: true
+
+- name: "SETTINGS | Set a level that does not exist"
+  crowdstrike.falcon.prevention_policy:
+    name: "{{ pp_set_name }}"
+    platform_name: Linux
+    prevention_settings:
+      cloud_anti_malware:
+        detection: HIGH
+  register: pp_set_bad_level
+  ignore_errors: true
+
+- name: "SETTINGS | Read the policy after the failed tasks"
+  ansible.builtin.include_tasks: read_policy.yml
+  vars:
+    pp_read_id: "{{ pp_set_id }}"
+
+- name: "SETTINGS | Verify that each bad setting failed and the policy did not change"
+  ansible.builtin.assert:
+    that:
+      - pp_set_unknown is failed
+      - pp_set_unknown is not changed
+      - pp_set_unknown.msg is search('^Unknown prevention settings for Linux. not_a_setting[.] Valid settings. ')
+      - pp_set_order is failed
+      - pp_set_order is not changed
+      - >-
+        pp_set_order.msg == "Prevention setting 'cloud_anti_malware': AGGRESSIVE prevention is more restrictive
+        than CAUTIOUS detection"
+      - pp_set_bad_level is failed
+      - pp_set_bad_level is not changed
+      - "pp_set_bad_level.msg == \"Prevention setting 'cloud_anti_malware' needs a dict with detection and prevention levels\""
+      - >-
+        pp_read.modified_timestamp == pp_set_update_timestamp
+      - pp_values.SensorTamperingProtection.enabled is false
+      - pp_values.CloudAntiMalware.detection == 'AGGRESSIVE'
+    fail_msg: "A bad setting did not fail with the expected message, or the policy changed"
+
+# ---- Module example ----
+- name: "EXAMPLE | Set two prevention settings of a Linux policy by name"
+  crowdstrike.falcon.prevention_policy:
+    name: "{{ pp_set_name }}"
+    platform_name: Linux
+    prevention_settings:
+      upload_unknown_executables: true
+      sensor_anti_malware:
+        detection: MODERATE
+        prevention: CAUTIOUS
+  register: pp_set_example
+
+- name: "SETTINGS | Read the policy after the example"
+  ansible.builtin.include_tasks: read_policy.yml
+  vars:
+    pp_read_id: "{{ pp_set_id }}"
+
+- name: "SETTINGS | Verify the example result"
+  ansible.builtin.assert:
+    that:
+      - pp_set_example is changed
+      - pp_values.UnknownExecutables.enabled
+      - pp_values.OnSensorMLSlider.detection == 'MODERATE'
+      - pp_values.OnSensorMLSlider.prevention == 'CAUTIOUS'
+    fail_msg: "The example did not give the expected result"
