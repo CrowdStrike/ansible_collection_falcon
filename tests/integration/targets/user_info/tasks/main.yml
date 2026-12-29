@@ -1,0 +1,406 @@
+---
+# Integration tests for the user_info module
+#
+# Requirements:
+#   FALCON_CLIENT_ID     - API client ID
+#   FALCON_CLIENT_SECRET - API client secret
+#   FALCON_CLOUD         - Falcon cloud region (optional, defaults to us-1)
+#
+# API scopes: User Management [READ]
+#
+# The test only reads. It changes nothing in the tenant and makes no users,
+# so it has no cleanup. Each check uses values that the first read of the
+# same run returned, and never a tenant count, an email or a name.
+# Users are real people, so the tasks that return users use no_log and the
+# asserts use quiet. The target needs two users on the test tenant; with
+# fewer, a check fails the run.
+
+- name: Validate required environment variables
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'FALCON_CLIENT_ID') | length > 0
+      - lookup('env', 'FALCON_CLIENT_SECRET') | length > 0
+    fail_msg: "FALCON_CLIENT_ID and FALCON_CLIENT_SECRET environment variables must be set"
+
+- name: Run read-only user tests
+  vars:
+    user_missing_uuid: "00000000-0000-0000-0000-000000000000"
+    user_str_keys:
+      - uuid
+      - uid
+      - first_name
+      - last_name
+      - cid
+      - status
+      - created_at
+      - updated_at
+  block:
+    # =====================================================================
+    # Phase 1: all users, and the values that the later checks use
+    # =====================================================================
+
+    - name: "EXAMPLE | Get all users"
+      crowdstrike.falcon.user_info:
+      register: user_all_info
+      no_log: true
+
+    - name: "READ | Report the number of users"
+      ansible.builtin.debug:
+        msg: "The tenant has {{ user_all_info.users | length }} users."
+
+    - name: "READ | Verify the result of the read of all users"
+      ansible.builtin.assert:
+        that:
+          - user_all_info is not changed
+          - user_all_info.users is sequence
+          - user_all_info.users | length >= 2
+          - user_all_info.users | map(attribute='uuid') | unique | list | length == user_all_info.users | length
+          - user_all_info.meta.pagination.total == user_all_info.users | length
+        fail_msg: "The read of all users returned unexpected data"
+        quiet: true
+
+    - name: "READ | Verify the return keys and types of each user"
+      ansible.builtin.assert:
+        that:
+          - user_str_keys | difference(item.keys() | list) | length == 0
+          - user_str_keys | map('extract', item) | select('string') | list | length == user_str_keys | length
+          - item.factors is not defined or (item.factors is sequence and item.factors is not string)
+          - item.uuid == item.uuid | lower
+          - item.uid == item.uid | lower
+        fail_msg: "A user has a missing key or a key of the wrong type"
+        quiet: true
+      # A failed loop item prints the item, which is a person.
+      no_log: true
+      loop: "{{ user_all_info.users }}"
+      loop_control:
+        label: "{{ ansible_loop.index }}"
+        extended: true
+
+    - name: "READ | Keep the values that the later checks use"
+      ansible.builtin.set_fact:
+        # A uid with a quote or a backslash needs FQL escapes; use one without.
+        user_first: >-
+          {{ user_all_info.users
+             | rejectattr('uid', 'search', "['\\\\*]")
+             | list | first }}
+      no_log: true
+
+    - name: "READ | Keep a second user, other than the first"
+      ansible.builtin.set_fact:
+        user_second: "{{ user_all_info.users | rejectattr('uuid', 'equalto', user_first.uuid) | list | first }}"
+      no_log: true
+
+    - name: "READ | Keep the domain and the expected users of that domain"
+      ansible.builtin.set_fact:
+        user_domain: "{{ user_first.uid.split('@') | last }}"
+        user_domain_uuids: >-
+          {{ user_all_info.users
+             | selectattr('uid', 'match', '^.*@' ~ (user_first.uid.split('@') | last | regex_escape) ~ '$')
+             | map(attribute='uuid') | sort | list }}
+        user_uids_sorted: "{{ user_all_info.users | map(attribute='uid') | sort(case_sensitive=true) | list }}"
+      no_log: true
+
+    # =====================================================================
+    # Phase 2: get by UUID
+    # =====================================================================
+
+    - name: "EXAMPLE | Get users by UUID"
+      crowdstrike.falcon.user_info:
+        user_ids:
+          - "{{ user_first.uuid }}"
+          - "{{ user_second.uuid }}"
+      register: user_ids_info
+      no_log: true
+
+    - name: "READ | Get the same users by UUID in the reverse order"
+      crowdstrike.falcon.user_info:
+        user_ids:
+          - "{{ user_second.uuid }}"
+          - "{{ user_first.uuid }}"
+      register: user_ids_rev_info
+      no_log: true
+
+    - name: "READ | Verify that the users come back in the order of the request"
+      ansible.builtin.assert:
+        that:
+          - user_first.uuid != user_second.uuid
+          - user_ids_info is not changed
+          - user_ids_info.users | map(attribute='uuid') | list == [user_first.uuid, user_second.uuid]
+          - user_ids_rev_info.users | map(attribute='uuid') | list == [user_second.uuid, user_first.uuid]
+          - user_ids_info.users[0] == user_first
+          - user_ids_info.meta.pagination.total == 2
+        fail_msg: "The get by UUID returned unexpected users or order"
+        quiet: true
+
+    - name: "READ | Get a user by an upper-case UUID with spaces"
+      crowdstrike.falcon.user_info:
+        user_ids:
+          - "  {{ user_first.uuid | upper }} "
+      register: user_upper_info
+      no_log: true
+
+    - name: "READ | Verify that the upper-case UUID finds the user"
+      ansible.builtin.assert:
+        that:
+          - user_upper_info.users | map(attribute='uuid') | list == [user_first.uuid]
+        fail_msg: "An upper-case UUID did not find the user"
+        quiet: true
+
+    - name: "READ | Get users with an empty list"
+      crowdstrike.falcon.user_info:
+        user_ids: []
+      register: user_empty_ids_info
+
+    - name: "READ | Verify that an empty list returns no users"
+      ansible.builtin.assert:
+        that:
+          - user_empty_ids_info is not changed
+          - user_empty_ids_info.users == []
+        fail_msg: "An empty user_ids list did not return an empty list"
+
+    - name: "READ | Get a missing UUID"
+      crowdstrike.falcon.user_info:
+        user_ids:
+          - "{{ user_missing_uuid }}"
+      register: user_missing_info
+      ignore_errors: true
+
+    - name: "READ | Verify that a missing UUID fails"
+      ansible.builtin.assert:
+        that:
+          - user_missing_info is failed
+          - "user_missing_info.msg == 'User not found: ' ~ user_missing_uuid"
+          - user_missing_info.users == []
+        fail_msg: "A missing UUID did not fail with the expected message"
+
+    - name: "READ | Get a found and a missing UUID"
+      crowdstrike.falcon.user_info:
+        user_ids:
+          - "{{ user_first.uuid }}"
+          - "{{ user_missing_uuid }}"
+      register: user_found_missing_info
+      ignore_errors: true
+      no_log: true
+
+    - name: "READ | Verify that the failed result keeps the found user"
+      ansible.builtin.assert:
+        that:
+          - user_found_missing_info is failed
+          - "user_found_missing_info.msg == 'User not found: ' ~ user_missing_uuid"
+          - user_found_missing_info.users | map(attribute='uuid') | list == [user_first.uuid]
+        fail_msg: "A found and a missing UUID did not fail with the found user in the result"
+        quiet: true
+
+    - name: "READ | Get a blank UUID"
+      crowdstrike.falcon.user_info:
+        user_ids:
+          - "  "
+      register: user_blank_id_info
+      ignore_errors: true
+
+    - name: "READ | Verify that a blank UUID fails"
+      ansible.builtin.assert:
+        that:
+          - user_blank_id_info is failed
+          - "'must not contain an empty UUID' in user_blank_id_info.msg"
+        fail_msg: "A blank UUID did not fail"
+
+    # =====================================================================
+    # Phase 3: get by email
+    # =====================================================================
+
+    - name: "EXAMPLE | Get a user by email"
+      crowdstrike.falcon.user_info:
+        email: "{{ user_first.uid }}"
+      register: user_email_info
+      no_log: true
+
+    - name: "READ | Get the same user by an upper-case email with spaces"
+      crowdstrike.falcon.user_info:
+        email: "  {{ user_first.uid | upper }} "
+      register: user_email_upper_info
+      no_log: true
+
+    - name: "READ | Verify that the email finds the one user"
+      ansible.builtin.assert:
+        that:
+          - user_email_info is not changed
+          - user_email_info.users | map(attribute='uuid') | list == [user_first.uuid]
+          - user_email_upper_info.users | map(attribute='uuid') | list == [user_first.uuid]
+          - user_email_info.meta.pagination.total == 1
+        fail_msg: "The get by email returned unexpected users"
+        quiet: true
+
+    - name: "READ | Get an email that matches no user"
+      crowdstrike.falcon.user_info:
+        email: ansible-int-nobody@example.com
+      register: user_email_nobody_info
+
+    - name: "READ | Verify that an unknown email returns no users"
+      ansible.builtin.assert:
+        that:
+          - user_email_nobody_info is not failed
+          - user_email_nobody_info.users == []
+        fail_msg: "An unknown email did not return an empty list"
+
+    - name: "READ | Get a blank email"
+      crowdstrike.falcon.user_info:
+        email: "  "
+      register: user_blank_email_info
+      ignore_errors: true
+
+    - name: "READ | Verify that a blank email fails"
+      ansible.builtin.assert:
+        that:
+          - user_blank_email_info is failed
+          - user_blank_email_info.msg == "Parameter 'email' must not be empty"
+        fail_msg: "A blank email did not fail"
+
+    # =====================================================================
+    # Phase 4: filter, sort and paging
+    # =====================================================================
+
+    - name: "EXAMPLE | Get all users of an email domain"
+      crowdstrike.falcon.user_info:
+        filter: "uid:*'*@{{ user_domain }}'"
+      register: user_domain_info
+      no_log: true
+
+    - name: "READ | Verify that the domain filter returns every user of the domain"
+      ansible.builtin.assert:
+        that:
+          - user_domain_uuids | length > 0
+          - user_domain_info.users | length == user_domain_uuids | length
+          - user_domain_info.users | map(attribute='uuid') | sort | list == user_domain_uuids
+          - >-
+            user_domain_info.users | map(attribute='uid')
+            | select('match', '^.*@' ~ (user_domain | regex_escape) ~ '$') | list | length
+            == user_domain_info.users | length
+        fail_msg: "The domain filter returned unexpected users"
+        quiet: true
+
+    - name: "READ | Get the active users"
+      crowdstrike.falcon.user_info:
+        filter: "status:'active'"
+      register: user_active_info
+      no_log: true
+
+    - name: "READ | Verify that the status filter returns every active user"
+      ansible.builtin.assert:
+        that:
+          - user_active_info.users | rejectattr('status', 'equalto', 'active') | list | length == 0
+          - >-
+            user_active_info.users | length
+            == user_all_info.users | selectattr('status', 'equalto', 'active') | list | length
+        fail_msg: "The status filter returned unexpected users"
+        quiet: true
+
+    - name: "READ | Get the users of the CID of the first user"
+      crowdstrike.falcon.user_info:
+        filter: "cid:'{{ user_first.cid | lower }}'"
+      register: user_cid_info
+      no_log: true
+
+    - name: "READ | Verify that the CID filter returns every user of that CID"
+      ansible.builtin.assert:
+        that:
+          - >-
+            user_cid_info.users | length
+            == user_all_info.users | selectattr('cid', 'equalto', user_first.cid) | list | length
+        fail_msg: "The CID filter returned unexpected users"
+        quiet: true
+
+    - name: "EXAMPLE | Get the first 10 users, sorted by email"
+      crowdstrike.falcon.user_info:
+        sort: uid.asc
+        limit: 10
+      register: user_sorted_info
+      no_log: true
+
+    - name: "READ | Verify the sort order and the page size"
+      ansible.builtin.assert:
+        that:
+          - user_sorted_info.users | length > 0
+          - user_sorted_info.users | length <= 10
+          - user_sorted_info.users | length == [10, user_all_info.users | length] | min
+          - user_sorted_info.meta.pagination.limit == 10
+          - user_sorted_info.users | map(attribute='uid') | list == user_uids_sorted[:10]
+        fail_msg: "The sorted page returned unexpected users or order"
+        quiet: true
+
+    - name: "READ | Get all users sorted by email"
+      crowdstrike.falcon.user_info:
+        sort: uid.asc
+      register: user_sorted_all_info
+      no_log: true
+
+    - name: "READ | Get the second page of 5 users sorted by email"
+      crowdstrike.falcon.user_info:
+        sort: uid.asc
+        limit: 5
+        offset: 5
+      register: user_page_info
+      no_log: true
+
+    - name: "READ | Verify that the page is the slice of the full sorted read"
+      ansible.builtin.assert:
+        that:
+          - user_sorted_all_info.users | map(attribute='uid') | list == user_uids_sorted
+          - user_page_info.users | length > 0
+          - user_page_info.users | length == ([5, (user_all_info.users | length) - 5] | min)
+          - user_page_info.meta.pagination.offset == 5
+          - user_page_info.meta.pagination.limit == 5
+          - >-
+            user_page_info.users | map(attribute='uuid') | list
+            == (user_sorted_all_info.users | map(attribute='uuid') | list)[5:10]
+        fail_msg: "The page with limit and offset is not the slice of the sorted read"
+        quiet: true
+
+    - name: "READ | Get a page with a limit over 500"
+      crowdstrike.falcon.user_info:
+        limit: 501
+      register: user_limit_info
+      ignore_errors: true
+
+    - name: "READ | Verify that the limit fails before any API call"
+      ansible.builtin.assert:
+        that:
+          - user_limit_info is failed
+          # The module message, not the API message "501 is an invalid page size".
+          - user_limit_info.msg == "Parameter 'limit' must be between 1 and 500"
+          - user_limit_info.errors is not defined
+        fail_msg: "A limit over 500 did not fail in the module"
+
+    - name: "READ | Search with a filter on an unknown field"
+      crowdstrike.falcon.user_info:
+        filter: "nosuchfield:'x'"
+      register: user_bad_filter
+      ignore_errors: true
+
+    - name: "READ | Verify that a bad filter fails with the API message"
+      ansible.builtin.assert:
+        that:
+          - user_bad_filter is failed
+          - "'nosuchfield is an unknown property' in user_bad_filter.msg"
+        fail_msg: "A bad filter did not fail with the API error"
+
+    # =====================================================================
+    # Phase 5: check mode
+    # =====================================================================
+
+    - name: "READ | Get all users in check mode"
+      crowdstrike.falcon.user_info:
+      check_mode: true
+      register: user_check_info
+      no_log: true
+
+    - name: "READ | Verify that check mode returns the same users"
+      ansible.builtin.assert:
+        that:
+          - user_check_info is not changed
+          - user_check_info.users | length > 0
+          - >-
+            user_check_info.users | map(attribute='uuid') | sort | list
+            == user_all_info.users | map(attribute='uuid') | sort | list
+        fail_msg: "Check mode returned other users than a normal run"
+        quiet: true

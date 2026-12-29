@@ -1,0 +1,18 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "no valid user UUID specified in request"
+      }
+    ],
+    "meta": {
+      "query_time": 0.000356595,
+      "writes": {
+        "resources_affected": 0
+      }
+    }
+  },
+  "method": "delete_user_mssp",
+  "status_code": 400
+}

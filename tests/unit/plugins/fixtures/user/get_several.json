@@ -1,0 +1,46 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.006907846
+    },
+    "resources": [
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2023-04-25T14:17:38.543146Z",
+        "first_name": "First7",
+        "last_name": "Last7",
+        "status": "active",
+        "uid": "user7@example.com",
+        "updated_at": "2023-04-25T14:18:26.71352Z",
+        "uuid": "00000000-0000-0000-0000-000000000003"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2022-06-28T18:10:09.353Z",
+        "first_name": "First14",
+        "last_name": "Last14",
+        "status": "active",
+        "uid": "user14@example.com",
+        "updated_at": "1970-01-01T00:00:00Z",
+        "uuid": "00000000-0000-0000-0000-000000000002"
+      },
+      {
+        "cid": "00000000000000000000000000000001",
+        "created_at": "2022-06-28T18:06:45.732Z",
+        "factors": [
+          "TOTP"
+        ],
+        "first_name": "First23",
+        "last_login_at": "2026-10-27T19:52:36.989749Z",
+        "last_name": "Last23",
+        "status": "active",
+        "uid": "user23@example.com",
+        "updated_at": "2022-09-06T16:17:14Z",
+        "uuid": "00000000-0000-0000-0000-000000000001"
+      }
+    ]
+  },
+  "method": "retrieve_users",
+  "status_code": 200
+}

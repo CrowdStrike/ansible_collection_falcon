@@ -1,0 +1,16 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 400,
+        "message": "fql: nosuchfield is an unknown property"
+      }
+    ],
+    "meta": {
+      "query_time": 0.000409837
+    },
+    "resources": []
+  },
+  "method": "query_users",
+  "status_code": 400
+}
