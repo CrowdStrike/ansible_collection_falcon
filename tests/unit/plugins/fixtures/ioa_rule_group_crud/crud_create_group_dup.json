@@ -1,0 +1,33 @@
+{
+  "body": {
+    "errors": [],
+    "meta": {
+      "query_time": 0.034201069,
+      "writes": {
+        "resources_affected": 1
+      }
+    },
+    "resources": [
+      {
+        "comment": "Managed by the crowdstrike.falcon.ioa_rule_group module",
+        "committed_on": "0001-01-01T00:00:00Z",
+        "created_by": "00000000000000000000000000000003",
+        "created_on": "2026-12-23T21:27:57.894643048Z",
+        "customer_id": "00000000000000000000000000000002",
+        "deleted": false,
+        "description": "",
+        "enabled": false,
+        "id": "00000000000000000000000000000004",
+        "modified_by": "00000000000000000000000000000003",
+        "modified_on": "2026-12-23T21:27:57.894643048Z",
+        "name": "ansible-unit-fixture-iorg-crud-dup",
+        "platform": "linux",
+        "rule_ids": [],
+        "rules": [],
+        "version": 1
+      }
+    ]
+  },
+  "method": "create_rule_group",
+  "status_code": 201
+}

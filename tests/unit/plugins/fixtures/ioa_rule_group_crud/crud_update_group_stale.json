@@ -1,0 +1,19 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 409,
+        "message": "rule group version mismatch, reload data and try again"
+      }
+    ],
+    "meta": {
+      "query_time": 0.017078222,
+      "writes": {
+        "resources_affected": 0
+      }
+    },
+    "resources": []
+  },
+  "method": "update_rule_group",
+  "status_code": 409
+}
