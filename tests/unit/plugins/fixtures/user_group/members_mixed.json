@@ -1,0 +1,25 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 404,
+        "id": "00000000000000000000000000000003",
+        "message": "No members found for user_group_ids=00000000000000000000000000000003"
+      }
+    ],
+    "meta": {
+      "query_time": 0.002751673
+    },
+    "resources": [
+      {
+        "user_group_id": "00000000000000000000000000000001",
+        "user_uuids": [
+          "00000000-0000-0000-0000-000000000003",
+          "00000000-0000-0000-0000-000000000004"
+        ]
+      }
+    ]
+  },
+  "method": "get_user_group_members_by_id",
+  "status_code": 207
+}

@@ -1,0 +1,19 @@
+{
+  "body": {
+    "errors": [
+      {
+        "code": 409,
+        "message": "Rejected as another user group with name='ansible-unit-fixture-ug-a' already exists"
+      }
+    ],
+    "meta": {
+      "query_time": 0.002501848,
+      "writes": {
+        "resources_affected": 0
+      }
+    },
+    "resources": null
+  },
+  "method": "create_user_groups",
+  "status_code": 207
+}
