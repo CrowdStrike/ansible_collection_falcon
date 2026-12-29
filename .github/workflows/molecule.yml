@@ -12,8 +12,8 @@ on:
       - 'tests/requirements.yml'
       - '.github/workflows/molecule.yml'
 
-  # Every week, to find breaks from new distribution images and new
-  # releases of the test collections.
+  # Every week, to find breaks from new distribution images. The test
+  # collections are pinned in tests/requirements.yml, so they do not change.
   schedule:
     - cron: '17 5 * * 1'
 
@@ -80,12 +80,14 @@ jobs:
           CORE: ${{ matrix.ansible.core }}
         run: pip install "ansible-core~=$CORE.0" "molecule==26.4.0" "docker==7.2.0"
 
-      # Galaxy can return a short 5xx error, so try three times.
+      # The collections come from their git tags. --no-deps keeps a
+      # dependency that is not in the file from coming from Galaxy. A clone
+      # can fail for a short time, so try three times.
       - name: Install the test collections
         id: collections
         run: |
           for attempt in 1 2 3; do
-            ansible-galaxy collection install -r tests/requirements.yml -p "${GITHUB_WORKSPACE}" && exit 0
+            ansible-galaxy collection install --no-deps -r tests/requirements.yml -p "${GITHUB_WORKSPACE}" && exit 0
             echo "::warning::Collection install failed (attempt ${attempt} of 3)"
             sleep $((attempt * 15))
           done

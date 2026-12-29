@@ -61,7 +61,8 @@
 	// Use 'forwardPorts' to make a list of ports inside the container available locally.
 	// "forwardPorts": [],
 	// Use 'postCreateCommand' to run commands after the container is created.
-	"postCreateCommand": "ansible-galaxy collection install ansible.windows ansible.eda",
+	// The collections come from their git tags at exact versions.
+	"postCreateCommand": "ansible-galaxy collection install --no-deps git+https://github.com/ansible-collections/ansible.windows.git,3.9.2 git+https://github.com/ansible/event-driven-ansible.git,v2.13.0",
 	// Comment out to connect as root instead. More info: https://aka.ms/vscode-remote/containers/non-root.
 	"remoteUser": "vscode",
 	"features": {

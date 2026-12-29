@@ -1,4 +1,14 @@
 ---
+# Test-only collections, installed from their git tags at exact versions so
+# that each CI run gets the same content. List every dependency here too:
+# community.docker needs community.library_inventory_filtering_v1.
 collections:
-  - name: ansible.windows
-  - name: community.docker
+  - name: https://github.com/ansible-collections/ansible.windows.git
+    type: git
+    version: 3.9.2
+  - name: https://github.com/ansible-collections/community.docker.git
+    type: git
+    version: 5.4.2
+  - name: https://github.com/ansible-collections/community.library_inventory_filtering.git
+    type: git
+    version: 1.1.5
