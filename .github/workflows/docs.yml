@@ -39,7 +39,9 @@ jobs:
           # EDA plugin; 2.29.2 fixes it.
           pip install ansible-core 'antsibull-docs>=2.29.2'
           ansible-galaxy collection build --output-path "${RUNNER_TEMP}/dist" source
-          ansible-galaxy collection install -p "${ANSIBLE_COLLECTIONS_PATH}" "${RUNNER_TEMP}"/dist/crowdstrike-falcon-*.tar.gz
+          # The docs lint checks only references to this collection, so it
+          # does not need ansible.windows from Galaxy.
+          ansible-galaxy collection install --no-deps -p "${ANSIBLE_COLLECTIONS_PATH}" "${RUNNER_TEMP}"/dist/crowdstrike-falcon-*.tar.gz
 
       - name: Lint the collection docs
         run: >-
